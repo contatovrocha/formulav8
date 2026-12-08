@@ -47,10 +47,10 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   useEffect(() => {
     let alive = true;
     // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
-    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo()), import('../game/Scenery').then((m) => m.loadProps())]).then(([{ RaceScene: Scene }]) => {
+    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo()), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople())]).then(([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
-        look, bestLap, session, quality: settings.quality, audio, volume: settings.volume,
+        look, bestLap, session, quality: settings.quality, audio, volume: settings.volume, title,
         onTelemetry: setTel,
         onLap: (e) => {
           setFlash({ text: e.valid ? formatLap(e.lapTime) : 'VOLTA INVÁLIDA', ok: e.valid });
@@ -85,7 +85,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   const dot = tel ? toMap(tel.x, tel.z) : [0, 0];
   const leds = 15;
   const prestart = tel && (tel.phase === 'grid' || tel.phase === 'lights');
-  const inIntro = tel?.phase === 'intro';
+  const cine = !!tel?.post && tel.post !== 'flag';
+  const inIntro = tel?.phase === 'intro' || cine;
+  const next = () => { if (raceRef.current && !raceRef.current.advance() && kind === 'practice') onExit(); };
   const kind = session.kind;
 
   const hold = (key: 'throttle' | 'brake', v: number) => ({
@@ -147,7 +149,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
         </>
       )}
 
-      {inIntro && intro && (
+      {tel?.phase === 'intro' && intro && (
         <div className="intro-card">
           <span className="ic-pos">{intro.position}</span>
           <div className="ic-body" style={{ borderColor: intro.color }}>
@@ -163,7 +165,14 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {prestart && (
         <div className="lights">{[0, 1, 2, 3, 4].map((i) => <i key={i} className={(tel?.lightsOn ?? 0) > i ? 'on' : ''} />)}</div>
       )}
-      {tel?.phase === 'finished' && <div className="flash ok big"><Flag size={22} /> {kind === 'race' ? 'BANDEIRADA' : 'FIM DA SESSÃO'}</div>}
+      {tel?.post === 'flag' && <div className="flash ok big"><Flag size={22} /> {kind === 'race' ? 'BANDEIRADA' : 'FIM DA SESSÃO'}</div>}
+      {cine && tel?.postLabel && <div className={`post-label ${tel.post}`}>{tel.post === 'replay' && <i className="rec" />}{tel.postLabel}</div>}
+      {tel?.post === 'podium' && tel.podium && (
+        <div className="podium-names">{[1, 0, 2].map((i) => tel.podium![i] && (
+          <div key={i} className={`pn p${i + 1} ${tel.podium![i].isPlayer ? 'me' : ''}`}><b>{i + 1}</b><i style={{ background: tel.podium![i].color }} /><span>{tel.podium![i].code}</span></div>
+        ))}</div>
+      )}
+      {tel?.post && !paused && <button className="btn-red post-next" onClick={next}>CONTINUAR ›</button>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
       {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
@@ -207,6 +216,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
             <h2>Pausa</h2>
             <button className="btn-red wide" onClick={() => setPaused(false)}>CONTINUAR</button>
             <button className="btn-ghost wide" onClick={onRestart}><RotateCcw size={13} /> REINICIAR</button>
+            {kind === 'practice' && (
+              <button className="btn-ghost wide" onClick={() => { setPaused(false); raceRef.current?.finishPractice(); }}><Flag size={13} /> ENCERRAR TREINO</button>
+            )}
             {kind !== 'practice' && (
               <button className="btn-ghost wide" onClick={() => { setPaused(false); raceRef.current?.endSession(); }}>
                 <Flag size={13} /> {kind === 'quali' ? 'ENCERRAR CLASSIFICAÇÃO' : 'SIMULAR ATÉ O FIM'}

@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CarModel, type CarLook } from './CarModel';
 import { evoGlb, loadEvoGlb } from './evoGlb';
 import { makeFigure, type FigureLook } from './Figure';
+import { loadPeople, makeDriver, peopleReady } from './people';
 
 export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver'; figure?: FigureLook }
 
@@ -16,7 +17,8 @@ export class ShowroomScene {
   private disposed = false;
   private readonly clock = new THREE.Clock();
   private readonly ro: ResizeObserver;
-  private figure: ReturnType<typeof makeFigure> | null = null;
+  private figure: { group: THREE.Group; dispose: () => void } | null = null;
+  private figLook: FigureLook | null = null;
   private readonly view: 'hero' | 'side' | 'driver';
 
   constructor(private readonly mount: HTMLElement, look: CarLook, opts: ShowroomOptions = {}) {
@@ -91,8 +93,12 @@ export class ShowroomScene {
 
   setFigure(look: FigureLook): void {
     if (this.figure) { this.scene.remove(this.figure.group); this.figure.dispose(); }
-    this.figure = makeFigure(look, 'hero');
+    this.figLook = look;
+    // piloto do Blender (capacete, HANS, braços cruzados) com as cores da equipe; o boneco antigo só enquanto carrega
+    const d = peopleReady() ? makeDriver({ suit: look.suit, accent: look.accent, helmet: look.helmet ?? look.accent }, 'Arms') : null;
+    this.figure = d ?? makeFigure(look, 'hero');
     this.scene.add(this.figure.group);
+    if (!d) void loadPeople().then((g) => { if (g && !this.disposed && this.figLook === look) this.setFigure(look); });
   }
 
   dispose(): void {
