@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { numberTexture } from './textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
 
 export interface CarLook {
   color: string;
@@ -20,14 +21,17 @@ export interface WheelDisplay {
 // EVO-26 (cotas conceituais): comprimento 5.630, entre-eixos 3.400, largura 2.000,
 // balanços 1.229 (diant.) / 1.005 (tras.), bitolas 1.600 / 1.550, rodas 18" com pneus de
 // 720 mm de diâmetro (355 mm de largura na frente, 405 mm atrás). Metros; +z = frente.
-export const EVO = { length: 5630, width: 2000, height: 970, wheelbase: 3400, trackF: 1600, trackR: 1550, overF: 1229, overR: 1005, tyreD: 720, tyreWF: 355, tyreWR: 405 };
+// Fonte: prancha EVO-26 do usuário. Comprimento 5.630 e entre-eixos 3.400 mantidos; com balanço
+// dianteiro 1.229 o traseiro resulta em 1.001 (a prancha cita 1.095, que somaria 5.724).
+export const EVO = { length: 5630, width: 2009, height: 970, wheelbase: 3400, trackF: 1600, trackR: 1550, overF: 1229, overR: 1001, tyreD: 720, tyreWF: 365, tyreWR: 405,
+  nose: [1320, 260], tub: [2180, 700], sidepod: [1590, 420], floor: [3650, 1650], frontWing: 2009, rearWing: [1050, 550], halo: [620, 580], brake: 270, wheel: [200, 180] };
 const FRONT_Z = 1.7;
 const REAR_Z = -1.7;
 const TRACK_F = 0.8;
 const TRACK_R = 0.775;
 const R_FRONT = 0.36;
 const R_REAR = 0.36;
-const W_FRONT = 0.355;
+const W_FRONT = 0.365;
 const W_REAR = 0.405;
 export const TYRE_RADIUS = 0.36;
 
@@ -62,61 +66,92 @@ export class CarModel {
     };
     const rbox = (w: number, h: number, d: number, rad = 0.1) => new RoundedBoxGeometry(w, h, d, 4, Math.min(rad, w / 2 - 0.001, h / 2 - 0.001));
 
-    // assoalho e chassi
-    add(new THREE.BoxGeometry(1.6, 0.04, 3.7), carbon, [0, 0.07, -0.25]);
-    add(new THREE.BoxGeometry(0.05, 0.05, 3.4), carbon, [0.76, 0.08, -0.25]);
-    add(new THREE.BoxGeometry(0.05, 0.05, 3.4), carbon, [-0.76, 0.08, -0.25]);
-    add(rbox(0.74, 0.5, 2.1, 0.16), paint, [0, 0.37, 0.55]);
-    // bico
-    add(new THREE.CylinderGeometry(0.08, 0.24, 1.95, 20), paint, [0, 0.3, 1.95], [Math.PI / 2 + 0.07, 0, 0], [1.45, 1, 0.62]);
-    add(new THREE.CylinderGeometry(0.03, 0.09, 1.2, 12), accent, [0, 0.36, 2.1], [Math.PI / 2 + 0.07, 0, 0], [1.2, 1, 0.5]);
-    // cockpit
-    add(rbox(0.5, 0.12, 0.8, 0.05), dark, [0, 0.6, 0.32]);
-    add(rbox(0.66, 0.08, 0.3, 0.03), paint, [0, 0.62, 0.86]);
-    // sidepods
+    const gold = accent; // bico e detalhes na cor de destaque (dourado no EVO-26)
+    gold.metalness = 0.75; gold.roughness = 0.28;
+    const smooth = (g: THREE.BufferGeometry, m: THREE.Material) => add(g, m, [0, 0, 0]);
+    const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
+
+    // [02] bico 1.320 × 260 mm (dourado), de 2,929 m (ponta) até 1,609 m
+    smooth(loft([S(2.929, 0.03, 0.19, 0.22, { n: 2 }), S(2.86, 0.06, 0.17, 0.245), S(2.55, 0.088, 0.16, 0.3), S(2.2, 0.108, 0.17, 0.37),
+      S(1.9, 0.122, 0.18, 0.43), S(1.609, 0.13, 0.19, 0.48)], 36), gold);
+    // [04] monocoque 2.180 × 700 mm (1,609 → −0,571) e tampa do motor afinando em "garrafa de coca" até o câmbio
+    smooth(loft([S(1.66, 0.135, 0.19, 0.485), S(1.3, 0.24, 0.15, 0.56, { n: 2.6 }), S(0.9, 0.31, 0.1, 0.62, { n: 3 }), S(0.5, 0.35, 0.09, 0.655, { n: 3.2 }),
+      S(0.1, 0.35, 0.09, 0.66, { n: 3.2 }), S(-0.3, 0.34, 0.09, 0.69, { n: 3 }), S(-0.571, 0.3, 0.1, 0.69), S(-1.0, 0.23, 0.12, 0.62),
+      S(-1.5, 0.16, 0.16, 0.55), S(-1.95, 0.11, 0.2, 0.48), S(-2.3, 0.07, 0.26, 0.42), S(-2.45, 0.025, 0.31, 0.36)], 48), paint);
+    // abertura do cockpit (borda escura) e encosto de cabeça
+    smooth(loft([S(0.53, 0.05, 0.652, 0.66), S(0.45, 0.2, 0.652, 0.672, { n: 4 }), S(0.1, 0.235, 0.652, 0.674, { n: 4 }), S(-0.06, 0.2, 0.655, 0.676, { n: 4 }), S(-0.1, 0.05, 0.66, 0.67)], 32), dark);
+    for (const sx of [1, -1]) smooth(loft([S(0.1, 0.03, 0.64, 0.7, { cx: sx * 0.2 }), S(-0.05, 0.05, 0.64, 0.72, { cx: sx * 0.2 }), S(-0.15, 0.02, 0.64, 0.7, { cx: sx * 0.2 })], 20), paint);
+    // entrada de ar sobre o piloto (célula de capotamento) e barbatana
+    smooth(loft([S(0.05, 0.095, 0.62, 0.95), S(-0.12, 0.122, 0.6, 0.97), S(-0.55, 0.108, 0.6, 0.91), S(-1.05, 0.06, 0.56, 0.76), S(-1.5, 0.02, 0.5, 0.6)], 36), paint);
+    smooth(loft([S(0.052, 0.07, 0.68, 0.93), S(0.04, 0.072, 0.68, 0.932), S(0.02, 0.05, 0.7, 0.9)], 28), dark);
+    smooth(plate((u, v) => new THREE.Vector3(0, 0.62 + v * (0.24 - u * 0.2) + 0.02, -0.7 - u * 1.25), 0.012, 20, 6), paint);
+    smooth(plate((u, v) => new THREE.Vector3(0, 0.84 - u * 0.2 + v * 0.03, -0.75 - u * 1.15), 0.016, 20, 2), gold);
+
+    // [07] sidepods 1.590 × 420 mm (0,60 → −0,99) com rebaixo inferior e entrada de radiador
     for (const sx of [1, -1]) {
-      add(rbox(0.5, 0.42, 1.55, 0.16), paint, [sx * 0.6, 0.33, -0.25], [0, sx * 0.05, 0]);
-      add(rbox(0.44, 0.3, 0.04, 0.02), dark, [sx * 0.6, 0.36, 0.53]);
-      add(new THREE.BoxGeometry(0.5, 0.03, 1.1), accent, [sx * 0.6, 0.55, -0.4]);
-      // retrovisor
-      add(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), carbon, [sx * 0.37, 0.68, 0.82], [0, 0, sx * 1.1]);
-      add(rbox(0.13, 0.055, 0.04, 0.015), paint, [sx * 0.47, 0.72, 0.82]);
-      add(new THREE.PlaneGeometry(0.11, 0.04), this.mat(new THREE.MeshStandardMaterial({ color: 0x9fb5c8, metalness: 1, roughness: 0.05 })), [sx * 0.47, 0.72, 0.798], [0, Math.PI, 0]);
-      // bargeboard
-      add(new THREE.BoxGeometry(0.02, 0.28, 0.6), carbon, [sx * 0.88, 0.2, 0.75]);
+      smooth(loft([S(0.6, 0.13, 0.36, 0.6, { cx: sx * 0.5, n: 3, nb: 2.4 }), S(0.45, 0.18, 0.27, 0.62, { cx: sx * 0.52, n: 3 }), S(0.1, 0.19, 0.22, 0.6, { cx: sx * 0.52, n: 3 }),
+        S(-0.4, 0.16, 0.2, 0.5, { cx: sx * 0.45 }), S(-0.85, 0.1, 0.2, 0.4, { cx: sx * 0.34 }), S(-0.99, 0.06, 0.21, 0.35, { cx: sx * 0.3 })], 40), paint);
+      smooth(loft([S(0.612, 0.1, 0.39, 0.575, { cx: sx * 0.5, n: 3 }), S(0.603, 0.11, 0.38, 0.585, { cx: sx * 0.5, n: 3 })], 28), dark);
+      // retrovisor aerodinâmico em haste
+      smooth(loft([S(0.86, 0.01, 0.75, 0.76, { cx: sx * 0.5 }), S(0.8, 0.07, 0.73, 0.78, { cx: sx * 0.5 }), S(0.7, 0.055, 0.735, 0.775, { cx: sx * 0.5 }), S(0.64, 0.01, 0.75, 0.76, { cx: sx * 0.5 })], 20), paint);
+      add(new THREE.CylinderGeometry(0.01, 0.01, 0.2, 6), carbon, [sx * 0.42, 0.69, 0.76], [0, 0, sx * 1.0], [2, 1, 1]);
+      add(new THREE.PlaneGeometry(0.11, 0.035), this.mat(new THREE.MeshStandardMaterial({ color: 0x9fb5c8, metalness: 1, roughness: 0.05 })), [sx * 0.5, 0.755, 0.639], [0, Math.PI, 0]);
     }
-    // tampa do motor + entrada de ar + barbatana
-    add(rbox(0.36, 0.4, 0.62, 0.12), paint, [0, 0.82, -0.28]);
-    add(rbox(0.22, 0.16, 0.04, 0.04), dark, [0, 0.9, 0.04]);
-    add(new THREE.CylinderGeometry(0.1, 0.3, 1.95, 20), paint, [0, 0.58, -1.35], [-Math.PI / 2, 0, 0], [1.4, 1, 1.25]);
-    add(new THREE.BoxGeometry(0.02, 0.26, 1.2), accent, [0, 0.88, -1.1], [0.05, 0, 0]);
-    // halo
+
+    // [08] assoalho Venturi 3.650 × 1.650 mm (1,30 → −2,35) com borda levantada e difusor
+    const floorHw = (z: number) => z > 0.6 ? 0.35 + 0.475 * Math.min(1, (1.3 - z) / 0.7) ** 0.6 : z > -1.4 ? 0.825 : 0.825 - 0.27 * ((-1.4 - z) / 0.95);
+    smooth(plate((u, v) => { const z = 1.3 - u * 3.65; const x = (v * 2 - 1) * floorHw(z); return new THREE.Vector3(x, 0.06 + 0.035 * Math.abs(v * 2 - 1) ** 10, z); }, 0.022, 48, 16), carbon);
+    smooth(plate((u, v) => new THREE.Vector3((v * 2 - 1) * 0.5, 0.075 + 0.3 * u * u, -1.45 - u * 0.95), 0.014, 20, 10), carbon);
+    for (const fx of [-0.5, -0.25, 0, 0.25, 0.5]) smooth(plate((u, v) => new THREE.Vector3(fx, 0.075 + 0.3 * u * u - 0.02 + v * (0.04 + 0.1 * u), -1.45 - u * 0.95), 0.01, 16, 3), carbon);
+
+    // [01] asa dianteira: 2.009 mm de envergadura, 4 elementos com perfil invertido que sobem nas pontas
+    const fwSpan = EVO.frontWing / 2000;
+    const fw = [{ c: 0.3, z: 2.915, y: 0.085, a: 0.06 }, { c: 0.2, z: 2.69, y: 0.125, a: 0.32 }, { c: 0.16, z: 2.56, y: 0.175, a: 0.55 }, { c: 0.13, z: 2.47, y: 0.23, a: 0.78 }];
+    fw.forEach((e, k) => {
+      const st = mirroredStations(fwSpan - 0.015, 40, (sv) => {
+        const tip = THREE.MathUtils.smoothstep(sv, 0.62, 1);
+        const mid = k > 0 ? THREE.MathUtils.smoothstep(sv, 0.08, 0.3) : 1; // elementos de cima não passam sob o bico
+        return { z: e.z - 0.08 * tip * k + 0.03 * (1 - mid), y: e.y + 0.1 * tip * (k + 1) / 2, chord: e.c * (k > 0 ? 0.35 + 0.65 * mid : 1) * (1 - 0.25 * tip), angle: e.a + 0.25 * tip };
+      });
+      smooth(wing(st, naca(0.08, 0.4, k === 0 ? 0.12 : 0.09)), k === 3 ? gold : carbon);
+    });
+    for (const sx of [1, -1]) {
+      // endplates curvos com bordo dourado
+      smooth(plate((u, v) => new THREE.Vector3(sx * (fwSpan - 0.02) - sx * 0.035 * v * v, 0.04 + v * (0.32 - 0.12 * u), 2.92 - u * 0.6), 0.014, 18, 10), carbon);
+      smooth(plate((u, v) => new THREE.Vector3(sx * (fwSpan - 0.02) - sx * 0.035 * (0.95 + v * 0.05) ** 2, 0.04 + (0.95 + 0.05 * v) * (0.32 - 0.12 * u), 2.92 - u * 0.6), 0.018, 18, 2), gold);
+      // pilones do bico
+      smooth(plate((u, v) => new THREE.Vector3(sx * 0.06, 0.1 + v * 0.1, 2.68 - u * 0.25), 0.012, 8, 4), carbon);
+    }
+
+    // [13] asa traseira + DRS: 1.050 × 550 mm, pontas curvadas para baixo, beam wing e pilone pescoço de cisne
+    const rwSpan = EVO.rearWing[0] / 2000;
+    const tipDrop = (sv: number) => THREE.MathUtils.smoothstep(sv, 0.78, 1);
+    smooth(wing(mirroredStations(rwSpan, 40, (sv) => ({ z: -2.2 + 0.02 * tipDrop(sv), y: 0.83 - 0.16 * tipDrop(sv) ** 1.5, chord: 0.33 - 0.08 * tipDrop(sv), angle: 0.16 + 0.5 * tipDrop(sv) })), naca(0.08, 0.4, 0.12)), carbon);
+    smooth(wing(mirroredStations(rwSpan - 0.03, 40, (sv) => ({ z: -2.47, y: 0.845 - 0.1 * tipDrop(sv) ** 1.5, chord: 0.21 - 0.05 * tipDrop(sv), angle: 0.62 + 0.3 * tipDrop(sv) })), naca(0.06, 0.4, 0.09)), carbon);
+    for (const sx of [1, -1]) {
+      smooth(plate((u, v) => new THREE.Vector3(sx * rwSpan, 0.41 + v * 0.55 - 0.08 * u * v, -2.12 - u * 0.57), 0.016, 14, 14), carbon);
+      smooth(plate((u, v) => new THREE.Vector3(sx * (rwSpan + 0.002), 0.41 + 0.55 * (0.96 + v * 0.04) - 0.08 * u, -2.12 - u * 0.57), 0.02, 14, 2), gold);
+    }
+    for (const [y, z, c] of [[0.43, -2.32, 0.16], [0.5, -2.45, 0.12]] as const) smooth(wing(mirroredStations(0.42, 24, (sv) => ({ z, y: y - 0.03 * sv * sv, chord: c, angle: 0.22 })), naca(0.06, 0.4, 0.1)), carbon);
+    smooth(plate((u, v) => new THREE.Vector3(0, 0.36 + u * 0.52 + 0.04 * Math.sin(u * Math.PI), -2.1 - u * 0.2 - v * (0.16 - 0.06 * u)), 0.018, 14, 6), carbon);
+    // [12] escape central e wastegates
+    add(new THREE.CylinderGeometry(0.055, 0.06, 0.24, 20, 1, true), titanium, [0, 0.36, -2.46], [Math.PI / 2, 0, 0]);
+    for (const sx of [1, -1]) add(new THREE.CylinderGeometry(0.02, 0.022, 0.16, 12, 1, true), titanium, [sx * 0.08, 0.41, -2.45], [Math.PI / 2, 0, 0]);
+    add(new THREE.BoxGeometry(0.12, 0.05, 0.03), this.rainLight, [0, 0.28, -2.5]);
+
+    // [06] halo 620 × 580 mm
     const ring = new THREE.CatmullRomCurve3([
-      [-0.33, 0.6, -0.14], [-0.34, 0.85, 0.12], [-0.24, 0.93, 0.45], [0, 0.95, 0.6], [0.24, 0.93, 0.45], [0.34, 0.85, 0.12], [0.33, 0.6, -0.14],
+      [-0.31, 0.6, -0.16], [-0.31, 0.83, 0.1], [-0.22, 0.92, 0.36], [0, 0.94, 0.46], [0.22, 0.92, 0.36], [0.31, 0.83, 0.1], [0.31, 0.6, -0.16],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    add(new THREE.TubeGeometry(ring, 48, 0.026, 10), titanium, [0, 0, 0]);
-    const pylon = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.95, 0.6), new THREE.Vector3(0, 0.82, 0.8), new THREE.Vector3(0, 0.63, 0.95)]);
-    add(new THREE.TubeGeometry(pylon, 12, 0.03, 8), titanium, [0, 0, 0]);
-    // asa dianteira
-    add(new THREE.BoxGeometry(2.0, 0.025, 0.5), carbon, [0, 0.1, 2.68]);
-    add(new THREE.BoxGeometry(1.8, 0.02, 0.24), accent, [0, 0.17, 2.52], [-0.35, 0, 0]);
-    add(new THREE.BoxGeometry(1.7, 0.02, 0.18), paint, [0, 0.24, 2.44], [-0.55, 0, 0]);
-    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.28, 0.66), paint, [sx * 0.985, 0.18, 2.6]);
-    // asa traseira
-    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.56, 0.68), carbon, [sx * 0.5, 0.74, -2.33]);
-    add(new THREE.BoxGeometry(1.0, 0.03, 0.34), paint, [0, 0.77, -2.42], [0.18, 0, 0]);
-    add(new THREE.BoxGeometry(1.0, 0.025, 0.22), accent, [0, 0.93, -2.53], [0.5, 0, 0]);
-    add(new THREE.BoxGeometry(0.06, 0.42, 0.16), carbon, [0, 0.54, -2.3]);
-    add(new THREE.BoxGeometry(0.06, 0.3, 0.5), carbon, [0, 0.52, -2.05]);
-    add(new THREE.BoxGeometry(0.95, 0.02, 0.14), carbon, [0, 0.44, -2.5]);
-    add(new THREE.BoxGeometry(1.05, 0.2, 0.6), carbon, [0, 0.15, -2.15], [-0.25, 0, 0]);
-    add(new THREE.BoxGeometry(0.12, 0.06, 0.03), this.rainLight, [0, 0.34, -2.46]);
+    add(new THREE.TubeGeometry(ring, 64, 0.026, 12), paint, [0, 0, 0]);
+    const pylon = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.94, 0.46), new THREE.Vector3(0, 0.82, 0.66), new THREE.Vector3(0, 0.64, 0.8)]);
+    add(new THREE.TubeGeometry(pylon, 16, 0.028, 10), paint, [0, 0, 0], [0, 0, 0], [1.6, 1, 1]);
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
-    num.position.set(0, 0.405, 1.7); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
+    num.position.set(0, 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
     for (const sx of [1, -1]) {
       const side = num.clone();
-      side.position.set(sx * 0.29, 0.75, -0.6); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
+      side.position.set(sx * 0.265, 0.6, -0.75); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
       this.group.add(side);
     }
 
@@ -127,17 +162,20 @@ export class CarModel {
         pivot.position.set(sx * TRACK_X, R, z);
         const spin = new THREE.Group();
         pivot.add(spin);
-        add(new THREE.CylinderGeometry(R, R, width, 36), rubber, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
-        add(new THREE.TorusGeometry(R - 0.005, 0.03, 8, 36), rubber, [sx * width / 2, 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
-        add(new THREE.CylinderGeometry(0.24, 0.24, width + 0.01, 24), rim, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
-        add(new THREE.TorusGeometry(0.29, 0.012, 6, 36), this.mat(new THREE.MeshStandardMaterial({ color: 0xe8352e, roughness: 0.5 })), [sx * (width / 2 + 0.006), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
-        add(new THREE.CylinderGeometry(0.06, 0.06, width + 0.03, 6), carbon, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
-        for (let k = 0; k < 5; k++) {
-          add(new THREE.BoxGeometry(0.02, 0.4, 0.04), rim, [sx * (width / 2 + 0.004), 0, 0], [(k / 5) * Math.PI, 0, 0], [1, 1, 1], spin);
-        }
+        // [15] pneu 720 mm Ø de ombro arredondado, aro 18" com tampa e faixa lateral
+        add(tyre(R, width, 0.235), rubber, [0, 0, 0], [0, 0, 0], [1, 1, 1], spin);
+        add(wheelCover(0.236, width), rim, [0, 0, 0], [0, 0, 0], [1, 1, 1], spin);
+        add(new THREE.TorusGeometry(0.29, 0.006, 6, 48), this.mat(new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.6 })), [sx * (width / 2 - 0.01), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 6), gold, [sx * (width / 2 + 0.012), 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
+        // [14] disco de freio carbono-carbono 270 mm
+        add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), titanium, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
         this.group.add(pivot);
         this.spinners.push(spin);
-        if (z === FRONT_Z) this.frontPivots.push(pivot);
+        if (z === FRONT_Z) {
+          this.frontPivots.push(pivot);
+          // aleta sobre a roda dianteira
+          add(plate((u, v) => { const a = 0.5 + u * 1.3; return new THREE.Vector3(sx * TRACK_X + (v - 0.5) * width * 0.85, R + Math.sin(a) * (R + 0.05), z + Math.cos(a) * (R + 0.05)); }, 0.012, 16, 6), carbon, [0, 0, 0]);
+        }
         // suspensão
         for (const [y0, y1, dz] of [[0.28, 0.25, 0.25], [0.28, 0.25, -0.25], [0.48, 0.45, 0.2], [0.48, 0.45, -0.2]]) {
           this.arm(new THREE.Vector3(sx * 0.3, y0, z + dz), new THREE.Vector3(sx * (TRACK_X - 0.12), y1 + 0.05, z), carbon);
@@ -193,7 +231,8 @@ export class CarModel {
 
   private arm(a: THREE.Vector3, b: THREE.Vector3, material: THREE.Material) {
     const len = a.distanceTo(b);
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, len, 6), material);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len, 10), material);
+    mesh.scale.set(2.4, 1, 0.6); // seção de perfil aerodinâmico
     mesh.position.copy(a).add(b).multiplyScalar(0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     mesh.castShadow = true;

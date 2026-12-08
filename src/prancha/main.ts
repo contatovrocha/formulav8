@@ -9,7 +9,7 @@ import './prancha.css';
  * Tudo aqui é conceitual: nenhuma cota foi validada em CAD/CFD.
  */
 const SPEC = EVO;
-const LOOK = { color: '#1c2540', accent: '#0d0f14', number: 26 };
+const LOOK = { color: '#1a2444', accent: '#d4a017', number: 26 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(2);
@@ -82,20 +82,20 @@ const explodedImg = shot(640, 640, exCam);
 // pontos de chamada: mesma regra de afastamento da explosão, projetados na imagem
 const explode = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).add(new THREE.Vector3(x * 1.6, y - 0.25, z * 0.55).multiplyScalar(0.9));
 const PARTS: [string, string, string, [number, number, number]][] = [
-  ['01', 'Asa dianteira', '2.000 × 500 mm', [0, 0.12, 2.68]],
-  ['02', 'Bico e estrutura de impacto', '1.950 × 380 mm', [0, 0.3, 2.1]],
-  ['03', 'Suspensão dianteira push-rod', 'envergadura 740 mm', [0.5, 0.42, 1.7]],
-  ['04', 'Monocoque (célula de sobrevivência)', '2.180 × 740 mm', [0, 0.4, 0.55]],
-  ['05', 'Halo', '620 × 560 mm', [0, 0.95, 0.4]],
-  ['06', 'Volante e coluna', '270 × 140 mm', [0, 0.67, 0.6]],
-  ['07', 'Sidepods e radiadores', '1.550 × 420 mm', [0.6, 0.33, -0.25]],
-  ['08', 'Assoalho Venturi e difusor', '3.700 × 1.600 mm', [0, 0.08, -0.6]],
-  ['09', 'Unidade de potência V6 híbrida', '720 × 610 × 580 mm', [0, 0.82, -0.4]],
-  ['10', 'Câmbio sequencial de 8 marchas', '580 × 440 mm', [0, 0.52, -2.05]],
-  ['11', 'Escape e wastegate', 'saída central', [0, 0.34, -2.46]],
-  ['12', 'Asa traseira e DRS', '1.000 × 560 mm', [0, 0.85, -2.45]],
-  ['13', 'Freios carbono-carbono', 'disco 330 mm', [0.775, 0.36, -1.7]],
-  ['14', 'Rodas 18" e pneus', '720 mm Ø · 355 D / 405 T', [-0.8, 0.36, 1.7]],
+  ['01', 'Asa dianteira', '2.009 mm', [0, 0.12, 2.68]],
+  ['02', 'Bico e estrutura de impacto', '1.320 × 260 mm', [0, 0.3, 2.2]],
+  ['03', 'Suspensão dianteira (pushrod e braços)', 'envergadura 740 mm', [0.5, 0.42, 1.7]],
+  ['04', 'Monocoque / célula de sobrevivência', '2.180 × 700 mm', [0, 0.4, 0.55]],
+  ['05', 'Volante e coluna', '200 × 180 mm', [0, 0.67, 0.6]],
+  ['06', 'Halo', '620 × 580 mm', [0, 0.93, 0.4]],
+  ['07', 'Sidepods e radiadores', '1.590 × 420 mm', [0.52, 0.4, -0.2]],
+  ['08', 'Assoalho Venturi e difusor', '3.650 × 1.650 mm', [0, 0.08, -0.6]],
+  ['09', 'Unidade de potência V6 1,6 turbo híbrida', '720 × 610 × 580 mm', [0, 0.8, -0.4]],
+  ['10', 'Câmbio sequencial de 8 marchas', '580 × 440 mm', [0, 0.45, -2.05]],
+  ['12', 'Escape e wastegate', '', [0, 0.36, -2.46]],
+  ['13', 'Asa traseira e DRS', '1.050 × 550 mm', [0, 0.83, -2.3]],
+  ['14', 'Freios carbono-carbono', '270 mm Ø', [0.72, 0.36, -1.7]],
+  ['15', 'Rodas e pneus', '720 mm Ø · 365 D / 405 T', [-0.8, 0.36, 1.7]],
 ];
 const callPts = PARTS.map(([, , , p]) => { const v = explode(...p).project(exCam); return [(v.x + 1) * 320, (1 - v.y) * 320]; });
 scene.remove(exploded);
@@ -152,36 +152,39 @@ const exSvg = `<svg viewBox="-260 0 1160 640">${(['l', 'r'] as const).map((k) =>
   <text class="d" x="${lx + (k === 'l' ? -6 : 6)}" y="${ly + 12}" text-anchor="${k === 'l' ? 'end' : 'start'}">${l.d}</text></g>`;
 }).join('')).join('')}</svg>`;
 
+// Somente o que consta na prancha EVO-26; valores de simulação do jogo vêm identificados.
 const specs: [string, string][] = [
-  ['Unidade de potência', 'V6 1,6 L turbo + híbrido (MGU-K) · conceitual'], ['Potência-alvo', '≈ 1.000 cv combinados (simulação: 552 kW)'], ['Rotação-alvo', '12.000 rpm'],
-  ['Câmbio', 'Sequencial 8 marchas · carcaça de carbono'], ['Tração', 'Traseira · diferencial ativo'], ['Chassi', 'Monocoque de compósito de carbono'],
-  ['Suspensão', 'Push-rod D / pull-rod T (geometria pendente de simulação)'], ['Freios', 'Carbono-carbono · pinças de 6 pistões'],
-  ['Rodas e pneus', `18" · ${SPEC.tyreD} mm Ø · ${SPEC.tyreWF} D / ${SPEC.tyreWR} T`], ['Massa-alvo', '800 kg com piloto'], ['Aerodinâmica', 'Efeito solo (túneis Venturi) + DRS (sem CFD)'],
+  ['Comprimento total', `${nf(SPEC.length)} mm`], ['Entre-eixos', `${nf(SPEC.wheelbase)} mm`],
+  ['Balanço dianteiro', `${nf(SPEC.overF)} mm`], ['Balanço traseiro', `${nf(SPEC.overR)} mm (a prancha cita 1.095; somaria 5.724)`],
+  ['Unidade de potência', 'V6 1,6 L turbo híbrida · 720 × 610 × 580 mm'], ['Câmbio', 'Sequencial de 8 marchas · carcaça 580 × 440 mm'],
+  ['Freios', 'Carbono-carbono · 270 mm Ø'], ['Rodas e pneus', '720 mm Ø · 365 mm D / 405 mm T'],
+  ['Pintura', 'Azul-marinho escuro / carbono com bico e detalhes dourados'],
+  ['No jogo (simulação)', '552 kW · 800 kg · corte a 12.000 rpm — parâmetros de jogabilidade, não da prancha'],
 ];
 const MATRIX: [string, [string, string][]][] = [
-  ['DIANTEIRA', [['Plano principal da asa', '2.000 × 500 mm'], ['Endplates', '280 × 660 mm'], ['Bico', '1.950 × 380 mm'], ['Estrutura de impacto', 'conceitual']]],
-  ['CHASSI E COCKPIT', [['Monocoque', '2.180 × 740 × 640 mm'], ['Halo', '620 × 560 mm'], ['Banco moldado', 'sob medida do piloto'], ['Volante', '270 × 140 mm']]],
-  ['RODAS E PNEUS', [['Aro dianteiro', `18" × ${SPEC.tyreWF} mm`], ['Aro traseiro', `18" × ${SPEC.tyreWR} mm`], ['Diâmetro do pneu', `${SPEC.tyreD} mm`], ['Porcas', 'titânio, trava central']]],
-  ['SUSPENSÃO E FREIOS', [['Braços triangulares D/T', 'carbono'], ['Push-rods e balancins', 'D push / T pull'], ['Discos', '330 mm carbono-carbono'], ['Dutos de freio', 'conceitual']]],
-  ['UNIDADE DE POTÊNCIA', [['Motor V6 1,6 L', '720 × 610 × 580 mm'], ['Turbocompressor', 'eixo único'], ['Bateria e MGU-K', 'conceitual'], ['Câmbio 8 marchas', '580 × 440 mm']]],
-  ['CARROCERIA E AERO', [['Sidepods', '1.550 × 420 mm'], ['Tampa do motor e barbatana', '1.950 mm'], ['Assoalho Venturi', '3.700 × 1.600 mm'], ['Asa traseira + DRS', '1.000 × 560 mm']]],
+  ['DIANTEIRA', [['[01] Asa dianteira', '2.009 mm'], ['[02] Bico e estrutura de impacto', '1.320 × 260 mm'], ['[03] Pushrod e braços', '740 mm']]],
+  ['CHASSI E COCKPIT', [['[04] Monocoque', '2.180 × 700 mm'], ['[05] Volante e coluna', '200 × 180 mm'], ['[06] Halo', '620 × 580 mm']]],
+  ['RODAS E PNEUS', [['[15] Diâmetro', '720 mm'], ['[15] Largura dianteira', '365 mm'], ['[15] Largura traseira', '405 mm']]],
+  ['FREIOS', [['[14] Carbono-carbono', '270 mm Ø']]],
+  ['UNIDADE DE POTÊNCIA', [['[09] V6 1,6 L turbo híbrida', '720 × 610 × 580 mm'], ['[10] Câmbio 8 marchas', '580 × 440 mm'], ['[12] Escape e wastegate', '—']]],
+  ['CARROCERIA E AERO', [['[07] Sidepods e radiadores', '1.590 × 420 mm'], ['[08] Assoalho Venturi e difusor', '3.650 × 1.650 mm'], ['[13] Asa traseira e DRS', '1.050 × 550 mm']]],
 ];
 const STEPS: [string, string][] = [
-  ['S-01', 'Base do monocoque e célula de sobrevivência · ponto de referência 0,0,0'],
-  ['S-02', 'Subconjuntos de suspensão dianteira e traseira · caixa de direção'],
-  ['S-03', 'Unidade de potência V6 híbrida e bateria · fixação ao monocoque'],
-  ['S-04', 'Câmbio de 8 marchas e estrutura de impacto traseira acoplados ao motor'],
-  ['S-05', 'Assoalho Venturi e difusor · alinhamento do plano de referência'],
-  ['S-06', 'Radiadores, tubulação dos sidepods, escape e entrada de ar'],
-  ['S-07', 'Carroceria, bico, asa dianteira, halo e asa traseira com DRS'],
-  ['S-08', 'Freios, cubos e rodas 18" com pneus · alinhamento final'],
+  ['S-01', 'Monocoque e célula de sobrevivência · base da montagem (referência 0,0,0)'],
+  ['S-02', 'Subconjuntos de suspensão dianteira e traseira e instalação da caixa de direção'],
+  ['S-03', 'Unidade de potência (V6 turbo híbrida) e acumulador integrados à antepara traseira do monocoque'],
+  ['S-04', 'Câmbio de 8 marchas e estrutura de impacto traseira acoplados à unidade de potência'],
+  ['S-05', 'Assoalho Venturi de carbono e difusor (plano de referência)'],
+  ['S-06', 'Radiadores, tubulação dos sidepods, escape e airbox'],
+  ['S-07', 'Carroceria, bico, asa dianteira, halo e asa traseira (DRS)'],
+  ['S-08', 'Freios de carbono, cubos e rodas/pneus · alinhamento'],
 ];
 const tree = ['EVO-26 (raiz · pivô no centro do eixo traseiro)', '├─ Monocoque', '│  ├─ Cockpit ─ SteeringWheel (pivô: coluna)', '│  ├─ Halo', '│  └─ Driver (pivô: quadril)', '├─ Bodywork ─ Sidepods · EngineCover · Mirrors', '├─ FrontWing (pivô: flap)', '├─ RearWing (pivô: DRS)', '├─ Floor ─ VenturiTunnels · Diffuser', '├─ PowerUnit ─ V6 · Turbo · ERS · Gearbox · Exhaust', '├─ FrontSuspension_L/R ─ Upright (pivô: esterço)', '│  └─ Wheel_FL/FR (pivô: cubo) ─ Brake_FL/FR', '├─ RearSuspension_L/R ─ Upright', '│  └─ Wheel_RL/RR (pivô: cubo) ─ Brake_RL/RR', '└─ Cameras ─ Cam_Cockpit · Cam_Chase · Cam_TV'];
 
 document.getElementById('sheet')!.innerHTML = `
 <header class="tb">
   <div><b>FORMULA CAREER</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM</span></h1>
-  <p class="sub">Desenho técnico milimétrico · vista explodida dos componentes · sequência de montagem · escala gráfica · mm</p></div>
+  <p class="sub">Desenho técnico milimétrico · vista explodida · sequência de montagem · escala 1:10 (mm) · referência ISO 2768-mK</p></div>
   <div class="stamp">CONCEITUAL<br/><small>PENDENTE DE VALIDAÇÃO</small></div>
 </header>
 <section class="p ortho"><h2>ARQUITETURA DIMENSIONAL · 4 VISTAS</h2>
