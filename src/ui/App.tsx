@@ -42,6 +42,7 @@ export default function App() {
   const [champ, setChamp] = useState<Championship | null>(() => loadChamp());
   const [quickEvent, setQuickEvent] = useState(0);
   const [quickNight, setQuickNight] = useState(false);
+  const [quickWet, setQuickWet] = useState(false);
   const [kind, setKind] = useState<SessionKind>('race');
   const [grid, setGrid] = useState<string[]>([]);
   const [quali, setQuali] = useState<SessionResult | null>(null);
@@ -56,6 +57,7 @@ export default function App() {
   const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
   const event = SEASON[eventIdx];
   const night = mode === 'champ' ? event.night : quickNight;
+  const wet = mode === 'champ' ? event.layout === 'lago' : quickWet; // Lago Frio: chuva no fim de semana
 
   useEffect(() => {
     if (step !== 'menu' || modal) return;
@@ -107,7 +109,7 @@ export default function App() {
   }
 
   const session: SessionConfig = {
-    kind, layout: event.layout, night, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
+    kind, layout: event.layout, night, wet, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
     setup, brakeArrows: settings.brakeArrows, playerCode: codeOf(driver?.name ?? 'Você'),
   };
 
@@ -122,7 +124,7 @@ export default function App() {
   if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {
     return (
-      <RoundIntro event={event} mode={mode} night={night} onBack={() => setStep('setup')} onStart={startWeekend}
+      <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
         nextKind={mode === 'practice' ? 'practice' : mode === 'quick' ? 'race' : 'quali'}
         onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + SEASON.length) % SEASON.length)}
         onNight={mode === 'champ' ? undefined : setQuickNight} />

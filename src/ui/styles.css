@@ -348,7 +348,7 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
   .hud-left .minimap{width:80px;height:80px}
 }
 
-.trackmap{position:relative;margin:14px auto 6px;width:min(340px,80vw);aspect-ratio:1.25;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:8px}
+.trackmap{position:relative;margin:14px auto 6px;width:min(340px,80vw,max(170px,calc((100vh - 530px) * 1.25)));aspect-ratio:1.25;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:8px}
 .trackmap svg{width:100%;height:100%;display:block}
 .trackmap span{position:absolute;right:10px;bottom:8px;font-size:12px;letter-spacing:.12em;color:#ccc}
 .music{position:fixed;left:14px;bottom:14px;z-index:60;width:236px;background:rgba(10,10,12,.92);border:1px solid rgba(255,255,255,.12);border-radius:10px;overflow:hidden;color:#eee;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
@@ -427,3 +427,11 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
   .setup-grid .tyres button{padding:6px 2px;gap:4px}
   .setup-grid .tyres i{width:34px;height:34px;border-width:5px}
 }
+
+/* rádio da equipe e clima */
+.radio-msg{position:absolute;left:50%;top:92px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;max-width:min(560px,86vw);
+  padding:8px 14px;background:rgba(8,12,20,.82);border-left:3px solid #ffd700;color:#e9edf2;font:12px/1.35 Inter,system-ui,sans-serif;z-index:6;pointer-events:none;animation:radioIn .18s ease-out}
+.radio-msg b{font:10px Michroma;color:#ffd700;letter-spacing:.08em}
+@keyframes radioIn{from{opacity:0;transform:translate(-50%,-6px)}}
+.wet-tag{display:inline-flex;gap:6px;align-items:center;font:10px Michroma;color:#9fc3ff;margin-top:6px}
+@media (max-width:900px),(max-height:500px){.radio-msg{top:54px;font-size:11px;padding:5px 10px}}

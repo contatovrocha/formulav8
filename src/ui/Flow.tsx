@@ -1,6 +1,6 @@
 import { LAYOUTS, type LayoutId } from '../game/Track';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun, CloudRain } from 'lucide-react';
 import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
 import type { CarLook } from '../game/CarModel';
 import type { FigureLook } from '../game/Figure';
@@ -177,9 +177,9 @@ export function SetupScreen({ setup, onChange, onNext, onBack }: { setup: CarSet
 }
 
 // --------------------------------------------------------------------- abertura da etapa
-export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night, onNight, nextKind }: {
+export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night, onNight, wet, onWet, nextKind }: {
   event: RaceEvent; mode: Mode; onStart: () => void; onBack: () => void; onChangeEvent?: (d: number) => void;
-  night: boolean; onNight?: (n: boolean) => void; nextKind: 'quali' | 'race' | 'practice';
+  night: boolean; onNight?: (n: boolean) => void; wet: boolean; onWet?: (w: boolean) => void; nextKind: 'quali' | 'race' | 'practice';
 }) {
   return (
     <Shell title={mode === 'champ' ? `ETAPA ${event.round}` : mode === 'quick' ? 'CORRIDA RÁPIDA' : 'TREINO LIVRE'} onBack={onBack}
@@ -199,8 +199,10 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
           <div className="seg day-night">
             <button className={!night ? 'on' : ''} onClick={() => onNight(false)}><Sun size={15} /> DIA</button>
             <button className={night ? 'on' : ''} onClick={() => onNight(true)}><Moon size={15} /> NOITE</button>
+            {onWet && <button className={wet ? 'on' : ''} onClick={() => onWet(!wet)}><CloudRain size={15} /> CHUVA</button>}
           </div>
         )}
+        {!onWet && wet && <div className="wet-tag"><CloudRain size={14} /> PISTA MOLHADA</div>}
         {mode !== 'practice' && (
           <div className="sessions">
             <span className={nextKind === 'quali' ? 'on' : mode === 'champ' ? 'done' : 'skip'}>CLASSIFICAÇÃO</span>

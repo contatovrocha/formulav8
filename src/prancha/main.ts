@@ -9,7 +9,7 @@ import './prancha.css';
  * Tudo aqui é conceitual: nenhuma cota foi validada em CAD/CFD.
  */
 const SPEC = EVO;
-const LOOK = { color: '#1a2444', accent: '#d4a017', number: 26 };
+const LOOK = { color: '#172033', accent: '#ffd700', number: 26 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(2);
@@ -158,7 +158,7 @@ const specs: [string, string][] = [
   ['Balanço dianteiro', `${nf(SPEC.overF)} mm`], ['Balanço traseiro', `${nf(SPEC.overR)} mm (a prancha cita 1.095; somaria 5.724)`],
   ['Unidade de potência', 'V6 1,6 L turbo híbrida · 720 × 610 × 580 mm'], ['Câmbio', 'Sequencial de 8 marchas · carcaça 580 × 440 mm'],
   ['Freios', 'Carbono-carbono · 270 mm Ø'], ['Rodas e pneus', '720 mm Ø · 365 mm D / 405 mm T'],
-  ['Pintura', 'Azul-marinho escuro / carbono com bico e detalhes dourados'],
+  ['Pintura', 'Carbono aparente + azul-marinho (#111827 a #1E293B) · bico e entrada do airbox amarelo sólido (#FFD700) · número 26'],
   ['No jogo (simulação)', '552 kW · 800 kg · corte a 12.000 rpm — parâmetros de jogabilidade, não da prancha'],
 ];
 const MATRIX: [string, [string, string][]][] = [

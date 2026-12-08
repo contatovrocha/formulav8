@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Gamepad2, Pause, RotateCcw, Video, Flag } from 'lucide-react';
+import { Gamepad2, Pause, RotateCcw, Video, Flag, Radio } from 'lucide-react';
 import type { RaceScene, CameraMode, Telemetry, SessionConfig, SessionResult } from '../game/RaceScene';
 import type { CarLook } from '../game/CarModel';
 import { formatLap, formatSector } from '../game/format';
@@ -165,6 +165,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {tel?.phase === 'finished' && <div className="flash ok big"><Flag size={22} /> {kind === 'race' ? 'BANDEIRADA' : 'FIM DA SESSÃO'}</div>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
       {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA</div>}
+      {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
       {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}
 
       {!inIntro && (

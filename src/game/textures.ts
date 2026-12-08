@@ -76,7 +76,7 @@ export function rubberTexture() {
 
 export function asphaltTexture() {
   return canvasTexture(1024, 1024, (ctx, w, h) => {
-    ctx.fillStyle = '#3a3d41';
+    ctx.fillStyle = '#4c5055';
     ctx.fillRect(0, 0, w, h);
     const r = rand(7);
     for (let i = 0; i < 26; i++) {
@@ -85,7 +85,7 @@ export function asphaltTexture() {
       ctx.ellipse(r() * w, r() * h, 20 + r() * 80, 10 + r() * 40, r() * 3, 0, Math.PI * 2);
       ctx.fill();
     }
-    noise(ctx, w, h, 110000, ['#2b2d30', '#45484d', '#55585d', '#303236', '#62656a', '#1f2124'], 2.4, 3);
+    noise(ctx, w, h, 110000, ['#3a3d41', '#55595e', '#666a6f', '#43464a', '#74787d', '#2f3134'], 2.4, 3);
     // remendos e marcas de pneu longitudinais
     for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(15,15,18,${0.05 + r() * 0.06})`; ctx.fillRect(r() * w, 0, 2 + r() * 6, h); }
   });
@@ -211,4 +211,34 @@ export function numberTexture(num: number) {
     ctx.strokeText(String(num), w / 2, h / 2 + 6);
     ctx.fillText(String(num), w / 2, h / 2 + 6);
   }, false);
+}
+
+/** Guard-rail Armco: duas ondas de aço galvanizado com reflexo, postes e parafusos. */
+export function armcoTexture() {
+  return canvasTexture(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#6f757b'; ctx.fillRect(0, 0, w, h);
+    for (const top of [8, 66]) {
+      const g = ctx.createLinearGradient(0, top, 0, top + 54);
+      g.addColorStop(0, '#8d949a'); g.addColorStop(0.18, '#d9dee2'); g.addColorStop(0.35, '#9aa1a7'); g.addColorStop(0.5, '#646a70');
+      g.addColorStop(0.65, '#a7aeb4'); g.addColorStop(0.82, '#e2e6e9'); g.addColorStop(1, '#7b8288');
+      ctx.fillStyle = g; ctx.fillRect(0, top, w, 54);
+    }
+    const r = rand(17);
+    for (let i = 0; i < 400; i++) { ctx.fillStyle = `rgba(60,50,40,${r() * 0.12})`; ctx.fillRect(r() * w, r() * h, 2 + r() * 10, 1 + r() * 3); }
+    ctx.fillStyle = '#3c4044';
+    for (const x of [6, w / 2 + 6]) for (const y of [34, 92]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); }
+  });
+}
+
+/** Marbles: borracha solta fora da trajetória (pontos escuros em faixa). */
+export function marblesTexture() {
+  return canvasTexture(256, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const r = rand(33);
+    for (let i = 0; i < 2600; i++) {
+      const x = w * (0.5 + (r() + r() + r() - 1.5) * 0.45);
+      ctx.fillStyle = `rgba(12,12,14,${0.25 + r() * 0.5})`;
+      ctx.beginPath(); ctx.arc(x, r() * h, 0.8 + r() * 2.2, 0, 7); ctx.fill();
+    }
+  });
 }

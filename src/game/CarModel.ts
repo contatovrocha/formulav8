@@ -45,6 +45,8 @@ export class CarModel {
   private readonly screenCtx: CanvasRenderingContext2D;
   private readonly screenTex: THREE.CanvasTexture;
   private readonly rainLight: THREE.MeshStandardMaterial;
+  /** Discos de freio de carbono: brilham laranja quando quentes. */
+  private readonly discMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.3, roughness: 0.5, emissive: 0xff4a10, emissiveIntensity: 0 });
   readonly materials: THREE.Material[] = [];
 
   constructor(look: CarLook) {
@@ -66,8 +68,8 @@ export class CarModel {
     };
     const rbox = (w: number, h: number, d: number, rad = 0.1) => new RoundedBoxGeometry(w, h, d, 4, Math.min(rad, w / 2 - 0.001, h / 2 - 0.001));
 
-    const gold = accent; // bico e detalhes na cor de destaque (dourado no EVO-26)
-    gold.metalness = 0.75; gold.roughness = 0.28;
+    const gold = accent; // bico e entrada do airbox em amarelo sólido (#FFD700 no EVO-26)
+    gold.metalness = 0.05; gold.roughness = 0.3;
     const smooth = (g: THREE.BufferGeometry, m: THREE.Material) => add(g, m, [0, 0, 0]);
     const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
 
@@ -83,9 +85,12 @@ export class CarModel {
     for (const sx of [1, -1]) smooth(loft([S(0.1, 0.03, 0.64, 0.7, { cx: sx * 0.2 }), S(-0.05, 0.05, 0.64, 0.72, { cx: sx * 0.2 }), S(-0.15, 0.02, 0.64, 0.7, { cx: sx * 0.2 })], 20), paint);
     // entrada de ar sobre o piloto (célula de capotamento) e barbatana
     smooth(loft([S(0.05, 0.095, 0.62, 0.95), S(-0.12, 0.122, 0.6, 0.97), S(-0.55, 0.108, 0.6, 0.91), S(-1.05, 0.06, 0.56, 0.76), S(-1.5, 0.02, 0.5, 0.6)], 36), paint);
-    smooth(loft([S(0.052, 0.07, 0.68, 0.93), S(0.04, 0.072, 0.68, 0.932), S(0.02, 0.05, 0.7, 0.9)], 28), dark);
+    // entrada do airbox: moldura amarela, boca escura e câmera T no topo
+    smooth(loft([S(0.075, 0.1, 0.63, 0.955, { n: 2.2 }), S(0.0, 0.118, 0.61, 0.97, { n: 2.2 }), S(-0.1, 0.122, 0.6, 0.972, { n: 2.2 })], 36), gold);
+    smooth(loft([S(0.078, 0.072, 0.67, 0.93), S(0.07, 0.074, 0.67, 0.932), S(0.05, 0.05, 0.69, 0.9)], 28), dark);
+    smooth(loft([S(-0.02, 0.09, 0.99, 1.0, { n: 4 }), S(-0.06, 0.1, 0.985, 1.005, { n: 4 }), S(-0.1, 0.09, 0.99, 1.0, { n: 4 })], 16), gold);
+    add(new THREE.CylinderGeometry(0.008, 0.01, 0.03, 8), carbon, [0, 0.98, -0.06]);
     smooth(plate((u, v) => new THREE.Vector3(0, 0.62 + v * (0.24 - u * 0.2) + 0.02, -0.7 - u * 1.25), 0.012, 20, 6), paint);
-    smooth(plate((u, v) => new THREE.Vector3(0, 0.84 - u * 0.2 + v * 0.03, -0.75 - u * 1.15), 0.016, 20, 2), gold);
 
     // [07] sidepods 1.590 × 420 mm (0,60 → −0,99) com rebaixo inferior e entrada de radiador
     for (const sx of [1, -1]) {
@@ -113,12 +118,11 @@ export class CarModel {
         const mid = k > 0 ? THREE.MathUtils.smoothstep(sv, 0.08, 0.3) : 1; // elementos de cima não passam sob o bico
         return { z: e.z - 0.08 * tip * k + 0.03 * (1 - mid), y: e.y + 0.1 * tip * (k + 1) / 2, chord: e.c * (k > 0 ? 0.35 + 0.65 * mid : 1) * (1 - 0.25 * tip), angle: e.a + 0.25 * tip };
       });
-      smooth(wing(st, naca(0.08, 0.4, k === 0 ? 0.12 : 0.09)), k === 3 ? gold : carbon);
+      smooth(wing(st, naca(0.08, 0.4, k === 0 ? 0.12 : 0.09)), carbon);
     });
     for (const sx of [1, -1]) {
       // endplates curvos com bordo dourado
       smooth(plate((u, v) => new THREE.Vector3(sx * (fwSpan - 0.02) - sx * 0.035 * v * v, 0.04 + v * (0.32 - 0.12 * u), 2.92 - u * 0.6), 0.014, 18, 10), carbon);
-      smooth(plate((u, v) => new THREE.Vector3(sx * (fwSpan - 0.02) - sx * 0.035 * (0.95 + v * 0.05) ** 2, 0.04 + (0.95 + 0.05 * v) * (0.32 - 0.12 * u), 2.92 - u * 0.6), 0.018, 18, 2), gold);
       // pilones do bico
       smooth(plate((u, v) => new THREE.Vector3(sx * 0.06, 0.1 + v * 0.1, 2.68 - u * 0.25), 0.012, 8, 4), carbon);
     }
@@ -130,7 +134,6 @@ export class CarModel {
     smooth(wing(mirroredStations(rwSpan - 0.03, 40, (sv) => ({ z: -2.47, y: 0.845 - 0.1 * tipDrop(sv) ** 1.5, chord: 0.21 - 0.05 * tipDrop(sv), angle: 0.62 + 0.3 * tipDrop(sv) })), naca(0.06, 0.4, 0.09)), carbon);
     for (const sx of [1, -1]) {
       smooth(plate((u, v) => new THREE.Vector3(sx * rwSpan, 0.41 + v * 0.55 - 0.08 * u * v, -2.12 - u * 0.57), 0.016, 14, 14), carbon);
-      smooth(plate((u, v) => new THREE.Vector3(sx * (rwSpan + 0.002), 0.41 + 0.55 * (0.96 + v * 0.04) - 0.08 * u, -2.12 - u * 0.57), 0.02, 14, 2), gold);
     }
     for (const [y, z, c] of [[0.43, -2.32, 0.16], [0.5, -2.45, 0.12]] as const) smooth(wing(mirroredStations(0.42, 24, (sv) => ({ z, y: y - 0.03 * sv * sv, chord: c, angle: 0.22 })), naca(0.06, 0.4, 0.1)), carbon);
     smooth(plate((u, v) => new THREE.Vector3(0, 0.36 + u * 0.52 + 0.04 * Math.sin(u * Math.PI), -2.1 - u * 0.2 - v * (0.16 - 0.06 * u)), 0.018, 14, 6), carbon);
@@ -168,7 +171,7 @@ export class CarModel {
         add(new THREE.TorusGeometry(0.29, 0.006, 6, 48), this.mat(new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.6 })), [sx * (width / 2 - 0.01), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
         add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 6), gold, [sx * (width / 2 + 0.012), 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
         // [14] disco de freio carbono-carbono 270 mm
-        add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), titanium, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
+        add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), this.discMat, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
         this.group.add(pivot);
         this.spinners.push(spin);
         if (z === FRONT_Z) {
@@ -248,6 +251,11 @@ export class CarModel {
 
   setCockpit(on: boolean): void {
     this.helmet.visible = !on;
+  }
+
+  /** 0..1: temperatura dos discos (brilho laranja sob frenagem forte). */
+  setBrakeGlow(heat: number): void {
+    this.discMat.emissiveIntensity = Math.max(0, Math.min(1, heat)) * 3.5;
   }
 
   setBraking(on: boolean): void {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import {
-  asphaltTexture, checkerTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
+  armcoTexture, asphaltTexture, checkerTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
@@ -41,8 +41,11 @@ export class Track {
   readonly group = new THREE.Group();
   readonly startIndex: number;
   readonly startLights: THREE.MeshStandardMaterial[] = [];
+  /** Pontos das arquibancadas (para o som da torcida) e texturas de público (animadas). */
+  readonly standPoints: THREE.Vector3[] = [];
+  private readonly crowdMaps: THREE.Texture[] = [];
 
-  constructor(private readonly lite = false, layout: LayoutId = 'vale') {
+  constructor(private readonly lite = false, layout: LayoutId = 'vale', private readonly wet = false) {
     const curve = new THREE.CatmullRomCurve3(LAYOUTS[layout].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
     this.length = curve.getLength();
     const n = Math.round(this.length / SPACING);
@@ -203,17 +206,18 @@ export class Track {
 
     const grassTex = grassTexture(); grassTex.repeat.set(260, 260);
     const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.03, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     this.group.add(ground);
 
     const asphalt = asphaltTexture(); asphalt.repeat.set(2, 1);
     const asphaltN = normalFromNoise(512, 9, 7, 120); asphaltN.repeat.set(8, 1);
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
+    if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
     const line = racingLine(this.samples.map((q) => q.curv), { ...DEFAULT_LINE, halfWidth: HALF_WIDTH - 1.6 });
-    const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, depthWrite: false, roughness: 0.55, ...off(1.5) });
+    const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, depthWrite: false, roughness: this.wet ? 0.1 : 0.55, ...off(1.5) });
     const lineAt = new Map(this.samples.map((q, i) => [q, line[i]] as const));
     this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
 
@@ -227,10 +231,15 @@ export class Track {
     this.group.add(this.ribbon(() => -HALF_WIDTH + 0.2, () => -HALF_WIDTH + 0.5, 0.03, 1, lineMat));
     this.group.add(this.kerbs(1), this.kerbs(-1));
 
-    const wallTex = wallTexture();
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.7, side: THREE.DoubleSide });
-    this.group.add(this.wall((s) => s.wallL, 0, 1.1, 1 / 24, wallMat));
-    this.group.add(this.wall((s) => -s.wallR, 0, 1.1, -1 / 24, wallMat));
+    // guard-rail Armco (aço galvanizado) sobre postes
+    const armco = new THREE.MeshStandardMaterial({ map: armcoTexture(), metalness: 0.75, roughness: 0.35, side: THREE.DoubleSide });
+    this.group.add(this.wall((s) => s.wallL, 0.25, 1.0, 1 / 4, armco));
+    this.group.add(this.wall((s) => -s.wallR, 0.25, 1.0, -1 / 4, armco));
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x5b6066, metalness: 0.6, roughness: 0.5 });
+    this.group.add(this.wall((s) => s.wallL + 0.08, 0, 0.25, 1, postMat), this.wall((s) => -s.wallR - 0.08, 0, 0.25, 1, postMat));
+    // marbles: borracha solta do lado de fora das curvas
+    const marbles = new THREE.MeshStandardMaterial({ map: marblesTexture(), transparent: true, depthWrite: false, roughness: 0.9, ...off(1.6) });
+    this.group.add(this.ribbon((q) => (q.curv < 0 ? HALF_WIDTH - 3 : -HALF_WIDTH + 0.3), (q) => (q.curv < 0 ? HALF_WIDTH - 0.3 : -HALF_WIDTH + 3), 0.027, 1 / 9, marbles, (q) => q.corner));
     const fenceTex = fenceTexture(); fenceTex.repeat.set(1, 2);
     const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 });
     if (!this.lite) {
@@ -239,6 +248,7 @@ export class Track {
     }
 
     this.buildStartArea();
+    this.buildGrandstands();
     this.buildTrees();
     this.buildHills();
   }
@@ -250,6 +260,7 @@ export class Track {
     area.position.copy(s.pos);
     area.rotation.y = heading;
     this.group.add(area);
+    area.updateMatrixWorld(true);
     // local: +z = frente, +x = esquerda
 
     const checker = new THREE.Mesh(new THREE.PlaneGeometry(HALF_WIDTH * 2, 1.6),
@@ -259,11 +270,21 @@ export class Track {
 
     // grid de largada
     const gridMat = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
+    const launchMat = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, opacity: 0.9, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
     for (let k = 0; k < 12; k++) {
       const slot = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.25), gridMat);
       slot.rotation.x = -Math.PI / 2;
       slot.position.set(k % 2 === 0 ? 2.8 : -2.8, 0.04, -14 - k * 8);
       area.add(slot);
+      // caixa do grid (linhas laterais) e borracha das largadas atrás de cada posição
+      for (const sx of [1.3, -1.3]) {
+        const side = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 1.6), gridMat);
+        side.rotation.x = -Math.PI / 2; side.position.set(slot.position.x + sx, 0.04, slot.position.z - 0.7); area.add(side);
+      }
+      for (const wx of [0.78, -0.78]) {
+        const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 6), launchMat);
+        patch.rotation.x = -Math.PI / 2; patch.position.set(slot.position.x + wx, 0.035, slot.position.z - 4.5); area.add(patch);
+      }
     }
 
     // pórtico com 5 luzes
@@ -285,9 +306,17 @@ export class Track {
 
     // arquibancada (lado direito = -x local)
     const concrete = new THREE.MeshStandardMaterial({ color: 0xbfc2c4, roughness: 0.9 });
-    const crowd = crowdTexture(); crowd.repeat.set(14, 1);
+    const crowd = crowdTexture(); crowd.repeat.set(14, 1); this.crowdMaps.push(crowd);
     const crowdMat = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
     const standLen = 170; const baseX = -(s.wallR + 4);
+    for (let k = -2; k <= 2; k++) this.standPoints.push(area.localToWorld(new THREE.Vector3(baseX - 8, 4, 40 + k * 40)));
+    // alambrado (catch fencing) na frente da arquibancada principal
+    const fenceTex = fenceTexture(); fenceTex.repeat.set(standLen / 4, 1);
+    const fence = new THREE.Mesh(new THREE.PlaneGeometry(standLen, 4.5), new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }));
+    fence.position.set(baseX + 1.6, 3.2, 40); fence.rotation.y = Math.PI / 2; area.add(fence);
+    // camarotes de imprensa/VIP no alto da arquibancada
+    const vip = new THREE.Mesh(new THREE.BoxGeometry(3, 2.6, standLen * 0.6), [new THREE.MeshStandardMaterial({ map: windowTexture(), roughness: 0.15, metalness: 0.5 }), concrete, concrete, concrete, concrete, concrete]);
+    vip.position.set(baseX - 22.5, 11.5, 40); area.add(vip);
     for (let r = 0; r < 9; r++) {
       const h = 1.2 + r * 1.05;
       const box = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, standLen), [crowdMat, concrete, concrete, concrete, concrete, concrete]);
@@ -364,7 +393,79 @@ export class Track {
         rounds.setMatrixAt(i - half, m); rounds.setColorAt(i - half, c);
       }
     });
+    this.sway(cones.material as THREE.MeshStandardMaterial); this.sway(rounds.material as THREE.MeshStandardMaterial);
     for (const mesh of [trunks, cones, rounds]) { mesh.castShadow = true; mesh.receiveShadow = true; this.group.add(mesh); }
+  }
+
+  /** Arquibancadas lotadas do lado de fora das curvas mais fechadas (como nos circuitos de serra). */
+  private buildGrandstands(): void {
+    const crowd = crowdTexture(); crowd.repeat.set(10, 1); this.crowdMaps.push(crowd);
+    const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0x9fb48a, roughness: 1 });
+    const crowdMat = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e4, roughness: 0.5, metalness: 0.3 });
+    const n = this.samples.length;
+    // ápices das curvas: máximos locais de |curvatura|
+    const apices: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const c = Math.abs(this.samples[i].curv);
+      if (c < 1 / 120) continue;
+      let peak = true;
+      for (let k = -40; k <= 40 && peak; k++) if (Math.abs(this.samples[(i + k + n) % n].curv) > c) peak = false;
+      if (peak && apices.every((a) => Math.min(Math.abs(a - i), n - Math.abs(a - i)) > 150)) apices.push(i);
+    }
+    // última curva antes da reta principal sempre tem arquibancada (vista da bandeirada)
+    const chosen = apices.slice(0, this.lite ? 4 : 9);
+    const before = (a: number) => (this.startIndex - a + n) % n;
+    const last = apices.reduce((b, a) => (before(a) < before(b) ? a : b), apices[0]);
+    if (last !== undefined && !chosen.includes(last)) chosen.push(last);
+    chosen.forEach((i, idx) => {
+      const s = this.samples[i];
+      const out = s.curv > 0 ? -1 : 1; // lado de fora da curva
+      const off = (out > 0 ? s.wallL : s.wallR) + 14;
+      const g = new THREE.Group();
+      g.position.copy(s.pos).addScaledVector(s.left, out * off);
+      g.rotation.y = Math.atan2(s.tan.x, s.tan.z) + (out > 0 ? 0 : Math.PI); // +x local = para fora da pista
+      const len = 70 + (i % 3) * 25;
+      if (idx % 3 === 2 && i !== last) {
+        // barranco gramado com público sentado
+        const shape = new THREE.Shape([new THREE.Vector2(-2, 0), new THREE.Vector2(16, 0), new THREE.Vector2(16, 6.5)]);
+        const berm = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false }), grassMat);
+        berm.position.z = -len / 2; berm.receiveShadow = true; g.add(berm);
+        const people = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.2), new THREE.MeshStandardMaterial({ map: crowd, transparent: true, roughness: 1 }));
+        const ang = Math.atan2(6.5, 18);
+        people.position.set(7, 3.4, 0); people.rotation.set(0, -Math.PI / 2, 0); people.rotateX(-(Math.PI / 2 - ang)); g.add(people);
+      } else {
+        for (let r = 0; r < 8; r++) {
+          const h = 1 + r * 1.1;
+          const box = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, len), [concrete, crowdMat, concrete, concrete, concrete, concrete]);
+          box.position.set(r * 2.4, h / 2, 0); box.castShadow = true; box.receiveShadow = true; g.add(box);
+        }
+        if (i % 2 === 0 || i === last) { const roof = new THREE.Mesh(new THREE.BoxGeometry(22, 0.4, len + 4), roofMat); roof.position.set(9, 13.5, 0); roof.rotation.z = 0.08; g.add(roof); }
+      }
+      this.group.add(g);
+      this.standPoints.push(g.position.clone().setY(4));
+    });
+  }
+
+  /** Copas balançando ao vento (deslocamento no shader proporcional à altura). */
+  readonly windUniform = { value: 0 };
+  private sway(mat: THREE.MeshStandardMaterial): void {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = this.windUniform;
+      sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.05;
+        float k = max(0.0, position.y + 0.5);
+        transformed.x += sin(uWind * 1.3 + ph) * 0.08 * k;
+        transformed.z += cos(uWind * 1.1 + ph) * 0.06 * k;`);
+    };
+  }
+
+  /** time = relógio da cena; excite 0..1 = torcida de pé (largada, ultrapassagem, bandeirada). */
+  update(time: number, excite = 0): void {
+    this.windUniform.value = time;
+    const j = excite * 0.012;
+    for (const m of this.crowdMaps) m.offset.y = Math.abs(Math.sin(time * 11)) * j;
   }
 
   private buildHills(): void {
