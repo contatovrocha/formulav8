@@ -232,6 +232,7 @@ export class RaceScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.session.night ? 0.9 : this.wet ? 0.8 : 0.62;
     mount.appendChild(this.renderer.domElement);
+    if (location.search.includes('debug')) (window as unknown as { __fcTrack?: unknown }).__fcTrack = { bounds: () => this.track.bounds(), samples: this.track.samples };
 
     // perfil/linha a partir da linha de chegada (índice 0 = largada)
     const curv = this.track.samples.map((_, i) => this.track.samples[(i + this.track.startIndex) % this.n].curv);
@@ -385,7 +386,7 @@ export class RaceScene {
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.track.group);
-    this.scenery = new Scenery(this.track.theme, this.track.samples, night, lite, this.track.startIndex);
+    this.scenery = new Scenery(this.track.theme, this.track.samples, night, lite, this.track.startIndex, (x, z) => this.track.heightAt(x, z));
     this.scene.add(this.scenery.group);
     this.scene.add(this.car.group);
     this.car.group.rotation.order = 'YXZ'; // arfagem/rolagem no referencial do carro
@@ -441,6 +442,7 @@ export class RaceScene {
       const label = this.label(op.code, op.look.color);
       baked.group.add(label);
       this.scene.add(baked.group);
+      baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
       this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0 });
     });
   }
@@ -575,6 +577,12 @@ export class RaceScene {
     if (this.wet) env.grip *= 0.84;
     this.aeroWake(env);
     this.activeAero(input, env, q.sample.corner, dt);
+    // relevo: a gravidade freia na subida e empurra na descida; no fundo do vale a compressão
+    // aumenta a carga nos pneus e na crista o carro fica leve (perde aderência)
+    const el = this.track.elevAt(this.along);
+    const v0 = this.state.speed;
+    env.extraDrag += 9.81 * el.grade * Math.sign(v0 || 1);
+    env.grip *= THREE.MathUtils.clamp(1 + (el.vc * v0 * v0) / 9.81 * 0.6, 0.78, 1.18);
     const next = this.vehicle.step(this.state, input, dt, env);
     // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -1118,8 +1126,10 @@ export class RaceScene {
     const rx = near ? this.prevX + (s.x - this.prevX) * alpha : s.x;
     const rz = near ? this.prevZ + (s.z - this.prevZ) * alpha : s.z;
     const rh = near ? this.prevHeading2 + dh * alpha : s.heading;
-    this.car.group.position.set(rx, Math.max(0, this.heave), rz);
-    this.car.group.rotation.set(this.pitch + this.kPitch, rh, this.roll + this.kRoll);
+    const elv = this.track.elevAt(this.along);
+    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave), rz);
+    this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh, this.roll + this.kRoll);
+    this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
     this.car.update(-s.steer, s.distance);
     this.car.setAero(this.aeroOpen);
@@ -1136,7 +1146,9 @@ export class RaceScene {
       // velocidade lateral suavizada (antes vinha do delta por quadro e fazia o carro "tremer")
       const rawLat = jump ? 0 : (b.car.lateral - b.pLat) / this.fixedDt;
       b.latVel += (rawLat - b.latVel) * Math.min(1, frameDt * 6);
-      b.group.position.set(p.x, 0, p.z);
+      const be = this.track.elevAt(dist + this.track.samples[this.track.startIndex].dist);
+      b.group.position.set(p.x, be.y, p.z);
+      b.group.rotation.x = -Math.atan(be.grade);
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
       b.group.visible = d2 < 900 * 900;
@@ -1153,8 +1165,8 @@ export class RaceScene {
       // câmera de TV girando em volta do carro no grid
       const a = s.heading + Math.PI * 0.75 - (this.phaseTime / INTRO_TIME) * Math.PI * 0.9;
       const r = 7.5 - this.phaseTime * 0.35;
-      this.camera.position.set(carPos.x + Math.sin(a) * r, 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
-      this.camera.lookAt(carPos.x, 0.6, carPos.z);
+      this.camera.position.set(carPos.x + Math.sin(a) * r, carPos.y + 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
+      this.camera.lookAt(carPos.x, carPos.y + 0.6, carPos.z);
       fov = 48;
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
@@ -1177,6 +1189,9 @@ export class RaceScene {
       this.camera.lookAt(carPos.clone().addScaledVector(forward, 5).add(new THREE.Vector3(0, 0.75, 0)));
       fov = 58 + Math.min(14, Math.abs(s.speed) * 0.14);
     }
+    // câmera livre para conferência visual (só com ?debug na URL)
+    const dbg = (window as unknown as { __fcCam?: { pos: number[]; look: number[] } }).__fcCam;
+    if (dbg && location.search.includes('debug')) { this.camera.position.fromArray(dbg.pos); this.camera.lookAt(new THREE.Vector3().fromArray(dbg.look)); fov = 60; }
     this.camInit = this.phase !== 'intro';
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * (this.phase === 'intro' ? 1 : Math.min(1, frameDt * 4));

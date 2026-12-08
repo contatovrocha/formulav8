@@ -19,6 +19,8 @@ export class Particles {
   private readonly pos: Float32Array; private readonly col: Float32Array;
   private readonly vel: Float32Array; private readonly life: Float32Array; private readonly maxLife: Float32Array;
   private next = 0;
+  /** Altura do chão onde as partículas assentam (pista com relevo). */
+  ground = 0;
   constructor(private readonly count: number, size: number, private readonly hot: boolean, private readonly gravity = 9.8, private readonly drag = 0.6) {
     const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(count * 3).fill(-9999); this.col = new Float32Array(count * 3);
@@ -42,7 +44,7 @@ export class Particles {
       const k = i * 3; const d = Math.exp(-this.drag * dt);
       this.vel[k] *= d; this.vel[k + 2] *= d; this.vel[k + 1] = this.vel[k + 1] * d - this.gravity * dt;
       this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
-      if (this.pos[k + 1] < 0.01) { this.pos[k + 1] = 0.01; this.vel[k + 1] *= -0.3; }
+      if (this.pos[k + 1] < this.ground + 0.01) { this.pos[k + 1] = this.ground + 0.01; this.vel[k + 1] *= -0.3; }
       const t = Math.max(0, this.life[i] / this.maxLife[i]);
       if (this.hot) { this.col[k] = 1; this.col[k + 1] = 0.35 + 0.6 * t; this.col[k + 2] = 0.1 + 0.6 * t * t; }
       else { this.col[k] = this.col[k + 1] = this.col[k + 2] = 0.85 * t; }
@@ -65,6 +67,7 @@ export class Sparks {
   private readonly p: Float32Array; private readonly vel: Float32Array;
   private readonly life: Float32Array; private readonly maxLife: Float32Array;
   private next = 0;
+  ground = 0;
   constructor(private readonly count: number) {
     this.pos = new Float32Array(count * 6).fill(-9999); this.col = new Float32Array(count * 6);
     this.p = new Float32Array(count * 3); this.vel = new Float32Array(count * 3);
@@ -93,14 +96,14 @@ export class Sparks {
       const vx = (this.vel[k] *= drag), vz = (this.vel[k + 2] *= drag);
       let vy = (this.vel[k + 1] = this.vel[k + 1] * drag - 9.8 * dt);
       this.p[k] += vx * dt; this.p[k + 1] += vy * dt; this.p[k + 2] += vz * dt;
-      if (this.p[k + 1] < 0.012) { // ricochete no asfalto
-        this.p[k + 1] = 0.012; vy = this.vel[k + 1] = -vy * 0.32;
+      if (this.p[k + 1] < this.ground + 0.012) { // ricochete no asfalto
+        this.p[k + 1] = this.ground + 0.012; vy = this.vel[k + 1] = -vy * 0.32;
         this.vel[k] *= 0.7; this.vel[k + 2] *= 0.7; this.life[i] -= 0.04;
       }
       const t = Math.max(0, this.life[i] / this.maxLife[i]);
       const blur = 0.022; // ~1/45 s de exposição
       this.pos[q] = this.p[k]; this.pos[q + 1] = this.p[k + 1]; this.pos[q + 2] = this.p[k + 2];
-      this.pos[q + 3] = this.p[k] - vx * blur; this.pos[q + 4] = Math.max(0.01, this.p[k + 1] - vy * blur); this.pos[q + 5] = this.p[k + 2] - vz * blur;
+      this.pos[q + 3] = this.p[k] - vx * blur; this.pos[q + 4] = Math.max(this.ground + 0.01, this.p[k + 1] - vy * blur); this.pos[q + 5] = this.p[k + 2] - vz * blur;
       // temperatura: branco quente -> amarelo -> laranja -> vermelho apagando
       const h = Math.min(1, t * 1.4);
       const r = 1.6 * Math.min(1, t * 3), gg = (0.25 + 1.1 * h * h) * Math.min(1, t * 3), b = 0.05 + 0.9 * h * h * h;

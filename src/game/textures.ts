@@ -94,8 +94,8 @@ export function asphaltTexture() {
 export function grassTexture() {
   return canvasTexture(1024, 1024, (ctx, w, h) => {
     // faixas de corte do cortador (claro/escuro), manchas e folhas
-    ctx.fillStyle = '#4a7a31'; ctx.fillRect(0, 0, w / 2, h);
-    ctx.fillStyle = '#3a6526'; ctx.fillRect(w / 2, 0, w / 2, h);
+    ctx.fillStyle = '#46752f'; ctx.fillRect(0, 0, w / 2, h);
+    ctx.fillStyle = '#3f6c2a'; ctx.fillRect(w / 2, 0, w / 2, h);
     const r = rand(11);
     for (let i = 0; i < 70; i++) {
       ctx.fillStyle = `rgba(${r() > 0.5 ? '95,120,50' : '30,60,20'},${0.05 + r() * 0.08})`;

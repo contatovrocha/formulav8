@@ -38,6 +38,8 @@ export const LAYOUT_IDS = Object.keys(GENERATED_LAYOUTS) as LayoutId[];
 export const LAYOUTS = GENERATED_LAYOUTS as unknown as Record<LayoutId, [number, number][]>;
 
 const SPACING = 2;
+/** Amplitude do relevo (m) por traçado; os demais são planos. */
+const ELEVATION: Record<string, number> = { serra: 9, costa: 6, lago: 5 };
 
 export class Track {
   readonly samples: TrackSample[] = [];
@@ -65,6 +67,8 @@ export class Track {
   }
 
   readonly theme: ThemeId;
+  private grade = new Float32Array(0);
+  private vcurv = new Float32Array(0);
 
   constructor(private readonly lite = false, layout: LayoutId = 'vale', private readonly wet = false) {
     this.theme = themeOf(layout);
@@ -114,8 +118,58 @@ export class Track {
     }
 
     this.startIndex = Math.round(60 / step);
+    this.buildElevation(layout, step);
     this.build();
   }
+
+  /**
+   * Relevo suave (só em alguns circuitos): soma de duas ondulações ao longo da volta, plano na
+   * reta dos boxes. Rampas de 2–3%; grava altura, inclinação e curvatura vertical por amostra.
+   */
+  private buildElevation(layout: string, step: number): void {
+    const amp = ELEVATION[layout] ?? 0;
+    const n = this.samples.length; const L = this.length;
+    this.grade = new Float32Array(n); this.vcurv = new Float32Array(n);
+    if (!amp) return;
+    const sd = this.samples[this.startIndex].dist;
+    const ph = layout.length * 1.7;
+    const h = this.samples.map((q) => {
+      let rel = q.dist - sd; rel -= Math.round(rel / L) * L; // -L/2..L/2 em relação à largada
+            const win = rel > -260 && rel < 140 ? 0 : rel >= 140 ? THREE.MathUtils.smoothstep(rel, 140, 380) : 1 - THREE.MathUtils.smoothstep(rel, -480, -260);
+      const u = (q.dist / L) * Math.PI * 2;
+      return amp * (0.62 * Math.sin(u + ph) + 0.38 * Math.sin(2 * u + ph * 1.3) + 0.18 * Math.sin(3 * u + ph * 0.7)) * win;
+    });
+    // suaviza e grava
+    for (let i = 0; i < n; i++) {
+      let sum = 0; for (let k = -10; k <= 10; k++) sum += h[(i + k + n) % n];
+      this.samples[i].pos.y = sum / 21;
+    }
+    for (let i = 0; i < n; i++) {
+      const a = this.samples[(i - 1 + n) % n].pos.y, b = this.samples[i].pos.y, c = this.samples[(i + 1) % n].pos.y;
+      this.grade[i] = (c - a) / (2 * step);
+      this.vcurv[i] = (c - 2 * b + a) / (step * step);
+    }
+  }
+
+  /** Altura, inclinação (+ = subindo no sentido da volta) e curvatura vertical na distância absoluta d. */
+  elevAt(d: number): { y: number; grade: number; vc: number } {
+    const n = this.samples.length; const f = (((d % this.length) + this.length) % this.length) / (this.length / n);
+    const i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, t = f - Math.floor(f);
+    return { y: this.samples[i0].pos.y * (1 - t) + this.samples[i1].pos.y * t, grade: this.grade[i0] * (1 - t) + this.grade[i1] * t, vc: this.vcurv[i0] };
+  }
+
+  /** Altura do terreno em (x, z): acompanha a pista perto dela e volta ao nível 0 longe. */
+  heightAt(x: number, z: number): number {
+    if (!this.hasElevation) return 0;
+    let best = Infinity; let y = 0;
+    for (let i = 0; i < this.samples.length; i += 4) {
+      const q = this.samples[i].pos; const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (d < best) { best = d; y = q.y; }
+    }
+    return y * (1 - THREE.MathUtils.smoothstep(Math.sqrt(best), 40, 320));
+  }
+
+  get hasElevation(): boolean { return this.samples.some((q) => q.pos.y !== 0); }
 
   query(x: number, z: number, hint = -1): TrackQuery {
     const n = this.samples.length;
@@ -154,7 +208,7 @@ export class Track {
       const a = s.pos.clone().addScaledVector(s.left, from(s));
       const b = s.pos.clone().addScaledVector(s.left, to(s));
       const base = pos.length / 3;
-      pos.push(a.x, y, a.z, b.x, y, b.z);
+      pos.push(a.x, a.y + y, a.z, b.x, b.y + y, b.z);
       const v = (i === n ? this.length : s.dist) * vScale;
       uv.push(0, v, 1, v);
       if (run >= 0) idx.push(run, run + 1, base, run + 1, base + 1, base);
@@ -179,7 +233,7 @@ export class Track {
     for (let i = 0; i <= n; i++) {
       const s = this.samples[i % n];
       const p = s.pos.clone().addScaledVector(s.left, offset(s));
-      pos.push(p.x, y0, p.z, p.x, y1, p.z);
+      pos.push(p.x, p.y + y0, p.z, p.x, p.y + y1, p.z);
       const u = (i === n ? this.length : s.dist) * uScale;
       uv.push(u, 0, u, 1);
       if (i > 0) { const b = i * 2; idx.push(b - 2, b, b - 1, b - 1, b, b + 1); }
@@ -205,7 +259,7 @@ export class Track {
       const s = this.samples[i]; const t = this.samples[(i + 1) % n];
       if (!s.corner || !t.corner) continue;
       const stripe = Math.floor(s.dist / 2.5) % 2 === 0 ? red : white;
-      const ring = (q: TrackSample) => prof.map(([o, hgt]) => { const p = q.pos.clone().addScaledVector(q.left, side * (HALF_WIDTH + o)); p.y = hgt; return p; });
+      const ring = (q: TrackSample) => prof.map(([o, hgt]) => { const p = q.pos.clone().addScaledVector(q.left, side * (HALF_WIDTH + o)); p.y = q.pos.y + hgt; return p; });
       const A = ring(s), B = ring(t);
       for (let k = 0; k < prof.length - 1; k++) {
         const quad = [A[k], A[k + 1], B[k], A[k + 1], B[k + 1], B[k]];
@@ -232,6 +286,16 @@ export class Track {
     const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
+    if (this.hasElevation) { // terreno acompanha o relevo da pista
+      ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
+      const gp = ground.geometry.attributes.position; const cx = ground.position.x, cz = ground.position.z;
+      const bb2 = this.bounds();
+      for (let i = 0; i < gp.count; i++) {
+        const wz = cz - gp.getY(i);
+        gp.setZ(i, this.theme === 'costa' && wz < bb2.minZ - 26 ? -3 : this.heightAt(cx + gp.getX(i), wz)); // praia e mar ficam por cima
+      }
+      ground.geometry.computeVertexNormals();
+    }
     this.group.add(ground);
 
     const asphalt = asphaltTexture(); asphalt.repeat.set(2, 1);
@@ -402,7 +466,7 @@ export class Track {
       for (const s of probe) { const d = (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2; if (d < near) near = d; }
       if (near < 32 * 32) continue;
       if (Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) continue; // área da arquibancada/boxes
-      spots.push(new THREE.Vector3(x, 0, z));
+      spots.push(new THREE.Vector3(x, this.heightAt(x, z), z));
     }
     const trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 3, 6);
     const crownGeo = new THREE.ConeGeometry(2.6, 8, 8);
@@ -414,14 +478,14 @@ export class Track {
     const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const c = new THREE.Color();
     spots.forEach((p, i) => {
       const scale = 0.8 + r() * 0.9;
-      m.compose(new THREE.Vector3(p.x, 1.5 * scale, p.z), q, sc.set(scale, scale, scale));
+      m.compose(new THREE.Vector3(p.x, p.y + 1.5 * scale, p.z), q, sc.set(scale, scale, scale));
       trunks.setMatrixAt(i, m);
       c.setHSL(0.25 + r() * 0.08, 0.45 + r() * 0.2, 0.18 + r() * 0.1);
       if (i < half) {
-        m.compose(new THREE.Vector3(p.x, (3 + 4) * scale, p.z), q, sc.set(scale, scale, scale));
+        m.compose(new THREE.Vector3(p.x, p.y + (3 + 4) * scale, p.z), q, sc.set(scale, scale, scale));
         cones.setMatrixAt(i, m); cones.setColorAt(i, c);
       } else {
-        m.compose(new THREE.Vector3(p.x, 5.5 * scale, p.z), q, sc.set(scale, scale * 1.1, scale));
+        m.compose(new THREE.Vector3(p.x, p.y + 5.5 * scale, p.z), q, sc.set(scale, scale * 1.1, scale));
         rounds.setMatrixAt(i - half, m); rounds.setColorAt(i - half, c);
       }
     });

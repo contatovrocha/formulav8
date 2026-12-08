@@ -76,10 +76,11 @@ export class Scenery {
   readonly group = new THREE.Group();
   private readonly disposables: { dispose(): void }[] = [];
   private water: THREE.Texture | null = null;
+  private foam: THREE.MeshBasicMaterial | null = null;
   private readonly probe: TrackSample[];
   private readonly mats = new Map<string, THREE.Material>();
 
-  constructor(theme: ThemeId, private readonly samples: TrackSample[], private readonly night: boolean, private readonly lite: boolean, private readonly startIndex: number) {
+  constructor(theme: ThemeId, private readonly samples: TrackSample[], private readonly night: boolean, private readonly lite: boolean, private readonly startIndex: number, private readonly heightAt: (x: number, z: number) => number = () => 0) {
     this.probe = samples.filter((_, i) => i % 3 === 0);
     const props = propsCache;
     const bb = this.bounds();
@@ -139,7 +140,7 @@ export class Scenery {
   }
 
   private mat(x: number, z: number, rotY: number, s: number, sy = s, y = 0): THREE.Matrix4 {
-    return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)), new THREE.Vector3(s, sy, s));
+    return new THREE.Matrix4().compose(new THREE.Vector3(x, y + this.heightAt(x, z), z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)), new THREE.Vector3(s, sy, s));
   }
 
   /** Pontos ao longo do traçado, a `off` metros para fora do muro, a cada `every` metros. */
@@ -166,11 +167,58 @@ export class Scenery {
     // mar ao sul do traçado até o horizonte
     const waterN = normalFromNoise(256, 77, 6); waterN.repeat.set(220, 110); this.water = waterN;
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 4000, 1, 1), new THREE.MeshStandardMaterial({ color: 0x1b6e9a, roughness: 0.12, metalness: 0.15, normalMap: waterN, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.2 }));
-    sea.rotation.x = -Math.PI / 2; sea.position.set(bb.cx, -0.05, bb.minZ - 70 - 2000);
+    sea.rotation.x = -Math.PI / 2; sea.position.set(bb.cx, -0.05, bb.minZ - 95 - 2000);
     this.group.add(sea); this.disposables.push(sea.geometry, sea.material as THREE.Material, waterN);
-    // quebra-mar de pedra
-    const rocks = new THREE.Mesh(new THREE.BoxGeometry(9000, 3, 14), new THREE.MeshStandardMaterial({ color: 0x9c8f7a, roughness: 1 }));
-    rocks.position.set(bb.cx, -1, bb.minZ - 68); this.group.add(rocks); this.disposables.push(rocks.geometry, rocks.material as THREE.Material);
+    // praia: areia clara descendo até a água, espuma das ondas, guarda-sóis, espreguiçadeiras e iates
+    const beachZ0 = bb.minZ - 28, beachZ1 = bb.minZ - 110;
+    const bg = new THREE.PlaneGeometry(9000, beachZ0 - beachZ1, 1, 8); bg.rotateX(-Math.PI / 2);
+    const bp = bg.attributes.position;
+    for (let i = 0; i < bp.count; i++) { const t = (bp.getZ(i) + (beachZ0 - beachZ1) / 2) / (beachZ0 - beachZ1); bp.setY(i, -0.02 - (1 - t) * 1.6); } // t=1 no topo
+    bg.computeVertexNormals();
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xead2a4, roughness: 1, normalMap: normalFromNoise(256, 61, 3), normalScale: new THREE.Vector2(0.4, 0.4) });
+    (sandMat.normalMap as THREE.Texture).repeat.set(600, 6);
+    const beach = new THREE.Mesh(bg, sandMat); beach.position.set(bb.cx, 0, (beachZ0 + beachZ1) / 2); beach.receiveShadow = true;
+    this.group.add(beach); this.disposables.push(bg, sandMat, sandMat.normalMap as THREE.Texture);
+    // linha d'água: a areia cruza o nível do mar em ~t=0,0125/1,6 do fundo
+    const waterLine = beachZ1 + (beachZ0 - beachZ1) * (1 - 1.55 / 1.6) + 2;
+    this.foam = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
+    for (const [dz, w] of [[0, 5], [-7, 2.5]] as const) {
+      const fg = new THREE.PlaneGeometry(9000, w); fg.rotateX(-Math.PI / 2);
+      const f = new THREE.Mesh(fg, this.foam); f.position.set(bb.cx, -0.02, waterLine + dz); this.group.add(f); this.disposables.push(fg);
+    }
+    this.disposables.push(this.foam);
+    {
+      const r = rng(71);
+      const n = this.lite ? 60 : 160;
+      const poleG = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5); const topG = new THREE.ConeGeometry(1.4, 0.6, 10, 1, true);
+      const chairG = new THREE.BoxGeometry(0.7, 0.25, 1.9);
+      const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }); const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide });
+      const poles = new THREE.InstancedMesh(poleG, white, n), tops = new THREE.InstancedMesh(topG, cloth, n), chairs = new THREE.InstancedMesh(chairG, white, n * 2);
+      const cols = [0xe63b2e, 0xf5c518, 0x2a7de1, 0xffffff, 0x1fbf6b, 0xff7aa8, 0xf08a24];
+      const m = new THREE.Matrix4(); const qq = new THREE.Quaternion();
+      for (let i = 0; i < n; i++) {
+        const x = bb.minX - 400 + r() * (bb.maxX - bb.minX + 800), z = beachZ0 - 6 - r() * (beachZ0 - waterLine - 14);
+        const t = (z - beachZ1) / (beachZ0 - beachZ1); const y = -0.02 - (1 - t) * 1.6;
+        poles.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 1.2, z), qq, new THREE.Vector3(1, 1, 1)));
+        tops.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 2.5, z), qq, new THREE.Vector3(1, 1, 1))); tops.setColorAt(i, new THREE.Color(cols[Math.floor(r() * cols.length)]));
+        for (const sx of [-1, 1]) chairs.setMatrixAt(i * 2 + (sx > 0 ? 1 : 0), m.compose(new THREE.Vector3(x + sx * 0.6, y + 0.2, z - 0.8), qq, new THREE.Vector3(1, 1, 1)));
+      }
+      this.group.add(poles, tops, chairs); this.disposables.push(poleG, topG, chairG, white, cloth);
+      // iates ancorados
+      const hullG = new THREE.CapsuleGeometry(1.6, 9, 4, 10); hullG.rotateX(Math.PI / 2); hullG.scale(1, 0.55, 1);
+      const cabG = new THREE.BoxGeometry(2, 1.4, 4.5);
+      const hulls = new THREE.InstancedMesh(hullG, white, 26), cabs = new THREE.InstancedMesh(cabG, new THREE.MeshStandardMaterial({ color: 0x1e2a36, metalness: 0.5, roughness: 0.2 }), 26);
+      for (let i = 0; i < 26; i++) {
+        const x = bb.minX - 600 + r() * (bb.maxX - bb.minX + 1200), z = waterLine - 120 - r() * 900; const ry = r() * Math.PI;
+        const q2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)); const sc = 0.8 + r() * 1.4;
+        hulls.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0.2, z), q2, new THREE.Vector3(sc, sc, sc)));
+        cabs.setMatrixAt(i, m.compose(new THREE.Vector3(x, 1.4 * sc, z), q2, new THREE.Vector3(sc, sc, sc)));
+      }
+      this.group.add(hulls, cabs); this.disposables.push(hullG, cabG, cabs.material as THREE.Material);
+    }
+    // calçadão com muro baixo entre a pista e a praia
+    const prom = new THREE.Mesh(new THREE.BoxGeometry(9000, 0.6, 3), new THREE.MeshStandardMaterial({ color: 0xd8cbb4, roughness: 0.9 }));
+    prom.position.set(bb.cx, 0.2, beachZ0 + 1.5); this.group.add(prom); this.disposables.push(prom.geometry, prom.material as THREE.Material);
     if (!props) return;
     const r = rng(3);
     const facades = [0xe8c48c, 0xf0d9b0, 0xe3a970, 0xf4e6cc, 0xd99b6a, 0xeccf9e, 0xf2c6a8];
@@ -303,6 +351,7 @@ export class Scenery {
 
   update(time: number): void {
     if (this.water) { this.water.offset.x = time * 0.004; this.water.offset.y = time * 0.006; }
+    if (this.foam) this.foam.opacity = 0.35 + 0.3 * Math.sin(time * 0.9) ** 2; // ondas quebrando
   }
 
   dispose(): void {
