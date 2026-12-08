@@ -1,0 +1,49 @@
+import type { DriverInput } from '../simulation/types';
+
+const CAPTURED = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '];
+
+export class InputController {
+  onKey: ((key: string) => void) | null = null;
+  private readonly pressed = new Set<string>();
+
+  private readonly down = (event: KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (!this.pressed.has(key) && !event.repeat) this.onKey?.(key);
+    this.pressed.add(key);
+    if (CAPTURED.includes(key)) event.preventDefault();
+  };
+  private readonly up = (event: KeyboardEvent) => this.pressed.delete(event.key.toLowerCase());
+  private readonly clear = () => this.pressed.clear();
+
+  attach(): void {
+    window.addEventListener('keydown', this.down, { passive: false });
+    window.addEventListener('keyup', this.up);
+    window.addEventListener('blur', this.clear);
+  }
+
+  detach(): void {
+    window.removeEventListener('keydown', this.down);
+    window.removeEventListener('keyup', this.up);
+    window.removeEventListener('blur', this.clear);
+  }
+
+  read(): DriverInput {
+    let throttle = this.has('w', 'arrowup') ? 1 : 0;
+    let brake = this.has('s', 'arrowdown', ' ') ? 1 : 0;
+    let steering = (this.has('d', 'arrowright') ? 1 : 0) - (this.has('a', 'arrowleft') ? 1 : 0);
+
+    const pad = navigator.getGamepads?.().find((p) => p && p.connected);
+    if (pad) {
+      const axis = pad.axes[0] ?? 0;
+      if (Math.abs(axis) > 0.08) steering = Math.sign(axis) * ((Math.abs(axis) - 0.08) / 0.92);
+      throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
+      brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
+    }
+    return { throttle, brake, steering };
+  }
+
+  private has(...keys: string[]): boolean {
+    return keys.some((key) => this.pressed.has(key));
+  }
+}

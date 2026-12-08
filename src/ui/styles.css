@@ -1,0 +1,179 @@
+@import url('https://fonts.googleapis.com/css2?family=Michroma&family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800;1,900&family=Barlow+Condensed:ital,wght@0,700;0,900;1,900&display=swap');
+
+/*
+VOICE: transmissão oficial de corrida — escuro, vermelho, agressivo, premium.
+IDEA: site de campeonato com o carro em destaque sob holofotes.
+PICTURE: monoposto 3D próprio no centro, luz azul de recorte e brilho vermelho.
+COLOUR and TYPE: preto, vermelho #e10600, azul; Michroma (menu/letreiro vazado) + Poppins.
+LAYOUT: moldura central sobre fundo azul-escuro com faixas vermelhas diagonais.
+*/
+:root{--red:#e10600;--red2:#ff1e00;--ink:#f4f5f7;--muted:#9aa3ad;--bg:#1b1f27;font-family:Poppins,system-ui,sans-serif;color:var(--ink);background:var(--bg);font-synthesis:none}
+*{box-sizing:border-box;min-width:0}
+html,body,#root{height:100%}
+body{margin:0;background:var(--bg);overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{cursor:pointer}
+
+/* ---------- menu ---------- */
+.stage{min-height:100vh;position:relative;overflow:hidden;display:grid;place-items:center;padding:clamp(16px,4vw,48px)}
+.slash{position:absolute;background:var(--red);transform:skewX(-38deg);pointer-events:none}
+.slash-a{top:-10%;right:-8%;width:62%;height:26%;transform-origin:top right}
+.slash-a:after{content:"";position:absolute;inset:0;background:#ff2b1c;transform:translateX(-30%) scaleX(.35)}
+.slash-b{bottom:-14%;left:-30%;width:58%;height:68%;transform:skewX(-38deg)}
+.site{position:relative;z-index:1;width:min(1240px,100%);background:#000;border-radius:8px;overflow:hidden;box-shadow:0 30px 90px #000c,0 0 0 1px #ffffff10}
+.strip{height:34px;background:linear-gradient(90deg,var(--red) 0 62%,var(--red2));display:flex;align-items:center;justify-content:space-between;padding:0 22px;position:relative}
+.strip:before{content:"";position:absolute;left:150px;top:0;bottom:0;width:22px;background:#000;transform:skewX(-35deg);box-shadow:12px 0 0 #000}
+.strip-logo{font:italic 900 22px 'Barlow Condensed';letter-spacing:-1px;color:#fff}
+.strip nav{display:flex;gap:clamp(10px,2.4vw,34px);font:9px Michroma,sans-serif;letter-spacing:.5px}
+.strip nav a{color:#fff;opacity:.92}
+.strip .tv b{font:italic 900 14px 'Barlow Condensed';margin-right:4px}
+.mainbar{display:flex;align-items:center;justify-content:space-between;padding:20px 22px 6px;gap:20px;flex-wrap:wrap}
+.series{display:flex;gap:10px;font:italic 900 30px/1 'Barlow Condensed';letter-spacing:-1px}
+.series span{transform:skewX(-6deg)}
+.series-F1{color:var(--red)} .series-F2{color:#2aa8ff} .series-F3{color:#1756d6} .series-F4{color:#7e8a97}
+.series span.on{text-shadow:0 0 18px currentColor}
+.mainnav{display:flex;gap:clamp(18px,5vw,74px);font:11px Michroma,sans-serif;letter-spacing:1px}
+.mainnav a{color:#e9ebee;padding:8px 0;border-bottom:2px solid transparent}
+.mainnav a:hover{border-color:var(--red)}
+
+.hero{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,.62fr);min-height:clamp(470px,58vw,620px);
+  background:radial-gradient(ellipse 40% 55% at 52% 48%,#1e2a46 0%,#0a0e18 45%,#000 75%)}
+.hero-left{padding:clamp(40px,7vw,96px) 0 30px 22px;z-index:2;display:flex;flex-direction:column;align-items:flex-start}
+.tag{display:inline-block;background:var(--red);color:#fff;font:600 8px Poppins;letter-spacing:.8px;padding:4px 9px;border-radius:2px}
+.hero h1{margin:16px 0 6px;line-height:.95}
+.hero h1 .outline{display:block;font:400 clamp(26px,3.6vw,46px)/1 Michroma,sans-serif;color:transparent;-webkit-text-stroke:1.4px #fff;letter-spacing:1px;white-space:nowrap}
+.hero h1 b{display:block;font:700 clamp(40px,5.4vw,68px)/1.05 Poppins;letter-spacing:-1px}
+.sub{margin:4px 0 16px;font-size:clamp(13px,1.3vw,17px);font-weight:500}
+.ctas{display:flex;gap:12px}
+.btn-red,.btn-live,.btn-ghost{height:36px;padding:0 22px;border-radius:4px;font:500 12px Michroma,sans-serif;letter-spacing:1px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn-red{background:var(--red);border:0;color:#fff;box-shadow:0 0 0 2px #00000060}
+.btn-red:hover{background:var(--red2)}
+.btn-live{background:#0b0b0d;border:2px solid #8a0f0b;color:#fff}
+.btn-live i{font:italic 900 15px 'Barlow Condensed';color:var(--red)}
+.btn-ghost{background:#0008;border:1px solid #ffffff40;color:#e7e9ec}
+.news{margin-top:auto;border-left:2px solid var(--red);padding:2px 0 2px 12px;max-width:300px}
+.news h3{margin:0 0 6px;font:500 12px/1.25 Michroma,sans-serif;color:#fff}
+.news p{margin:0 0 3px;font-size:10.5px;line-height:1.55;color:#c9cdd3}
+.news .date{color:#fff}
+.showroom{position:relative;z-index:1;margin:0 -8%;-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 60%,transparent 100%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 60%,transparent 100%)}
+.showroom canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+.hero-right{z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:clamp(60px,9vw,120px) 22px 0 0}
+.team{background:#0d0d10;border:1px solid #ffffff12;padding:8px 14px;display:flex;flex-direction:column;line-height:1}
+.team b{font:600 17px Michroma,sans-serif;letter-spacing:1px}
+.team span{font:9px Michroma;letter-spacing:4px;color:var(--red);margin-top:4px}
+.driver-card{position:relative;display:flex;align-items:center;gap:8px;background:#000;border:1.5px solid #e6e6e6;border-radius:4px;padding:6px 34px 6px 4px;margin-left:-26px;text-align:left}
+.big-num{font:400 52px/0.8 Michroma,sans-serif;color:transparent;-webkit-text-stroke:1.2px #cfd3d8;margin-left:-14px;min-width:44px;text-align:center}
+.who{display:flex;flex-direction:column;line-height:1.15}
+.who em{font-style:normal;font-weight:400;font-size:14px}
+.who b{font-weight:700;font-size:15px}
+.who small{font-size:10px;color:#cfd3d8}
+.star{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:#fff;color:#000;border-radius:50%;padding:2px;width:18px;height:18px}
+.chip{font-size:9px;color:#aab1ba;border:1px solid #ffffff22;background:#0b0c0f;padding:4px 8px;display:inline-flex;gap:5px;align-items:center}
+.partners{display:flex;justify-content:center;gap:4px;padding:16px 10px 18px;flex-wrap:wrap}
+.partners span{font:900 11px 'Barlow Condensed';letter-spacing:1.5px;padding:7px 10px;min-width:62px;text-align:center;font-style:italic}
+
+.btn-play{height:46px;padding:0 44px;font-size:15px}
+.ctas .btn-live{height:46px}
+.hint{position:absolute;left:22px;bottom:24px;font:10px Michroma;color:#8b939d;display:flex;gap:8px;align-items:center;z-index:3}
+kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 7px;border:1.5px solid #ffffff70;border-bottom-width:3px;border-radius:5px;font:11px Michroma,sans-serif;color:#fff;background:#0009}
+.help{position:absolute;left:50%;top:23%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:16px;background:#000b;padding:24px 30px;border-radius:10px;pointer-events:none;animation:fade .4s}
+.help b{font:400 15px Michroma;letter-spacing:1px;color:#fff}
+.pad{display:grid;grid-template-columns:repeat(3,52px);gap:6px}
+.pad kbd{height:46px;font-size:16px}
+.pad kbd:not(.w){grid-row:2}
+.pad .w{grid-column:2;grid-row:1;border-color:var(--red);background:#e1060040}
+.help-row{display:flex;gap:18px;font-size:12px;color:#d6dade;flex-wrap:wrap;justify-content:center}
+.help-row span{display:flex;gap:7px;align-items:center}
+@keyframes fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.help{animation:none}}
+/* modais */
+.modal-bg{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:10;padding:16px}
+.modal{width:min(440px,100%);background:#07080a;border:1px solid #ffffff1c;border-top:3px solid var(--red);padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 30px 80px #000}
+.modal-head{display:flex;justify-content:space-between;align-items:center}
+.modal h2{margin:0;font:400 20px Michroma,sans-serif}
+.modal label,.lbl{display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--muted);font-weight:500}
+.modal input,.modal select{height:44px;padding:0 12px;background:#111317;border:1px solid #2a2f37;color:#fff;font-size:16px;border-radius:3px;outline:none}
+.modal input:focus,.modal select:focus{border-color:var(--red)}
+.row{display:grid;grid-template-columns:1fr 110px;gap:10px}
+.swatches{display:flex;gap:10px}
+.swatches button{width:36px;height:36px;border-radius:50%;border:2px solid #ffffff30}
+.swatches button.on{outline:2px solid var(--red);outline-offset:3px}
+.wide{width:100%;height:44px}
+.icon{background:none;border:0;color:#fff;padding:6px}
+.cal ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.cal li{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #ffffff12}
+.cal li b{display:block;font-size:13px}
+.cal li small{color:var(--muted);font-size:11px}
+.rd{font:400 18px Michroma;color:var(--red);width:34px}
+.note{font-size:11px;color:var(--muted);margin:0}
+
+/* ---------- corrida ---------- */
+.race{position:fixed;inset:0;background:#000;overflow:hidden}
+.race-canvas{position:absolute;inset:0}
+.race-canvas canvas{display:block;width:100%;height:100%}
+.race-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:16px 18px;gap:12px;pointer-events:none;background:linear-gradient(#000a,#0000)}
+.race-top>*{pointer-events:auto}
+.lapbox{display:flex;flex-direction:column;gap:2px;background:#000c;border-left:3px solid var(--red);padding:10px 14px;min-width:170px}
+.lapbox b{font:400 22px Michroma,sans-serif;font-variant-numeric:tabular-nums;margin-top:6px}
+.lapbox small{font:9px Michroma;color:#c7ccd2;letter-spacing:.5px}
+.lapbox .best{color:#b56bff}
+.race-session{font:10px Michroma;letter-spacing:1px;background:#000c;padding:8px 14px;display:flex;gap:8px;align-items:center}
+.race-session span{font:italic 900 16px 'Barlow Condensed'}
+.race-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.camsw{display:flex;background:#000c;padding:3px;gap:3px}
+.camsw button{background:none;border:0;font:9px Michroma;letter-spacing:.5px;padding:9px 11px;color:#c7ccd2}
+.camsw button.on{background:var(--red);color:#fff}
+.offtrack{position:absolute;top:22%;left:50%;transform:translateX(-50%);background:#e10600e6;font:400 14px Michroma;letter-spacing:2px;padding:9px 18px}
+.race-bottom{position:absolute;left:0;right:0;bottom:34px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 18px;pointer-events:none}
+.driver-pill{display:flex;align-items:center;gap:10px;background:#000c;padding:6px 14px 6px 6px;font-weight:600;font-size:13px}
+.driver-pill span{background:var(--red);font:italic 900 18px 'Barlow Condensed';padding:2px 8px}
+.speedo{background:#000d;padding:10px 18px 8px;border-bottom:3px solid var(--red);min-width:250px}
+.leds{display:flex;gap:4px;justify-content:center;margin-bottom:6px}
+.leds i{width:11px;height:6px;background:#22262c;border-radius:1px}
+.leds i.g{background:#22d36b;box-shadow:0 0 6px #22d36b}.leds i.r{background:#ff2a2a;box-shadow:0 0 6px #ff2a2a}.leds i.b{background:#4d8dff;box-shadow:0 0 6px #4d8dff}
+.speed-row{display:flex;align-items:baseline;gap:8px;justify-content:center}
+.speed-row b{font:400 44px/1 Michroma,sans-serif;font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+.speed-row span{font:9px Michroma;color:#aab1ba}
+.speed-row strong{font:400 44px/1 Michroma;color:var(--red);margin-left:14px}
+.minimap{width:170px;height:170px;background:#000a;border-radius:6px}
+.minimap path{fill:none;stroke:#e8eaed;stroke-width:3.5;stroke-linejoin:round}
+.minimap circle{fill:var(--red);stroke:#fff;stroke-width:1.5}
+.keys{position:absolute;bottom:8px;left:0;right:0;display:flex;justify-content:center;gap:16px;font-size:10px;color:#c7ccd2c0;flex-wrap:wrap;pointer-events:none}
+.keys span{display:inline-flex;gap:4px;align-items:center}
+
+@media(max-width:900px){
+  .hero{grid-template-columns:1fr;min-height:0}
+  .showroom{height:58vw;margin:0;order:-1}
+  .hero-left{padding:20px 18px}
+  .hero-right{padding:0 18px 20px 44px}
+  .strip nav a:not(.tv){display:none}
+  .mainnav{gap:16px;font-size:9px;overflow-x:auto;width:100%}
+  .race-session{display:none}
+  .minimap{width:110px;height:110px}
+  .speedo{min-width:0}
+  .speed-row b,.speed-row strong{font-size:30px}
+  .driver-pill{display:none}
+}
+/* rodada 2 */
+.sectors{display:flex;gap:4px;margin:4px 0 2px}
+.sectors span{font:9px Michroma;padding:3px 5px;background:#ffffff14;min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+.sectors .purple{background:#8e3dd6}.sectors .green{background:#1aa35a}.sectors .yellow{background:#c9a400;color:#000}
+.lapbox.invalid{border-left-color:#888}.lapbox.invalid b{color:#ff6b6b;text-decoration:line-through}
+.lights{position:absolute;top:13%;left:50%;transform:translateX(-50%);display:flex;gap:14px;background:#000d;padding:14px 18px;border-radius:10px}
+.lights i{width:38px;height:38px;border-radius:50%;background:#2a0b0b;box-shadow:inset 0 0 0 3px #000}
+.lights i.on{background:#ff1a0d;box-shadow:0 0 22px #ff1a0d,inset 0 0 0 3px #7a0000}
+.flash{position:absolute;top:28%;left:50%;transform:translateX(-50%);font:400 30px Michroma;padding:12px 24px;background:#000c;animation:fade .3s}
+.flash.ok{color:#c08bff;border-bottom:3px solid #8e3dd6}.flash.bad{color:#ff6b6b;border-bottom:3px solid #e10600}
+.pause{position:absolute;inset:0;background:#000a;display:grid;place-items:center;z-index:5;backdrop-filter:blur(4px)}
+.pause-card{width:min(360px,92vw);display:flex;flex-direction:column;gap:12px;background:#07080a;border-top:3px solid var(--red);padding:24px}
+.pause-card h2{margin:0 0 4px;font:400 22px Michroma}
+.settings{display:flex;flex-direction:column;gap:8px}
+.seg{display:flex;gap:4px}
+.seg button{flex:1;height:42px;background:#111317;border:1px solid #2a2f37;font:11px Michroma;color:#c7ccd2}
+.seg button.on{background:var(--red);border-color:var(--red);color:#fff}
+.vol{display:flex;align-items:center;gap:10px}
+.vol input{flex:1;accent-color:var(--red);height:32px}
+.loading{position:absolute;inset:0;display:grid;place-items:center;background:#000;z-index:4}
+.loading span{font:italic 900 64px 'Barlow Condensed';animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.35}}

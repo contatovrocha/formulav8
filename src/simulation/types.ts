@@ -1,0 +1,26 @@
+export interface DriverInput {
+  throttle: number; // 0..1
+  brake: number;    // 0..1
+  steering: number; // -1 (esquerda) .. 1 (direita)
+}
+
+export interface VehicleState {
+  x: number;
+  z: number;
+  heading: number; // rad; frente = (sin h, cos h)
+  speed: number;   // m/s (negativo = ré)
+  steer: number;   // ângulo das rodas dianteiras (rad, + = direita)
+  rpm: number;
+  gear: number;    // -1 ré, 0 neutro, 1..8
+  distance: number; // distância rodada (m), usada para girar as rodas
+  slip?: number;    // 0..1 quanto passou do limite de aderência (som de pneu)
+}
+
+export interface SurfaceEnv {
+  grip: number;      // multiplicador de aderência (1 = asfalto)
+  extraDrag: number; // desaceleração extra (m/s²)
+}
+
+export interface VehicleModel {
+  step(state: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState;
+}

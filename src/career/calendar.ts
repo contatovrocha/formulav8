@@ -1,0 +1,18 @@
+export interface RaceEvent {
+  round: number;
+  name: string;
+  short: string;
+  place: string;
+  date: string;
+  blurb: string;
+}
+
+// Etapas fictícias da temporada 2027.
+export const SEASON: RaceEvent[] = [
+  { round: 1, name: 'Grande Prêmio do Vale Rubro', short: 'GP do Vale Rubro', place: 'Autódromo Vale Rubro', date: '5 a 7 de março de 2027', blurb: 'A arquibancada principal da reta dos boxes ganhou cobertura nova. Sol baixo no fim de tarde e zebras altas no grampo.' },
+  { round: 2, name: 'Grande Prêmio Costa Âmbar', short: 'GP Costa Âmbar', place: 'Circuito Costa Âmbar', date: '26 a 28 de março de 2027', blurb: 'Traçado de rua à beira-mar, muros próximos e quase nenhuma área de escape.' },
+  { round: 3, name: 'Grande Prêmio da Serra Alta', short: 'GP da Serra Alta', place: 'Anel da Serra Alta', date: '23 a 25 de abril de 2027', blurb: 'Subidas e descidas fortes, ar rarefeito e longas retas de alta.' },
+  { round: 4, name: 'Grande Prêmio das Planícies', short: 'GP das Planícies', place: 'Pista Nova Aurora', date: '21 a 23 de maio de 2027', blurb: 'Vento lateral e asfalto abrasivo: estratégia de pneus decide.' },
+  { round: 5, name: 'Grande Prêmio do Lago Frio', short: 'GP do Lago Frio', place: 'Circuito Lago Frio', date: '18 a 20 de junho de 2027', blurb: 'Chance de chuva em todos os dias do fim de semana.' },
+  { round: 6, name: 'Grande Prêmio Final Noturno', short: 'GP Final Noturno', place: 'Arena Porto Vesper', date: '16 a 18 de julho de 2027', blurb: 'A decisão do campeonato sob as luzes.' },
+];
