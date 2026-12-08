@@ -438,7 +438,13 @@ export class RaceScene {
       const car = makeCar(op.id, false, dist, lateral, op.pace);
       if (this.session.kind !== 'race') car.speed = profile[this.field.sampleAt(dist)] * op.pace;
       this.field.cars.push(car);
-      const baked = bakedCar(op.look, !lite);
+      // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)
+      const far = bakedCar(op.look, !lite, true);
+      const near = lite ? null : bakedCar(op.look, true, false);
+      const root = new THREE.Group(); root.add(far.group);
+      if (near) { near.group.visible = false; root.add(near.group); }
+      const baked = { group: root, dispose: () => { far.dispose(); near?.dispose(); } };
+      root.userData.near = near?.group ?? null; root.userData.far = far.group;
       const label = this.label(op.code, op.look.color);
       baked.group.add(label);
       this.scene.add(baked.group);
@@ -492,7 +498,7 @@ export class RaceScene {
     if (this.fpsTime < 1.5) return;
     const fps = this.fpsFrames / this.fpsTime; this.fpsTime = 0; this.fpsFrames = 0;
     let next = this.pixelRatio;
-    if (fps < 45) next = Math.max(0.75, this.pixelRatio - 0.25);
+    if (fps < 38) next = Math.max(Math.min(1, this.maxPixelRatio), this.pixelRatio - 0.125); // nunca abaixo da resolução nativa 1:1
     else if (fps > 57) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
     if (next !== this.pixelRatio) {
       this.pixelRatio = next;
@@ -885,7 +891,7 @@ export class RaceScene {
         this.kerbPhase -= Math.floor(this.kerbPhase);
         const a = Math.min(1, v / 50);
         this.heaveV += (0.08 + Math.random() * 0.06) * a;
-        this.kRollV += this.kerbSide * (0.35 + Math.random() * 0.25) * a;
+        this.kRollV += this.kerbSide * (0.2 + Math.random() * 0.12) * a;
         this.kPitchV += (Math.random() - 0.5) * 0.25 * a;
       }
     }
@@ -1152,6 +1158,8 @@ export class RaceScene {
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
       b.group.visible = d2 < 900 * 900;
+      const nearG = b.group.userData.near as THREE.Group | null;
+      if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
       const sh = b.shadow && d2 < 70 * 70; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
       if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
       b.label.visible = d2 < 140 * 140 && d2 > 16;
@@ -1170,9 +1178,10 @@ export class RaceScene {
       fov = 48;
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
-      const eye = this.car.group.localToWorld(this.tmpV.set(0, 1.08, -0.04));
+      // estabilizada: segue posição e direção do carro, mas não a rolagem/molas (não "dança")
+      const eye = this.tmpV.set(carPos.x - forward.x * 0.04, carPos.y + 1.08 + this.heave * 0.3, carPos.z - forward.z * 0.04);
       this.camera.position.copy(eye);
-      if (this.onKerb) this.camera.position.y += (Math.random() - 0.5) * 0.008;
+      if (this.onKerb) this.camera.position.y += (Math.random() - 0.5) * 0.004;
       this.camera.lookAt(eye.x + forward.x * 22, eye.y - 3.1, eye.z + forward.z * 22);
       fov = 78 + Math.min(4, Math.abs(s.speed) * 0.04);
     } else if (this.cameraMode === 'cockpit') {

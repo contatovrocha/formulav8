@@ -543,7 +543,7 @@ print('faces', tris)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'evo26.glb'), export_format='GLB', export_apply=True, export_yup=True)
 for o in allobs:
     d = o.modifiers.new('dec', 'DECIMATE')
-    d.ratio = 0.3
+    d.ratio = 0.5
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'evo26-lod.glb'), export_format='GLB', export_apply=True, export_yup=True)
 for o in allobs:
     o.modifiers.clear()

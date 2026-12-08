@@ -43,10 +43,10 @@ export class InputController {
     // toque: o botão é digital, então o volante vai entrando aos poucos (~0,3 s até o batente)
     // e volta mais rápido — evita esterçar tudo de uma vez e sair de traseira/frente no celular
     const now = performance.now(); const dt = Math.min(0.05, (now - this.lastRead) / 1000); this.lastRead = now;
-    const want = touchInput.steering;
+    const want = touchInput.steering !== 0 ? touchInput.steering : steering; // teclado também entra aos poucos
     const rate = (want === 0 || Math.sign(want) !== Math.sign(this.touchSteer) ? 7 : 3.2) * dt;
     this.touchSteer += Math.max(-rate, Math.min(rate, want - this.touchSteer));
-    if (Math.abs(this.touchSteer) > 0.001) steering = this.touchSteer * 0.92;
+    steering = Math.abs(this.touchSteer) > 0.001 ? this.touchSteer * 0.92 : 0;
 
     const pad = navigator.getGamepads?.().find((p) => p && p.connected);
     if (pad) {

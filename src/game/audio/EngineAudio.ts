@@ -27,7 +27,7 @@ export function unlockAudio(): AudioContext | null {
 // frequência base (Hz) de cada loop, medida na preparação dos arquivos
 const BANDS = [
   { name: 'low', base: 399.6 },
-  { name: 'mid', base: 1034.2 }, // loop V10 (gravação do usuário)
+  { name: 'mid', base: 728 }, // loop V10 em alta (gravação do usuário, 9,0–10,6 s)
   { name: 'high', base: 739.9 },
 ] as const;
 
@@ -125,7 +125,9 @@ export function recordedPitch(rpm: number, fMax: number): number {
  * percorre a gravação inteira, então o timbre evolui junto com a aceleração.
  */
 export function selectPitch(rpm: number, fMin: number, fMax: number): number {
-  return fMin + (fMax - fMin) * Math.min(1, Math.max(0, (rpm - 8000) / 4000));
+  // fiel à gravação: escolhe o trecho cujo tom gravado é o próprio tom pedido (quase sem reafinar),
+  // então cada giro soa com o timbre real daquele giro na gravação inteira (273–757 Hz)
+  return Math.min(fMax, Math.max(fMin, recordedPitch(rpm, fMax)));
 }
 
 function saturationCurve(drive: number): Float32Array {
@@ -433,7 +435,7 @@ export class BotAudio {
       const towardMe = -(bvx * ux + bvz * uz);  // velocidade do rival vindo na minha direção
       const meToward = lvx * ux + lvz * uz;     // minha velocidade indo na direção dele
       const doppler = Math.min(1.6, Math.max(0.6, (SOUND_SPEED + meToward) / (SOUND_SPEED - towardMe)));
-      const freq = (b.rpm / 60) * 5 * (0.9 + 0.17 * Math.min(1, b.speed / 92)); // V10
+      const freq = 757 * (b.rpm / REDLINE) * (0.9 + 0.17 * Math.min(1, b.speed / 92)); // na escala da gravação V10
       v.src.playbackRate.setTargetAtTime((freq / this.base) * doppler, t, 0.05);
       const g = d > 300 ? 0 : Math.min(1, Math.pow(7 / d, 1.15)) * 0.55;
       v.gain.gain.setTargetAtTime(g, t, 0.06);

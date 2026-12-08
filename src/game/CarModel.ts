@@ -408,25 +408,46 @@ export class CarModel {
  * Versão leve para os bots: mesma carroceria, mas mesclada em ~1 malha por material
  * (sem volante/cockpit animado). Reduz ~100 draw calls por carro para ~10.
  */
-export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group; dispose: () => void } {
-  const full = new CarModel(look, { lod: true });
+/** Geometria mesclada por material, igual para todos os rivais (só a pintura muda): montada uma vez por nível. */
+const bakedGeo = new Map<string, THREE.BufferGeometry[]>();
+
+/**
+ * Versão leve para os bots: mesma carroceria, mesclada em ~1 malha por material (sem volante
+ * animado). `lod` usa o modelo simplificado (longe da câmera). A geometria é compartilhada
+ * entre todos os carros; cada um só cria seus materiais.
+ */
+export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: THREE.Group; dispose: () => void } {
+  const full = new CarModel(look, { lod });
   full.group.updateMatrixWorld(true);
   const skip = new Set<THREE.Object3D>();
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) skip.add(o); });
-  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const meshes: THREE.Mesh[] = [];
   full.group.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || skip.has(o)) return;
     let p: THREE.Object3D | null = o; let inWheel = false;
     while (p) { if (p.position.z === 0.6 && p.position.y === 0.67) inWheel = true; p = p.parent; } // volante
-    if (inWheel) return;
-    const m = o.material as THREE.Material;
-    const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
-    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-    if (!byMat.has(m)) byMat.set(m, []);
-    byMat.get(m)!.push(g);
+    if (!inWheel) meshes.push(o);
   });
+  // materiais na ordem em que aparecem (a mesma em todo carro)
+  const order: THREE.Material[] = [];
+  for (const o of meshes) { const m = o.material as THREE.Material; if (!order.includes(m)) order.push(m); }
+  const key = (lod ? 'lod' : 'full') + ':' + order.length;
+  let geos = bakedGeo.get(key);
+  if (!geos) {
+    geos = order.map((m) => {
+      const list = meshes.filter((o) => o.material === m).map((o) => {
+        const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        return g;
+      });
+      const merged = mergeGeometries(list, false) ?? new THREE.BufferGeometry();
+      list.forEach((g) => g.dispose());
+      merged.computeBoundingSphere();
+      return merged;
+    });
+    bakedGeo.set(key, geos);
+  }
   const group = new THREE.Group();
-  const geos: THREE.BufferGeometry[] = [];
   const cheap: THREE.Material[] = [];
   const lite = (m: THREE.Material): THREE.Material => {
     // rivais: PBR padrão (sem verniz/sheen), bem mais barato por pixel
@@ -434,16 +455,11 @@ export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group;
     const c = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, metalness: m.metalness, roughness: m.map ? m.roughness : Math.max(0.2, m.roughness - 0.08), envMapIntensity: m.envMapIntensity, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
     cheap.push(c); return c;
   };
-  for (const [m0, list] of byMat) {
-    const m = lite(m0);
-    const merged = mergeGeometries(list, false);
-    list.forEach((g) => g.dispose());
-    if (!merged) continue;
-    geos.push(merged);
-    const mesh = new THREE.Mesh(merged, m);
+  order.forEach((m0, i) => {
+    const mesh = new THREE.Mesh(geos![i], lite(m0));
     mesh.castShadow = shadows; mesh.receiveShadow = false;
     group.add(mesh);
-  }
+  });
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
-  return { group, dispose: () => { geos.forEach((g) => g.dispose()); cheap.forEach((c) => c.dispose()); full.dispose(); } };
+  return { group, dispose: () => { cheap.forEach((c) => c.dispose()); full.dispose(); } };
 }
