@@ -99,7 +99,23 @@ export class Field {
         car.overtake *= Math.exp(-dt * 0.6);
       }
 
-      const want = Math.max(-5.6, Math.min(5.6, line[idx] + car.overtake));
+      let want = Math.max(-5.6, Math.min(5.6, line[idx] + car.overtake));
+      // carro lado a lado: deixa um carro de espaço (não fecha a porta em cima dele)
+      for (const o of this.cars) {
+        if (o === car) continue;
+        let d = o.dist - car.dist;
+        d -= Math.round(d / length) * length * (this.cfg.laps === null ? 1 : 0);
+        if (Math.abs(d) > 6.5) continue;
+        if (o.lateral >= car.lateral) want = Math.min(want, o.lateral - 2.15);
+        else want = Math.max(want, o.lateral + 2.15);
+      }
+      // vácuo: até 25 m atrás na mesma linha o carro ganha velocidade (menos arrasto);
+      // ar sujo: muito colado nas curvas perde aderência
+      if (ahead && gap < 25) {
+        const slow = profile[idx] < 70;
+        if (slow) target *= 1 - 0.025 * (1 - gap / 25);
+        else if (gap >= 9 || car.overtake !== 0) target *= 1 + 0.035 * (1 - gap / 25);
+      }
       const ls = 3.2 * dt;
       car.lateral += Math.max(-ls, Math.min(ls, want - car.lateral));
 

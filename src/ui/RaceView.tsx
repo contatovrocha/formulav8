@@ -46,7 +46,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
 
   useEffect(() => {
     let alive = true;
-    void import('../game/RaceScene').then(({ RaceScene: Scene }) => {
+    // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
+    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo())]).then(([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
         look, bestLap, session, quality: settings.quality, audio, volume: settings.volume,
@@ -165,6 +166,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {tel?.phase === 'finished' && <div className="flash ok big"><Flag size={22} /> {kind === 'race' ? 'BANDEIRADA' : 'FIM DA SESSÃO'}</div>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
       {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA</div>}
+      {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
       {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}
 

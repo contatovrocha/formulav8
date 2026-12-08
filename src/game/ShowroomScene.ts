@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, type CarLook } from './CarModel';
+import { evoGlb, loadEvoGlb } from './evoGlb';
 import { makeFigure, type FigureLook } from './Figure';
 
 export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver'; figure?: FigureLook }
@@ -11,6 +12,8 @@ export class ShowroomScene {
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   private car: CarModel;
+  private look: CarLook;
+  private disposed = false;
   private readonly clock = new THREE.Clock();
   private readonly ro: ResizeObserver;
   private figure: ReturnType<typeof makeFigure> | null = null;
@@ -56,6 +59,8 @@ export class ShowroomScene {
     this.scene.add(floor);
 
     this.car = new CarModel(look);
+    this.look = look;
+    if (!evoGlb('full')) void loadEvoGlb('full').then((g) => { if (g && !this.disposed) this.setLook(this.look); });
     this.car.group.rotation.y = 0;
     this.scene.add(this.car.group);
 
@@ -75,6 +80,7 @@ export class ShowroomScene {
   }
 
   setLook(look: CarLook): void {
+    this.look = look;
     this.scene.remove(this.car.group);
     const rot = this.car.group.rotation.y;
     this.car.dispose();
@@ -90,6 +96,7 @@ export class ShowroomScene {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.figure?.dispose();
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();

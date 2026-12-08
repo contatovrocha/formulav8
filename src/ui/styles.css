@@ -435,3 +435,23 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 @keyframes radioIn{from{opacity:0;transform:translate(-50%,-6px)}}
 .wet-tag{display:inline-flex;gap:6px;align-items:center;font:10px Michroma;color:#9fc3ff;margin-top:6px}
 @media (max-width:900px),(max-height:500px){.radio-msg{top:54px;font-size:11px;padding:5px 10px}}
+
+.slip-tag { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); padding: 3px 10px; font: 800 11px/1.2 var(--font-display, sans-serif); letter-spacing: .2em; color: #0b0f14; background: #3ee08f; border-radius: 3px; pointer-events: none; z-index: 6; }
+
+/* ===== celular em corrida: o foco é a pista, os pedais e o volante ===== */
+@media (max-width:900px), (max-height:500px){
+  .hud-right{right:8px;top:8px;gap:6px}
+  .hud-btn{width:34px;height:34px}
+  .lapbox{min-width:0;padding:4px 8px;gap:2px}
+  .lapbox .sectors,.lapbox .best{display:none}
+  .lapbox .tag{font-size:9px;padding:1px 6px}
+  .lapbox b{font-size:13px}
+  .hud-left{left:8px;top:8px}
+  .tower{transform:scale(.72);transform-origin:top left}
+  .tower li:nth-child(n+6){display:none}
+  .speedo{transform:scale(.62);transform-origin:bottom center}
+  .offtrack,.flash{font-size:12px !important;padding:5px 12px !important;top:44px !important}
+  .flash.big{font-size:14px !important}
+  .slip-tag{bottom:70px;font-size:9px}
+  .radio-msg{max-width:46vw;font-size:10px}
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { carbonTextures, numberTexture } from './textures';
+import { evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
 
@@ -49,7 +50,7 @@ export class CarModel {
   private readonly discMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.3, roughness: 0.5, emissive: 0xff4a10, emissiveIntensity: 0 });
   readonly materials: THREE.Material[] = [];
 
-  constructor(look: CarLook) {
+  constructor(look: CarLook, opts: { lod?: boolean } = {}) {
     const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04  }));
     const accent = this.mat(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2', metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
@@ -75,6 +76,8 @@ export class CarModel {
     const smooth = (g: THREE.BufferGeometry, m: THREE.Material) => add(g, m, [0, 0, 0]);
     const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
 
+    const src = evoGlb(opts.lod ? 'lod' : 'full');
+    if (!src) {
     // [02] bico 1.320 × 260 mm, de 2,929 m (ponta) até 1,609 m: largo e achatado (perfil "colher"),
     // descendo até o plano principal da asa; só a ponta (B-02) em amarelo sólido
     const noseKeys = (z0: number, z1: number) => [S(2.929, 0.07, 0.1, 0.17, { n: 3, nb: 4 }), S(2.88, 0.085, 0.1, 0.19, { n: 3, nb: 4 }), S(2.7, 0.098, 0.11, 0.235, { n: 3, nb: 4 }),
@@ -180,6 +183,7 @@ export class CarModel {
     add(new THREE.TubeGeometry(ring, 64, 0.026, 12), paint, [0, 0, 0]);
     const pylon = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.94, 0.46), new THREE.Vector3(0, 0.82, 0.66), new THREE.Vector3(0, 0.64, 0.8)]);
     add(new THREE.TubeGeometry(pylon, 16, 0.028, 10), paint, [0, 0, 0], [0, 0, 0], [1.6, 1, 1]);
+    }
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
     num.position.set(0, 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
@@ -189,6 +193,7 @@ export class CarModel {
       this.group.add(side);
     }
 
+    if (!src) {
     // rodas
     for (const [z, width, R, TRACK_X] of [[FRONT_Z, W_FRONT, R_FRONT, TRACK_F], [REAR_Z, W_REAR, R_REAR, TRACK_R]] as const) {
       for (const sx of [1, -1]) {
@@ -224,6 +229,9 @@ export class CarModel {
         add(new THREE.BoxGeometry(0.05, 0.3, 0.09), titanium, [-sx * (width / 2 + 0.07), 0, 0], [0, 0, 0], [1, 1, 1], pivot);
         add(new THREE.CylinderGeometry(0.2, 0.2, width * 0.4, 28, 1, true), carbon, [sx * 0.07, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
       }
+    }
+    } else {
+      this.fromGlb(src, { paint, accent: gold, carbon, dark, rubber, rim, titanium });
     }
 
     // capacete
@@ -270,6 +278,43 @@ export class CarModel {
   private mat<T extends THREE.Material>(m: T): T {
     this.materials.push(m);
     return m;
+  }
+
+  /** Monta o carro a partir das malhas do Blender, com os materiais deste CarModel. */
+  private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>): void {
+    // carbono do GLB: trama fina e mais escura (como no render do Blender)
+    const c0 = base.carbon as THREE.MeshPhysicalMaterial;
+    const carbon = this.mat(c0.clone()); carbon.color.set(0x4a4f57); carbon.roughness = 0.38; carbon.normalScale.set(0.25, 0.25);
+    const mats: Record<string, THREE.Material> = {
+      ...base, carbon,
+      sidewall: this.mat(new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.7 })),
+      glass: this.mat(new THREE.MeshStandardMaterial({ color: 0x9fb5c8, metalness: 1, roughness: 0.05 })),
+      disc: this.discMat, rainlight: this.rainLight,
+    };
+    const band = this.mat(new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55 }));
+    const take = (root: THREE.Object3D, wheel = false) => {
+      const c = root.clone(true);
+      c.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const name = (o.material as THREE.Material).name;
+        o.material = wheel && name === 'accent' ? band : mats[name] ?? base.dark;
+        o.castShadow = true; o.receiveShadow = true;
+        o.userData.shared = true; // geometria do cache do GLB: não descartar
+      });
+      return c;
+    };
+    this.group.add(take(src.body));
+    for (const k of ['FL', 'FR', 'RL', 'RR']) {
+      const w = src.wheels[k]; const cn = src.corners[k];
+      if (!w) continue;
+      const pivot = new THREE.Group(); pivot.position.copy(w.position);
+      const spin = new THREE.Group(); pivot.add(spin);
+      const wc = take(w, true); wc.position.set(0, 0, 0); spin.add(wc);
+      if (cn) { const cc = take(cn); cc.position.set(0, 0, 0); pivot.add(cc); }
+      this.group.add(pivot);
+      this.spinners.push(spin);
+      if (k[0] === 'F') this.frontPivots.push(pivot);
+    }
   }
 
   private arm(a: THREE.Vector3, b: THREE.Vector3, material: THREE.Material) {
@@ -332,7 +377,7 @@ export class CarModel {
   }
 
   dispose(): void {
-    this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
     for (const m of this.materials) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
     this.screenTex.dispose();
   }
@@ -343,7 +388,7 @@ export class CarModel {
  * (sem volante/cockpit animado). Reduz ~100 draw calls por carro para ~10.
  */
 export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group; dispose: () => void } {
-  const full = new CarModel(look);
+  const full = new CarModel(look, { lod: true });
   full.group.updateMatrixWorld(true);
   const skip = new Set<THREE.Object3D>();
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) skip.add(o); });
@@ -378,6 +423,6 @@ export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group;
     mesh.castShadow = shadows; mesh.receiveShadow = false;
     group.add(mesh);
   }
-  full.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+  full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
   return { group, dispose: () => { geos.forEach((g) => g.dispose()); cheap.forEach((c) => c.dispose()); full.dispose(); } };
 }

@@ -54,6 +54,65 @@ export class Particles {
   dispose(): void { this.points.geometry.dispose(); (this.points.material as THREE.PointsMaterial).map?.dispose(); (this.points.material as THREE.Material).dispose(); }
 }
 
+/**
+ * Faíscas de titânio "de verdade": cada uma é um risco (borrão de movimento do obturador)
+ * do tamanho da distância que percorre em ~1/45 s, branco-amarelado na ponta e alaranjado
+ * na cauda, esfriando para vermelho; ricocheteiam no asfalto perdendo energia e rolam.
+ */
+export class Sparks {
+  readonly points: THREE.LineSegments;
+  private readonly pos: Float32Array; private readonly col: Float32Array;
+  private readonly p: Float32Array; private readonly vel: Float32Array;
+  private readonly life: Float32Array; private readonly maxLife: Float32Array;
+  private next = 0;
+  constructor(private readonly count: number) {
+    this.pos = new Float32Array(count * 6).fill(-9999); this.col = new Float32Array(count * 6);
+    this.p = new Float32Array(count * 3); this.vel = new Float32Array(count * 3);
+    this.life = new Float32Array(count); this.maxLife = new Float32Array(count).fill(1);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    const m = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    this.points = new THREE.LineSegments(g, m);
+    this.points.frustumCulled = false;
+  }
+  emit(p: THREE.Vector3, v: THREE.Vector3, life: number): void {
+    const i = this.next; this.next = (this.next + 1) % this.count;
+    this.p.set([p.x, p.y, p.z], i * 3);
+    // dispersão de jato (fagulhas não saem todas iguais)
+    const j = 0.75 + Math.random() * 0.5;
+    this.vel.set([v.x * j, v.y * (0.6 + Math.random() * 0.8), v.z * j], i * 3);
+    this.life[i] = life * (0.5 + Math.random() * 0.7); this.maxLife[i] = this.life[i];
+  }
+  update(dt: number): void {
+    const drag = Math.exp(-1.6 * dt);
+    for (let i = 0; i < this.count; i++) {
+      const k = i * 3; const q = i * 6;
+      if (this.life[i] <= 0) { if (this.pos[q + 1] !== -9999) { this.pos[q + 1] = this.pos[q + 4] = -9999; } continue; }
+      this.life[i] -= dt;
+      const vx = (this.vel[k] *= drag), vz = (this.vel[k + 2] *= drag);
+      let vy = (this.vel[k + 1] = this.vel[k + 1] * drag - 9.8 * dt);
+      this.p[k] += vx * dt; this.p[k + 1] += vy * dt; this.p[k + 2] += vz * dt;
+      if (this.p[k + 1] < 0.012) { // ricochete no asfalto
+        this.p[k + 1] = 0.012; vy = this.vel[k + 1] = -vy * 0.32;
+        this.vel[k] *= 0.7; this.vel[k + 2] *= 0.7; this.life[i] -= 0.04;
+      }
+      const t = Math.max(0, this.life[i] / this.maxLife[i]);
+      const blur = 0.022; // ~1/45 s de exposição
+      this.pos[q] = this.p[k]; this.pos[q + 1] = this.p[k + 1]; this.pos[q + 2] = this.p[k + 2];
+      this.pos[q + 3] = this.p[k] - vx * blur; this.pos[q + 4] = Math.max(0.01, this.p[k + 1] - vy * blur); this.pos[q + 5] = this.p[k + 2] - vz * blur;
+      // temperatura: branco quente -> amarelo -> laranja -> vermelho apagando
+      const h = Math.min(1, t * 1.4);
+      const r = 1.6 * Math.min(1, t * 3), gg = (0.25 + 1.1 * h * h) * Math.min(1, t * 3), b = 0.05 + 0.9 * h * h * h;
+      this.col[q] = r; this.col[q + 1] = gg; this.col[q + 2] = b * Math.min(1, t * 3);
+      this.col[q + 3] = r * 0.55; this.col[q + 4] = gg * 0.35; this.col[q + 5] = b * 0.15;
+    }
+    (this.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (this.points.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+  }
+  dispose(): void { this.points.geometry.dispose(); (this.points.material as THREE.Material).dispose(); }
+}
+
 /** Chuva caindo em volta da câmera (linhas curtas). */
 export class Rain {
   readonly lines: THREE.LineSegments;

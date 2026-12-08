@@ -8,6 +8,8 @@ export const touchInput = { throttle: 0, brake: 0, steering: 0 };
 export class InputController {
   onKey: ((key: string) => void) | null = null;
   private readonly pressed = new Set<string>();
+  private touchSteer = 0;
+  private lastRead = performance.now();
 
   private readonly down = (event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
@@ -38,7 +40,13 @@ export class InputController {
 
     throttle = Math.max(throttle, touchInput.throttle);
     brake = Math.max(brake, touchInput.brake);
-    if (touchInput.steering !== 0) steering = touchInput.steering;
+    // toque: o botão é digital, então o volante vai entrando aos poucos (~0,3 s até o batente)
+    // e volta mais rápido — evita esterçar tudo de uma vez e sair de traseira/frente no celular
+    const now = performance.now(); const dt = Math.min(0.05, (now - this.lastRead) / 1000); this.lastRead = now;
+    const want = touchInput.steering;
+    const rate = (want === 0 || Math.sign(want) !== Math.sign(this.touchSteer) ? 7 : 3.2) * dt;
+    this.touchSteer += Math.max(-rate, Math.min(rate, want - this.touchSteer));
+    if (Math.abs(this.touchSteer) > 0.001) steering = this.touchSteer * 0.92;
 
     const pad = navigator.getGamepads?.().find((p) => p && p.connected);
     if (pad) {
