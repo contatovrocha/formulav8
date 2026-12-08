@@ -107,11 +107,11 @@ const INTRO_TIME = 5.5;
 const CAR_LEN = 4.6;
 const CAR_WID = 1.9;
 
-interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; prevLat: number }
+interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean }
 
 export class RaceScene {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.08, 6000);
+  private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.12, 4000);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly input = new InputController();
   private readonly vehicle: FormulaVehicle;
@@ -129,6 +129,9 @@ export class RaceScene {
   private fpsTime = 0;
   private fpsFrames = 0;
   private botAudio: BotAudio | null = null;
+  private prevX = 0;
+  private prevZ = 0;
+  private prevHeading2 = 0;
   private fx: FxAudio | null = null;
   private readonly wet: boolean;
   // efeitos visuais
@@ -195,14 +198,14 @@ export class RaceScene {
     const lite = opts.quality === 'leve';
     this.session = opts.session;
     this.wet = !!this.session.wet;
-    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance', stencil: false });
     this.track = new Track(lite, this.session.layout, this.wet);
     this.n = this.track.samples.length;
     this.step = this.track.length / this.n;
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
-    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 2 : 1.75);
+    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 1.6 : 1.5);
     this.pixelRatio = this.maxPixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -415,7 +418,7 @@ export class RaceScene {
       const label = this.label(op.code, op.look.color);
       baked.group.add(label);
       this.scene.add(baked.group);
-      this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, prevLat: lateral });
+      this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite });
     });
   }
 
@@ -887,14 +890,23 @@ export class RaceScene {
     this.accumulator += frameDt;
     if (this.paused) this.accumulator = 0;
     while (this.accumulator >= this.fixedDt) {
+      // guarda o estado anterior para interpolar entre passos de física (movimento liso em qualquer taxa de quadros)
+      this.prevX = this.state.x; this.prevZ = this.state.z; this.prevHeading2 = this.state.heading;
+      for (const b of this.bots) { b.pDist = b.car.dist; b.pLat = b.car.lateral; }
       this.physicsStep(this.fixedDt);
       this.accumulator -= this.fixedDt;
     }
+    const alpha = this.paused ? 1 : THREE.MathUtils.clamp(this.accumulator / this.fixedDt, 0, 1);
 
     const s = this.state;
     this.updateDynamics(frameDt);
-    this.car.group.position.set(s.x, this.onKerb ? (0.5 + 0.5 * Math.sin(this.simTime * 95)) * Math.min(1, Math.abs(s.speed) / 40) * 0.02 : 0, s.z);
-    this.car.group.rotation.set(this.pitch, s.heading, this.roll);
+    let dh = s.heading - this.prevHeading2; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    const near = Math.abs(s.x - this.prevX) + Math.abs(s.z - this.prevZ) < 5;
+    const rx = near ? this.prevX + (s.x - this.prevX) * alpha : s.x;
+    const rz = near ? this.prevZ + (s.z - this.prevZ) * alpha : s.z;
+    const rh = near ? this.prevHeading2 + dh * alpha : s.heading;
+    this.car.group.position.set(rx, this.onKerb ? (0.5 + 0.5 * Math.sin(this.simTime * 95)) * Math.min(1, Math.abs(s.speed) / 40) * 0.02 : 0, rz);
+    this.car.group.rotation.set(this.pitch, rh, this.roll);
     this.car.group.updateMatrixWorld();
     this.car.update(-s.steer, s.distance);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
@@ -903,13 +915,19 @@ export class RaceScene {
 
     const camPos = this.camera.position;
     for (const b of this.bots) {
-      const p = this.samplePose(b.car.dist, b.car.lateral);
-      const dLat = (b.car.lateral - b.prevLat) / Math.max(frameDt, 1e-3);
-      b.prevLat = b.car.lateral;
+      const jump = Math.abs(b.car.dist - b.pDist) > 30;
+      const dist = jump ? b.car.dist : b.pDist + (b.car.dist - b.pDist) * alpha;
+      const lat = jump ? b.car.lateral : b.pLat + (b.car.lateral - b.pLat) * alpha;
+      const p = this.samplePose(dist, lat);
+      // velocidade lateral suavizada (antes vinha do delta por quadro e fazia o carro "tremer")
+      const rawLat = jump ? 0 : (b.car.lateral - b.pLat) / this.fixedDt;
+      b.latVel += (rawLat - b.latVel) * Math.min(1, frameDt * 6);
       b.group.position.set(p.x, 0, p.z);
-      b.group.rotation.y = p.heading + Math.atan2(dLat, Math.max(b.car.speed, 5));
+      b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5));
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
       b.group.visible = d2 < 900 * 900;
+      const sh = b.shadow && d2 < 70 * 70; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
+      if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
       b.label.visible = d2 < 140 * 140 && d2 > 16;
     }
 

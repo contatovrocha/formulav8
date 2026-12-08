@@ -50,7 +50,7 @@ export class CarModel {
   readonly materials: THREE.Material[] = [];
 
   constructor(look: CarLook) {
-    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04, sheen: 0.15, sheenColor: new THREE.Color(look.color).offsetHSL(0, 0, 0.2) }));
+    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04  }));
     const accent = this.mat(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2', metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
@@ -113,6 +113,27 @@ export class CarModel {
     smooth(plate((u, v) => { const z = 1.3 - u * 3.65; const x = (v * 2 - 1) * floorHw(z); return new THREE.Vector3(x, 0.06 + 0.035 * Math.abs(v * 2 - 1) ** 10, z); }, 0.022, 48, 16), carbon);
     smooth(plate((u, v) => new THREE.Vector3((v * 2 - 1) * 0.5, 0.075 + 0.3 * u * u, -1.45 - u * 0.95), 0.014, 20, 10), carbon);
     for (const fx of [-0.5, -0.25, 0, 0.25, 0.5]) smooth(plate((u, v) => new THREE.Vector3(fx, 0.075 + 0.3 * u * u - 0.02 + v * (0.04 + 0.1 * u), -1.45 - u * 0.95), 0.01, 16, 3), carbon);
+
+    // defletores (bargeboards) à frente dos sidepods: 3 placas curvas por lado, direcionando o ar para fora
+    for (const sx of [1, -1]) {
+      [0.6, 0.69, 0.78].forEach((x0, k) => smooth(plate((u, v) => {
+        const z = 1.18 - u * 0.55; const x = sx * (x0 + 0.05 * u * u + 0.015 * k * u);
+        return new THREE.Vector3(x, 0.07 + v * (0.2 - 0.05 * k) * Math.sin(Math.PI * (0.15 + 0.85 * u)), z);
+      }, 0.008, 14, 6), carbon));
+      // aletas de refrigeração (louvres) no topo do sidepod
+      for (let k = 0; k < 6; k++) {
+        const z = -0.06 - k * 0.075; const tt = (0.1 - z) / 0.5;
+        const y = 0.6 + (0.5 - 0.6) * tt; const cx = 0.52 + (0.45 - 0.52) * tt;
+        add(new THREE.BoxGeometry(0.2, 0.01, 0.028), dark, [sx * cx, y + 0.004, z], [0.35, 0, 0]);
+      }
+      // câmeras laterais do bico e winglets do duto de freio traseiro
+      smooth(loft([S(2.36, 0.005, 0.24, 0.25, { cx: sx * 0.12 }), S(2.32, 0.018, 0.23, 0.265, { cx: sx * 0.125 }), S(2.22, 0.016, 0.235, 0.26, { cx: sx * 0.12 }), S(2.18, 0.004, 0.245, 0.25, { cx: sx * 0.115 })], 16), carbon);
+      for (let k = 0; k < 3; k++) {
+        smooth(wing([{ x: sx * 0.47, z: REAR_Z + 0.32, y: 0.5 + k * 0.06, chord: 0.16, angle: 0.25 + k * 0.12 }, { x: sx * 0.56, z: REAR_Z + 0.32, y: 0.5 + k * 0.06, chord: 0.16, angle: 0.25 + k * 0.12 }], naca(0.06, 0.4, 0.1, 12)), carbon);
+      }
+    }
+    // T-tray (prancha sob o bico) com plano de madeira/skid
+    smooth(plate((u, v) => new THREE.Vector3((v * 2 - 1) * (0.2 - 0.06 * u), 0.05, 1.65 - u * 0.45), 0.014, 10, 6), carbon);
 
     // [01] asa dianteira: 2.009 mm de envergadura, 4 elementos com perfil invertido que sobem nas pontas
     const fwSpan = EVO.frontWing / 2000;
@@ -340,7 +361,15 @@ export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group;
   });
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
-  for (const [m, list] of byMat) {
+  const cheap: THREE.Material[] = [];
+  const lite = (m: THREE.Material): THREE.Material => {
+    // rivais: PBR padrão (sem verniz/sheen), bem mais barato por pixel
+    if (!(m instanceof THREE.MeshPhysicalMaterial)) return m;
+    const c = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, metalness: m.metalness, roughness: Math.max(0.2, m.roughness - 0.08), emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
+    cheap.push(c); return c;
+  };
+  for (const [m0, list] of byMat) {
+    const m = lite(m0);
     const merged = mergeGeometries(list, false);
     list.forEach((g) => g.dispose());
     if (!merged) continue;
@@ -350,5 +379,5 @@ export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group;
     group.add(mesh);
   }
   full.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-  return { group, dispose: () => { geos.forEach((g) => g.dispose()); full.dispose(); } };
+  return { group, dispose: () => { geos.forEach((g) => g.dispose()); cheap.forEach((c) => c.dispose()); full.dispose(); } };
 }

@@ -40,7 +40,6 @@ export class FxAudio {
   private readonly sources: AudioScheduledSourceNode[] = [];
   private speaking = false;
   private lastRadio = -99;
-  private voice: SpeechSynthesisVoice | null = null;
 
   constructor(private readonly ctx: AudioContext, private volume: number) {
     this.out = ctx.createGain(); this.out.gain.value = volume * 0.7;
@@ -80,13 +79,6 @@ export class FxAudio {
     const rfBp = ctx.createBiquadFilter(); rfBp.type = 'bandpass'; rfBp.frequency.value = 1700; rfBp.Q.value = 1.2;
     this.rfGain = ctx.createGain(); this.rfGain.gain.value = 0;
     this.loop(this.white, 1).connect(rfBp).connect(this.rfGain).connect(this.out);
-
-    const pick = () => {
-      const vs = window.speechSynthesis?.getVoices() ?? [];
-      this.voice = vs.find((v) => /pt-BR/i.test(v.lang)) ?? vs.find((v) => /^pt/i.test(v.lang)) ?? null;
-    };
-    pick();
-    if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = pick;
   }
 
   private loop(buf: AudioBuffer, rate: number): AudioBufferSourceNode {
@@ -134,7 +126,6 @@ export class FxAudio {
 
   /** Mensagem de rádio. priority = fala mesmo se uma mensagem recente acabou de tocar. */
   radio(text: string, priority = false): boolean {
-    const synth = window.speechSynthesis;
     const now = this.ctx.currentTime;
     if (this.volume <= 0 || this.speaking || (!priority && now - this.lastRadio < 8)) return false;
     this.lastRadio = now; this.speaking = true;
@@ -146,13 +137,8 @@ export class FxAudio {
       const t = this.ctx.currentTime;
       this.rfGain.gain.setTargetAtTime(0, t, 0.03); this.squelch(t + 0.02);
     };
-    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { setTimeout(end, 2200); return true; }
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'pt-BR'; if (this.voice) u.voice = this.voice;
-    u.rate = 1.12; u.pitch = 0.85; u.volume = Math.min(1, this.volume * 1.2);
-    u.onend = end; u.onerror = end;
-    setTimeout(() => synth.speak(u), 120);
-    setTimeout(end, 9000); // segurança se o navegador não avisar o fim
+    // sem voz sintetizada (a do navegador soava artificial): só clique de squelch + chiado enquanto a legenda aparece
+    setTimeout(end, Math.min(4200, 900 + text.length * 35));
     return true;
   }
 
@@ -161,8 +147,6 @@ export class FxAudio {
   setVolume(v: number): void { this.volume = v; this.out.gain.setTargetAtTime(v * 0.7, this.ctx.currentTime, 0.1); }
 
   dispose(): void {
-    window.speechSynthesis?.cancel();
-    if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = null;
     for (const s of this.sources) { try { s.stop(); } catch { /* já parado */ } }
     this.out.disconnect();
   }

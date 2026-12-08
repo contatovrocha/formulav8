@@ -179,6 +179,7 @@ export class EngineAudio {
   private lastRpm = 0;
   private lastThrottle = 0;
   private nextPop = 0;
+  private nextLimiter = 0;
   /** Resolve quando a gravação carregou (ou falhou). */
   readonly ready: Promise<boolean>;
 
@@ -284,15 +285,31 @@ export class EngineAudio {
     }
   }
 
-  /** Estalo curto no escape (desaceleração em alta). */
-  private pop(t: number): void {
+  /** "Papoco" no escape: estalo seco + baque grave (combustível queimando no escapamento). */
+  private pop(t: number, strength = 1): void {
+    const a = strength * (0.75 + Math.random() * 0.45);
     const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 300 + Math.random() * 700; f.Q.value = 1.2;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 220 + Math.random() * 520; f.Q.value = 0.9;
     const g = this.ctx.createGain(); g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.7 + Math.random() * 0.4, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06 + Math.random() * 0.06);
+    g.gain.linearRampToValueAtTime(1.1 * a, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.07);
     src.connect(f).connect(g).connect(this.master);
     src.start(t, Math.random()); src.stop(t + 0.14);
+    const o = this.ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(95 + Math.random() * 40, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.09);
+    const og = this.ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.9 * a, t + 0.003); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    o.connect(og).connect(this.master); o.start(t); o.stop(t + 0.13);
+  }
+
+  /** Sequência de papocos ao tirar o pé em alta (mais rápidos no começo, espaçando e diminuindo). */
+  private popBurst(t: number, rpmN: number): void {
+    const n = 4 + Math.round(rpmN * 5);
+    let at = t + 0.02;
+    for (let k = 0; k < n; k++) {
+      this.pop(at, 1 - (k / n) * 0.6);
+      at += 0.045 + Math.random() * 0.06 + k * 0.018;
+    }
+    this.nextPop = at + 0.15;
   }
 
   update(rpm: number, throttle: number, speed: number, slip: number, at?: number): void {
@@ -312,7 +329,15 @@ export class EngineAudio {
 
     // acelerador: abre filtro e volume; sem pé: som abafado de desaceleração
     this.tone.frequency.setTargetAtTime(on ? 3200 + rpmN * 9000 : 1000 + rpmN * 1400, t, on ? 0.03 : 0.08);
-    this.engineBus.gain.setTargetAtTime((on ? 0.45 + 0.4 * throttle : 0.24) * (0.8 + 0.3 * rpmN), t, 0.05);
+    // potência cresce com o acelerador e com o giro (o som "estica" conforme a velocidade sobe)
+    this.engineBus.gain.setTargetAtTime((on ? 0.5 + 0.45 * throttle : 0.22) * (0.7 + 0.55 * rpmN), t, 0.05);
+    // corte de giro: no limitador o motor "engasga" em pulsos rápidos com papocos
+    if (on && rpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
+      this.cut.gain.cancelScheduledValues(t);
+      this.cut.gain.setValueAtTime(0.25, t); this.cut.gain.linearRampToValueAtTime(1, t + 0.045);
+      if (Math.random() < 0.5) this.pop(t + 0.01, 0.6);
+      this.nextLimiter = t + 0.07 + Math.random() * 0.03;
+    }
 
     // troca de marcha para cima: rpm cai de uma vez com o pé no fundo
     if (throttle > 0.5 && this.lastRpm - rpm > 900) {
@@ -323,11 +348,11 @@ export class EngineAudio {
       this.pop(t + 0.005);
     }
     // estalos ao tirar o pé em alta rotação
-    if (throttle < 0.05 && rpm > 7500) {
-      const justLifted = this.lastThrottle > 0.5;
-      if (justLifted || t >= this.nextPop) {
-        this.pop(t + Math.random() * 0.03);
-        this.nextPop = t + 0.08 + Math.random() * 0.25;
+    if (throttle < 0.05 && rpm > 7000) {
+      if (this.lastThrottle > 0.4) this.popBurst(t, rpmN);              // tirou o pé: rajada de papocos
+      else if (t >= this.nextPop) {                                      // segue desacelerando: estalos esparsos
+        this.pop(t + Math.random() * 0.03, 0.55 + 0.4 * rpmN);
+        this.nextPop = t + 0.12 + Math.random() * 0.35;
       }
     }
     this.lastRpm = rpm; this.lastThrottle = throttle;

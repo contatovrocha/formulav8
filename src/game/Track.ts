@@ -394,7 +394,7 @@ export class Track {
       }
     });
     this.sway(cones.material as THREE.MeshStandardMaterial); this.sway(rounds.material as THREE.MeshStandardMaterial);
-    for (const mesh of [trunks, cones, rounds]) { mesh.castShadow = true; mesh.receiveShadow = true; this.group.add(mesh); }
+    for (const mesh of [trunks, cones, rounds]) { mesh.castShadow = false; mesh.receiveShadow = true; this.group.add(mesh); }
   }
 
   /** Arquibancadas lotadas do lado de fora das curvas mais fechadas (como nos circuitos de serra). */
