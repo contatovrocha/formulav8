@@ -198,10 +198,10 @@ export class EngineAudio {
     // motor: fontes → corte → saturação → EQ → filtro do acelerador → bus
     this.cut = ctx.createGain(); this.cut.gain.value = 1;
     const pre = ctx.createGain(); pre.gain.value = 1.5;
-    const sat = ctx.createWaveShaper(); sat.curve = saturationCurve(2.2) as Float32Array<ArrayBuffer>; sat.oversample = '4x';
-    const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 200; low.gain.value = 8;
+    const sat = ctx.createWaveShaper(); sat.curve = saturationCurve(3.2) as Float32Array<ArrayBuffer>; sat.oversample = '4x';
+    const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 170; low.gain.value = 11;
     const mid = ctx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1400; mid.Q.value = 0.9; mid.gain.value = 3;
-    const hiss = ctx.createBiquadFilter(); hiss.type = 'highshelf'; hiss.frequency.value = 5500; hiss.gain.value = -7;
+    const hiss = ctx.createBiquadFilter(); hiss.type = 'highshelf'; hiss.frequency.value = 5500; hiss.gain.value = -9;
     this.tone = ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.7; this.tone.frequency.value = 3000;
     this.engineBus = ctx.createGain(); this.engineBus.gain.value = 0.5;
     this.cut.connect(pre).connect(sat).connect(low).connect(mid).connect(hiss).connect(this.tone).connect(this.engineBus);
@@ -219,7 +219,7 @@ export class EngineAudio {
     this.bodyFilter = ctx.createBiquadFilter(); this.bodyFilter.type = 'lowpass'; this.bodyFilter.frequency.value = 700; this.bodyFilter.Q.value = 1.2;
     this.bodyGain = ctx.createGain(); this.bodyGain.gain.value = 0;
     this.bodyFilter.connect(this.bodyGain).connect(this.cut);
-    ([['sawtooth', 0.5, 0.75], ['square', 0.25, 0.35]] as const).forEach(([type, , level]) => {
+    ([['sawtooth', 0.5, 0.85], ['square', 0.25, 0.55], ['sine', 0.125, 0.7]] as const).forEach(([type, , level]) => {
       const o = ctx.createOscillator(); o.type = type; o.frequency.value = 150;
       const g = ctx.createGain(); g.gain.value = level;
       o.connect(g).connect(this.bodyFilter); o.start(); this.body.push(o); this.sources.push(o);
@@ -304,11 +304,11 @@ export class EngineAudio {
 
     this.rpm = rpm;
     if (!this.loaded) this.synth.frequency.setTargetAtTime(freq, t, 0.03);
-    this.body.forEach((o, i) => o.frequency.setTargetAtTime(freq * (i === 0 ? 0.5 : 0.25), t, 0.012));
-    this.bodyFilter.frequency.setTargetAtTime(on ? 500 + rpmN * 900 : 380, t, 0.04);
-    this.bodyGain.gain.setTargetAtTime(on ? 0.16 + 0.12 * throttle : 0.07, t, 0.05);
+    this.body.forEach((o, i) => o.frequency.setTargetAtTime(freq * [0.5, 0.25, 0.125][i], t, 0.012));
+    this.bodyFilter.frequency.setTargetAtTime(on ? 650 + rpmN * 1100 : 420, t, 0.04);
+    this.bodyGain.gain.setTargetAtTime(on ? 0.26 + 0.2 * throttle : 0.11, t, 0.05);
     this.growlFilter.frequency.setTargetAtTime(freq * 2, t, 0.015);
-    this.growl.gain.setTargetAtTime(on ? 0.05 + 0.08 * throttle * rpmN : 0, t, 0.05);
+    this.growl.gain.setTargetAtTime(on ? 0.07 + 0.12 * throttle * rpmN : 0.02, t, 0.05);
 
     // acelerador: abre filtro e volume; sem pé: som abafado de desaceleração
     this.tone.frequency.setTargetAtTime(on ? 3200 + rpmN * 9000 : 1000 + rpmN * 1400, t, on ? 0.03 : 0.08);

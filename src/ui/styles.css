@@ -361,3 +361,69 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .music-bar button:disabled{opacity:.35}
 .music-bar .music-play{background:#e10600;border-radius:50%;padding:5px}
 @media (max-width:700px){.music{width:210px;left:8px;bottom:8px}}
+
+/* ===== celular: tela única, sem rolagem (vale para retrato e paisagem) ===== */
+@media (max-width:900px), (max-height:500px){
+  html,body,#root{height:100%;overflow:hidden;overscroll-behavior:none}
+  .stage{position:fixed;inset:0;min-height:0;padding:0;display:block}
+  .site{width:100%;height:100%;border-radius:0;display:flex;flex-direction:column}
+  .strip,.partners,.hint,.news,.slash{display:none}
+  .mainbar{padding:8px 14px;gap:10px;flex-wrap:nowrap}
+  .hero{flex:1;min-height:0;overflow:hidden}
+  .hero-left{padding:10px 18px}
+  .hero h1{font-size:clamp(26px,8vw,44px);margin:6px 0}
+  .ctas{gap:10px}
+  /* rádio: pílula compacta no canto superior direito */
+  .music{left:auto;right:8px;top:8px;bottom:auto;width:auto;border-radius:22px}
+  .music .music-title,.music .music-bar>svg{display:none}
+  .music-bar{padding:4px 6px;gap:2px}
+  .music.open{border-radius:10px}
+  .setup-grid{gap:10px;padding:8px 12px}
+  .setup-grid section{gap:10px;padding:12px 14px}
+}
+@media (max-width:900px) and (orientation:portrait){
+  .hero{display:flex;flex-direction:column}
+  .showroom{height:auto;flex:1;min-height:0}
+  .hero-right{padding:0 18px 12px;display:flex;gap:8px;align-items:center}
+  .hero-right .chip{display:none}
+  .round-card{padding:16px;gap:12px}
+  .trackmap{width:min(300px,78vw);margin:4px auto}
+}
+@media (max-height:500px){
+  .mainbar{padding:6px 14px}
+  .hero{display:grid;grid-template-columns:1fr 1.2fr;grid-template-rows:1fr}
+  .showroom{height:100%;order:0}
+  .hero-right{display:none}
+  .hero-left{justify-content:center}
+  .hero .tag{display:none}
+  .setup-grid{grid-template-columns:1fr 1fr;overflow:hidden;align-content:center}
+  .setup-grid section{gap:6px;padding:10px 14px}
+  .round-card{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;padding:14px 18px;gap:8px 18px;width:min(820px,94vw)}
+  .round-card>*{grid-column:1}
+  .trackmap{grid-column:2;grid-row:1/span 4;margin:0;width:100%;max-height:58vh;aspect-ratio:1.25}
+  .round-card h2{font-size:20px;margin:6px 0 2px}
+}
+@media (max-width:900px) and (orientation:portrait){
+  .mainbar .series{display:none}
+  .mainbar{padding-right:150px}
+  .round-card .sessions{display:none}
+}
+@media (max-height:500px){
+  .setup-grid{top:64px;align-content:start;padding-top:4px}
+  .setup-grid .slider-ends{display:none}
+  .setup-grid .slider{gap:2px}
+  .trackmap{max-height:48vh}
+  .round-card .sessions{display:none}
+}
+@media (max-height:500px){
+  .setup-grid{top:58px;bottom:74px;height:auto}
+  .setup-grid section{padding:8px 12px;gap:4px;max-height:100%;overflow:hidden}
+  .setup-grid .slider-top{font-size:11px}
+  .setup-grid .slider-top b{font-size:11px}
+  .setup-grid input[type=range]{margin:3px 0;height:16px}
+  .setup-grid section > button{padding:5px 12px;font-size:10px}
+}
+@media (max-height:500px){
+  .setup-grid .tyres button{padding:6px 2px;gap:4px}
+  .setup-grid .tyres i{width:34px;height:34px;border-width:5px}
+}

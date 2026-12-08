@@ -120,6 +120,10 @@ export class RaceScene {
   private readonly mechanics = new THREE.Group();
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
+  private maxPixelRatio = 1;
+  private pixelRatio = 1;
+  private fpsTime = 0;
+  private fpsFrames = 0;
   private botAudio: BotAudio | null = null;
   private phase: RacePhase = 'grid';
   private phaseTime = 0;
@@ -160,7 +164,10 @@ export class RaceScene {
     this.step = this.track.length / this.n;
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
-    this.renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 1.75));
+    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
+    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 2 : 1.75);
+    this.pixelRatio = this.maxPixelRatio;
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -380,6 +387,22 @@ export class RaceScene {
       this.mechanics.add(f.group); this.extras.push(f);
     }
     this.scene.add(this.mechanics);
+  }
+
+  /** Resolução dinâmica: abaixo de ~45 fps reduz a nitidez; com folga, volta a subir. */
+  private adaptResolution(dt: number): void {
+    this.fpsTime += dt; this.fpsFrames++;
+    if (this.fpsTime < 1.5) return;
+    const fps = this.fpsFrames / this.fpsTime; this.fpsTime = 0; this.fpsFrames = 0;
+    let next = this.pixelRatio;
+    if (fps < 45) next = Math.max(0.75, this.pixelRatio - 0.25);
+    else if (fps > 57) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
+    if (next !== this.pixelRatio) {
+      this.pixelRatio = next;
+      this.renderer.setPixelRatio(next);
+      const el = this.renderer.domElement.parentElement;
+      if (el) this.renderer.setSize(el.clientWidth, el.clientHeight);
+    }
   }
 
   private samplePose(dist: number, lateral: number): { x: number; z: number; heading: number } {
@@ -708,6 +731,7 @@ export class RaceScene {
       });
     }
 
+    this.adaptResolution(frameDt);
     this.renderer.render(this.scene, this.camera);
   };
 }

@@ -12,22 +12,26 @@ export interface Settings {
 
 const KEY = 'formula-career-settings-v1';
 
+/** Celulares atuais aguentam o modo completo; a resolução se ajusta sozinha ao desempenho. */
 function detectQuality(): Quality {
   const cores = navigator.hardwareConcurrency ?? 4;
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  return mobile || cores <= 4 ? 'leve' : 'alta';
+  return cores <= 2 ? 'leve' : 'alta';
 }
+const QUALITY_VERSION = 2; // sobe quando a detecção muda: refaz a escolha salva
 
 export function loadSettings(): Settings {
   const base: Settings = { quality: detectQuality(), sound: true, volume: 0.7, difficulty: 'medio', brakeArrows: true };
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...base, ...JSON.parse(raw) } : base;
+    if (!raw) return base;
+    const saved = JSON.parse(raw) as Partial<Settings> & { qv?: number };
+    if (saved.qv !== QUALITY_VERSION) delete saved.quality;
+    return { ...base, ...saved };
   } catch {
     return base;
   }
 }
 
 export function saveSettings(s: Settings): void {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...s, qv: QUALITY_VERSION })); } catch { /* ignore */ }
 }

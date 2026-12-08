@@ -45,7 +45,7 @@ export function MusicPlayer() {
   const [order] = useState(() => shuffled(SONGS));
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => window.innerWidth > 900 && window.innerHeight > 500);
   const [ready, setReady] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);

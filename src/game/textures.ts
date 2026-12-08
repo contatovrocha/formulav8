@@ -35,8 +35,47 @@ function noise(ctx: CanvasRenderingContext2D, w: number, h: number, count: numbe
   }
 }
 
+/** Mapa de relevo (normal map) gerado de um ruído em tons de cinza: dá textura de brita ao asfalto. */
+export function normalFromNoise(size: number, seed: number, strength: number, blobs = 0): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, size, size);
+  const r = rand(seed);
+  for (let i = 0; i < blobs; i++) { ctx.fillStyle = `rgba(${r() > 0.5 ? 255 : 0},${r() > 0.5 ? 255 : 0},${r() > 0.5 ? 255 : 0},0.04)`; ctx.beginPath(); ctx.arc(r() * size, r() * size, 4 + r() * 30, 0, 7); ctx.fill(); }
+  const img = ctx.getImageData(0, 0, size, size); const d = img.data;
+  const hgt = new Float32Array(size * size);
+  for (let i = 0; i < hgt.length; i++) hgt[i] = d[i * 4] / 255 * 0.3 + r() * 0.7;
+  // leve desfoque para virar pedrisco em vez de chiado
+  const sm = new Float32Array(hgt.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let a = 0; for (let k = -1; k <= 1; k++) for (let l = -1; l <= 1; l++) a += hgt[((y + k + size) % size) * size + ((x + l + size) % size)];
+    sm[y * size + x] = a / 9;
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const hx = sm[y * size + ((x + 1) % size)] - sm[y * size + ((x - 1 + size) % size)];
+    const hy = sm[((y + 1) % size) * size + x] - sm[((y - 1 + size) % size) * size + x];
+    let nx = -hx * strength, ny = -hy * strength; const nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l;
+    const o = (y * size + x) * 4; d[o] = (nx * 0.5 + 0.5) * 255; d[o + 1] = (ny * 0.5 + 0.5) * 255; d[o + 2] = (nz / l * 0.5 + 0.5) * 255; d[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  return t;
+}
+
+/** Faixa de borracha da trajetória: escura no meio, some nas bordas. */
+export function rubberTexture() {
+  return canvasTexture(256, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, 'rgba(10,10,12,0)'); g.addColorStop(0.3, 'rgba(10,10,12,0.42)'); g.addColorStop(0.5, 'rgba(8,8,10,0.55)');
+    g.addColorStop(0.7, 'rgba(10,10,12,0.42)'); g.addColorStop(1, 'rgba(10,10,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    const r = rand(5);
+    for (let i = 0; i < 90; i++) { ctx.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.1})`; ctx.fillRect(w * (0.25 + r() * 0.5), 0, 1 + r() * 3, h); }
+  });
+}
+
 export function asphaltTexture() {
-  return canvasTexture(512, 512, (ctx, w, h) => {
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
     ctx.fillStyle = '#3a3d41';
     ctx.fillRect(0, 0, w, h);
     const r = rand(7);
@@ -46,17 +85,19 @@ export function asphaltTexture() {
       ctx.ellipse(r() * w, r() * h, 20 + r() * 80, 10 + r() * 40, r() * 3, 0, Math.PI * 2);
       ctx.fill();
     }
-    noise(ctx, w, h, 26000, ['#2b2d30', '#45484d', '#55585d', '#303236', '#62656a'], 2.2, 3);
+    noise(ctx, w, h, 110000, ['#2b2d30', '#45484d', '#55585d', '#303236', '#62656a', '#1f2124'], 2.4, 3);
+    // remendos e marcas de pneu longitudinais
+    for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(15,15,18,${0.05 + r() * 0.06})`; ctx.fillRect(r() * w, 0, 2 + r() * 6, h); }
   });
 }
 
 export function grassTexture() {
-  return canvasTexture(512, 512, (ctx, w, h) => {
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
     ctx.fillStyle = '#46732f';
     ctx.fillRect(0, 0, w / 2, h);
     ctx.fillStyle = '#3c6629';
     ctx.fillRect(w / 2, 0, w / 2, h);
-    noise(ctx, w, h, 30000, ['#335a22', '#4f7f37', '#5a8a3c', '#2f5320', '#628f45'], 2, 11);
+    noise(ctx, w, h, 160000, ['#335a22', '#4f7f37', '#5a8a3c', '#2f5320', '#628f45', '#3f6b2b'], 2, 11);
   });
 }
 

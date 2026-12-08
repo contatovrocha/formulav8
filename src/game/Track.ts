@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GENERATED_LAYOUTS } from './layouts.gen';
+import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import {
-  asphaltTexture, checkerTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
+  asphaltTexture, checkerTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
@@ -168,42 +169,53 @@ export class Track {
     return m;
   }
 
+  /** Zebra elevada em perfil (rampa, topo arredondado, degrau externo), listras de 2,5 m. */
   private kerbs(side: 1 | -1): THREE.Mesh {
     const pos: number[] = []; const col: number[] = [];
     const n = this.samples.length;
-    const red = new THREE.Color(0xd0242b); const white = new THREE.Color(0xf2f2f2);
+    const red = new THREE.Color(0xc81e26); const white = new THREE.Color(0xf4f4f2);
+    // perfil transversal: [distância a partir da borda da pista, altura]
+    const prof: [number, number][] = [[0, 0.02], [0.25, 0.07], [0.5, 0.105], [KERB_WIDTH - 0.45, 0.115], [KERB_WIDTH - 0.15, 0.09], [KERB_WIDTH, 0.03]];
     for (let i = 0; i < n; i++) {
       const s = this.samples[i]; const t = this.samples[(i + 1) % n];
       if (!s.corner || !t.corner) continue;
-      const c = Math.floor(s.dist / 2.5) % 2 === 0 ? red : white;
-      const corners = [s, t].flatMap((q) => [
-        q.pos.clone().addScaledVector(q.left, side * HALF_WIDTH),
-        q.pos.clone().addScaledVector(q.left, side * (HALF_WIDTH + KERB_WIDTH)),
-      ]);
-      const h = [0.035, 0.09, 0.035, 0.09];
-      const quad = side > 0 ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2];
-      for (const q of quad) { pos.push(corners[q].x, h[q], corners[q].z); col.push(c.r, c.g, c.b); }
+      const stripe = Math.floor(s.dist / 2.5) % 2 === 0 ? red : white;
+      const ring = (q: TrackSample) => prof.map(([o, hgt]) => { const p = q.pos.clone().addScaledVector(q.left, side * (HALF_WIDTH + o)); p.y = hgt; return p; });
+      const A = ring(s), B = ring(t);
+      for (let k = 0; k < prof.length - 1; k++) {
+        const quad = [A[k], A[k + 1], B[k], A[k + 1], B[k + 1], B[k]];
+        const ordered = side > 0 ? [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]] : quad;
+        const shade = k === 0 ? 0.92 : 1; // rampa um pouco mais escura (sujeira de pneu)
+        for (const p of ordered) { pos.push(p.x, p.y, p.z); col.push(stripe.r * shade, stripe.g * shade, stripe.b * shade); }
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
-    m.receiveShadow = true;
+    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.5, side: THREE.DoubleSide }));
+    m.receiveShadow = true; m.castShadow = false;
     return m;
   }
 
   private build(): void {
     const off = (u: number) => ({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -u, polygonOffsetUnits: -u * 4 });
 
-    const grassTex = grassTexture(); grassTex.repeat.set(120, 120);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 }));
+    const grassTex = grassTexture(); grassTex.repeat.set(260, 260);
+    const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.03, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     this.group.add(ground);
 
-    const asphalt = asphaltTexture(); asphalt.repeat.set(1, 1);
-    const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.88, metalness: 0.02, ...off(1) });
-    this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 14, asphaltMat));
+    const asphalt = asphaltTexture(); asphalt.repeat.set(2, 1);
+    const asphaltN = normalFromNoise(512, 9, 7, 120); asphaltN.repeat.set(8, 1);
+    const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
+    this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
+    // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
+    const line = racingLine(this.samples.map((q) => q.curv), { ...DEFAULT_LINE, halfWidth: HALF_WIDTH - 1.6 });
+    const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, depthWrite: false, roughness: 0.55, ...off(1.5) });
+    const lineAt = new Map(this.samples.map((q, i) => [q, line[i]] as const));
+    this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
 
     const runoffMat = new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, roughness: 0.95, ...off(1) });
     const runEdge = HALF_WIDTH + KERB_WIDTH;
