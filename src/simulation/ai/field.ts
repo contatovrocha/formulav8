@@ -34,6 +34,7 @@ export interface FieldConfig {
   line: number[];        // linha de corrida por amostra
   laps: number | null;   // corrida: nº de voltas; classificação: null
   random?: () => number;
+  vmax?: number;        // velocidade final (m/s), para separar retas de curvas no ritmo
 }
 
 const wrapIdx = (i: number, n: number) => ((i % n) + n) % n;
@@ -78,7 +79,12 @@ export class Field {
       if (!running) { car.speed = 0; continue; }
       const idx = this.sampleAt(car.dist);
       const finished = car.finishTime !== null;
-      let target = profile[idx] * (car.pace + car.jitter) * (finished ? 0.55 : 1);
+      // ritmo do piloto/equipe pesa nas curvas (aderência, freada, coragem); nas retas o carro é o
+      // mesmo do jogador: só ~1/4 da diferença (motor/arrasto do acerto)
+      const vmax = this.cfg.vmax ?? 95;
+      const straight = Math.min(1, profile[idx] / vmax) ** 3;
+      const pace = 1 - (1 - car.pace - car.jitter) * (1 - 0.75 * straight);
+      let target = profile[idx] * pace * (finished ? 0.55 : 1);
 
       // carro à frente na mesma faixa
       let ahead: FieldCar | null = null; let gap = Infinity;
@@ -120,7 +126,8 @@ export class Field {
       car.lateral += Math.max(-ls, Math.min(ls, want - car.lateral));
 
       if (car.speed < target) {
-        const acc = Math.min(13, 767 / Math.max(car.speed, 4));
+        // aceleração do mesmo carro: tração no começo, depois potência menos arrasto
+        const acc = Math.max(0.5, Math.min(10.6, 690 / Math.max(car.speed, 4)) - 0.00085 * 0.72 * car.speed * car.speed);
         car.speed = Math.min(target, car.speed + acc * dt);
       } else {
         car.speed = Math.max(target, car.speed - 45 * dt);

@@ -12,7 +12,7 @@
     "bloom": {
       "strength": 0.4,
       "radius": 0.35,
-      "threshold": 2.2
+      "threshold": 3.5
     }
   },
   "sun": {

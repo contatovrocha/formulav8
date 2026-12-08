@@ -12,7 +12,8 @@ export interface LineParams {
   halfWidth: number;   // largura útil para a linha (m)
 }
 
-export const DEFAULT_LINE: LineParams = { mu: 1.35, downforceK: 0.0052, vmax: 94, power: 767, halfWidth: 5.2 };
+// mesmos números do carro do jogador (FormulaVehicle): velocidade final do limitador e potência/massa
+export const DEFAULT_LINE: LineParams = { mu: 1.35, downforceK: 0.0052, vmax: 95, power: 690, halfWidth: 5.2 };
 
 /** Velocidade máxima em curva de curvatura c (1/m): v²|c| = mu (g + k v²). */
 export function cornerSpeed(c: number, p: LineParams = DEFAULT_LINE): number {

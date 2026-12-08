@@ -25,7 +25,7 @@ const DEF: Record<string, { name: string; cmds: Cmd[] }> = {
   // sinuosos: muitas curvas e freadas fortes para ultrapassar
   planicie: { name: 'Nova Aurora', cmds: [
     ['S', 700], ['R', 30, 80], ['L', 60, 60], ['R', 60, 90], ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 250], ['R', 25, 130], ['S', 300], ['L', 80, 80],
-    ['R', 80, 80], ['L', 40, 60], ['R', 40, 60], ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 300], ['R', 120, 50], ['S', 350], ['R', 35, 70], ['S', 300]] },
+    ['R', 80, 80], ['L', 40, 60], ['R', 40, 60], ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 300], ['R', 120, 50], ['S', 350], ['R', 35, 70], ['S', 500]] },
   lago: { name: 'Lago Frio', cmds: [
     ['S', 750], ['R', 50, 70], ['L', 50, 70], ['R', 35, 90], ['S', '?'], ['R', 45, 60], ['L', 45, 60], ['S', 200], ['R', 150, 45], ['L', 70, 75], ['R', 30, 150],
     ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 300], ['L', 100, 50], ['R', 40, 110], ['S', 450], ['R', 60, 50], ['L', 80, 40], ['R', 50, 80], ['S', 300]] },
@@ -33,6 +33,11 @@ const DEF: Record<string, { name: string; cmds: Cmd[] }> = {
     ['S', 850], ['R', 22, 110], ['S', 300], ['L', 30, 70], ['R', 90, 70], ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 250], ['R', 25, 160], ['S', 600],
     ['L', 40, 90], ['R', 120, 30], ['S', '?'], ['R', 40, 70], ['L', 40, 70], ['S', 200], ['R', 30, 100], ['L', 60, 50], ['R', 35, 100], ['S', 280]] },
 };
+
+// Abre as curvas fechadas/médias para casar com o carro (750 cv, ~5 g): grampos continuam lentos,
+// mas as de 2ª/3ª marcha viram curvas de alta como num autódromo real. RSCALE=1 = traçado original.
+const RSCALE = Number(process.env.RSCALE ?? 1.6);
+function openRadius(r: number): number { return r >= 150 ? r : Math.min(150, Math.max(r * RSCALE, 34)); }
 
 function build(cmds: Cmd[], free: [number, number]) {
   // percorre com as retas livres valendo free[]
@@ -44,7 +49,7 @@ function build(cmds: Cmd[], free: [number, number]) {
       const n = Math.max(1, Math.round(Math.abs(L) / ds));
       for (let i = 0; i < n; i++) { pts.push([x, z, 0]); x += Math.sin(b) * L / n; z += Math.cos(b) * L / n; }
     } else {
-      const [t, r, deg] = c; const sgn = t === 'R' ? 1 : -1; const ang = deg * Math.PI / 180;
+      const [t, r0, deg] = c; const r = openRadius(r0); const sgn = t === 'R' ? 1 : -1; const ang = deg * Math.PI / 180;
       const n = Math.max(2, Math.round(r * ang / ds));
       for (let i = 0; i < n; i++) { pts.push([x, z, sgn / r]); const da = sgn * ang / n; const L = r * ang / n;
         x += Math.sin(b + da / 2) * L; z += Math.cos(b + da / 2) * L; b += da; }
@@ -77,7 +82,7 @@ for (const [id, d] of Object.entries(DEF)) {
   const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
   const x0 = Math.min(...xs) - 60, z0 = Math.min(...zs) - 60, w = Math.max(...xs) - x0 + 60, h = Math.max(...zs) - z0 + 60;
   svgs.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${z0} ${w} ${h}" width="420" height="${420 * h / w}" style="background:#111;margin:6px"><polyline fill="none" stroke-width="10" points="${pts.map((q) => q.slice(0, 2).join(',')).join(' ')}" stroke="#ddd"/>${pts.filter((_, i) => i % 4 === 0).map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="hsl(${Math.min(120, (v[i * 4] - 15) * 1.6)},90%,50%)"/>`).join('')}<circle cx="0" cy="0" r="18" fill="#f00"/><text x="${x0 + 20}" y="${z0 + 60}" font-size="50" fill="#fff">${id} ${(n * step / 1000).toFixed(2)} km ${(lap / 60 | 0)}:${(lap % 60).toFixed(1)}</text></svg>`);
-  (DEF[id] as any).out = pts.filter((_, i) => i % 6 === 0).map(([x, z]) => [Math.round(x), Math.round(z)]);
+  (DEF[id] as any).out = pts.filter((_, i) => i % 2 === 0).map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]); // 10 m, 0,1 m: sem dobras falsas
 }
 writeFileSync('/tmp/claude-0/s/677467460568/scratchpad/circuits.html', `<body style="background:#000">${svgs.join('')}</body>`);
 if (process.argv.includes('--write')) {

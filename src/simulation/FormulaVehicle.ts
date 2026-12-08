@@ -15,6 +15,10 @@ const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
 const GEAR_TOP = [0, 22, 32, 42, 52, 62, 72, 83, 95]; // 8 marchas sequenciais (m/s no corte)
 const REDLINE = 12000;
+/** Velocidade final (m/s): corte do limitador na 8ª marcha. Os bots usam o mesmo valor. */
+export const V_LIMIT = GEAR_TOP[8];
+/** Potência por massa (W/kg = m²/s³), compartilhada com o perfil de velocidade dos bots. */
+export const POWER_PER_KG = POWER / MASS;
 
 /**
  * Marcha e rotação pela velocidade, como num câmbio real: em cada marcha o giro é proporcional
@@ -91,7 +95,9 @@ export class FormulaVehicle implements VehicleModel {
 
     let speed = v;
     if (v >= 0) {
-      const drive = throttle * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
+      // limitador na 8ª marcha (~342 km/h): mesma velocidade final dos rivais com ou sem asa aberta
+      const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
+      const drive = throttle * limiter * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
       const braking = brake * gripAcc * this.brakeEff;
       const drag = this.dragK * (env.dragMul ?? 1) * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
       speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);

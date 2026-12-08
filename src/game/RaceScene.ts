@@ -1074,6 +1074,12 @@ export class RaceScene {
     }
   }
 
+  /** FOV vertical para um ângulo horizontal fixo (a lente não muda com o formato da tela). */
+  private hfov(deg: number): number {
+    const a = Math.max(0.5, this.camera.aspect);
+    return Math.min(75, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(deg / 2)) / a))); // celular em pé: não vira olho de peixe
+  }
+
   private readonly resize = (): void => {
     const width = Math.max(1, this.mount.clientWidth);
     const height = Math.max(1, this.mount.clientHeight);
@@ -1430,10 +1436,12 @@ export class RaceScene {
       let dch = s.heading - this.camHeading; dch = Math.atan2(Math.sin(dch), Math.cos(dch));
       this.camHeading += dch * (1 - Math.exp(-frameDt * 6.5));
       const cf = this.tmp2.set(Math.sin(this.camHeading), 0, Math.cos(this.camHeading));
-      const eye = this.tmpV.set(carPos.x - cf.x * 1.9, carPos.y + 1.85 + this.heave * 0.2, carPos.z - cf.z * 1.9);
+      // altura e lente de câmera onboard real: logo atrás do capacete, ~1,5 m do chão,
+      // lente de ~82° na horizontal (antes era grande-angular e "encolhia" a pista)
+      const eye = this.tmpV.set(carPos.x - cf.x * 1.35, carPos.y + 1.5 + this.heave * 0.2, carPos.z - cf.z * 1.35);
       this.camera.position.copy(eye);
-      this.camera.lookAt(carPos.x + cf.x * 12, carPos.y - 0.25, carPos.z + cf.z * 12);
-      fov = 70 + Math.min(6, Math.abs(s.speed) * 0.05);
+      this.camera.lookAt(carPos.x + cf.x * 20, carPos.y - 0.2, carPos.z + cf.z * 20);
+      fov = this.hfov(82);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
       // estabilizada: segue posição e direção do carro, mas não a rolagem/molas (não "dança")
@@ -1441,13 +1449,13 @@ export class RaceScene {
       this.camera.position.copy(eye);
       if (this.onKerb) this.camera.position.y += (Math.random() - 0.5) * 0.004;
       this.camera.lookAt(eye.x + forward.x * 22, eye.y - 3.1, eye.z + forward.z * 22);
-      fov = 78 + Math.min(4, Math.abs(s.speed) * 0.04);
+      fov = this.hfov(88);
     } else if (this.cameraMode === 'cockpit') {
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);
       this.camera.position.y += Math.sin(this.simTime * 47) * 0.0015 * Math.min(1, Math.abs(s.speed) / 60);
       this.camera.lookAt(eye.clone().addScaledVector(forward, 20).add(new THREE.Vector3(0, -0.45, 0)));
-      fov = 74;
+      fov = this.hfov(92);
     } else {
       const back = this.cameraMode === 'tv' ? 4.6 : 6.2;
       const up = this.cameraMode === 'tv' ? 0.95 : 1.75;
