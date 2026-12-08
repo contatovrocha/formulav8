@@ -27,7 +27,7 @@ export function unlockAudio(): AudioContext | null {
 // frequência base (Hz) de cada loop, medida na preparação dos arquivos
 const BANDS = [
   { name: 'low', base: 399.6 },
-  { name: 'mid', base: 572.4 },
+  { name: 'mid', base: 1034.2 }, // loop V10 (gravação do usuário)
   { name: 'high', base: 739.9 },
 ] as const;
 
@@ -65,6 +65,7 @@ function loadMap(): Promise<PitchMap | null> {
 }
 
 const REDLINE = 12000;
+const MASTER = 0.95; // volume geral do motor (bem alto; o limitador segura os picos)
 const GRAIN = 0.09;   // duração do grão (s)
 const HOP = GRAIN / 2; // grãos sobrepostos pela metade (janela de Hann soma constante)
 const HANN = (() => { const n = 64; const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)); return a; })();
@@ -75,13 +76,13 @@ export class GrainPicker {
   readonly fMin: number; readonly fMax: number;
   private pos = -1;
   constructor(private readonly map: PitchMap, private readonly duration: number) {
-    map.f.forEach((f, i) => { if (map.ok[i] && f < 598) this.good.push(i); });
+    map.f.forEach((f, i) => { if (map.ok[i]) this.good.push(i); });
     this.good.sort((a, b) => map.f[a] - map.f[b]);
     this.fMin = map.f[this.good[0]]; this.fMax = map.f[this.good[this.good.length - 1]];
   }
   private pitchAt(t: number): { f: number; ok: boolean } {
     const i = Math.min(this.map.t.length - 1, Math.max(0, Math.round((t - this.map.t[0]) / this.map.hop)));
-    return { f: this.map.f[i], ok: !!this.map.ok[i] && this.map.f[i] < 598 };
+    return { f: this.map.f[i], ok: !!this.map.ok[i] };
   }
   /**
    * Devolve posição (s) e velocidade de leitura. `select` escolhe o trecho da gravação (pelo tom
@@ -186,11 +187,15 @@ export class EngineAudio {
   constructor(ctx: BaseAudioContext, volume: number, opts: { manual?: boolean } = {}) {
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = volume * 0.5;
+    this.master.gain.value = volume * MASTER;
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -20; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.12;
-    const makeup = ctx.createGain(); makeup.gain.value = 1.6;
-    this.master.connect(comp).connect(makeup).connect(ctx.destination);
+    comp.threshold.value = -22; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.1;
+    const makeup = ctx.createGain(); makeup.gain.value = 2.6;
+    // presença para alto-falante de celular/notebook (2,5 kHz) e limitador final contra distorção
+    const presence = ctx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2500; presence.Q.value = 0.8; presence.gain.value = 4;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.06;
+    this.master.connect(comp).connect(makeup).connect(presence).connect(limiter).connect(ctx.destination);
 
     // sala curta em paralelo
     const verb = ctx.createConvolver(); verb.buffer = roomImpulse(ctx, 0.55);
@@ -315,7 +320,12 @@ export class EngineAudio {
   update(rpm: number, throttle: number, speed: number, slip: number, at?: number): void {
     if (this.disposed) return;
     const t = at ?? this.ctx.currentTime;
-    const freq = (rpm / 60) * 3; // V6 4 tempos: 3 ignições por volta (12.000 rpm = 600 Hz)
+    // o som "estica" com a velocidade: além do giro, a velocidade sobe o tom e o brilho
+    // (150 km/h e 330 km/h soam diferentes mesmo no mesmo giro)
+    const spd = Math.min(1, speed / 92);
+    const rawRpm = rpm;
+    rpm = rpm * (0.9 + 0.17 * spd);
+    const freq = (rpm / 60) * 5; // V10: 5 ignições por volta
     const on = throttle > 0.05;
     const rpmN = Math.min(1, Math.max(0, (rpm - 4000) / 8000));
 
@@ -330,9 +340,9 @@ export class EngineAudio {
     // acelerador: abre filtro e volume; sem pé: som abafado de desaceleração
     this.tone.frequency.setTargetAtTime(on ? 3200 + rpmN * 9000 : 1000 + rpmN * 1400, t, on ? 0.03 : 0.08);
     // potência cresce com o acelerador e com o giro (o som "estica" conforme a velocidade sobe)
-    this.engineBus.gain.setTargetAtTime((on ? 0.5 + 0.45 * throttle : 0.22) * (0.7 + 0.55 * rpmN), t, 0.05);
+    this.engineBus.gain.setTargetAtTime((on ? 0.5 + 0.45 * throttle : 0.22) * (0.65 + 0.45 * rpmN + 0.35 * spd), t, 0.05);
     // corte de giro: no limitador o motor "engasga" em pulsos rápidos com papocos
-    if (on && rpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
+    if (on && rawRpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
       this.cut.gain.cancelScheduledValues(t);
       this.cut.gain.setValueAtTime(0.25, t); this.cut.gain.linearRampToValueAtTime(1, t + 0.045);
       if (Math.random() < 0.5) this.pop(t + 0.01, 0.6);
@@ -340,7 +350,7 @@ export class EngineAudio {
     }
 
     // troca de marcha para cima: rpm cai de uma vez com o pé no fundo
-    if (throttle > 0.5 && this.lastRpm - rpm > 900) {
+    if (throttle > 0.5 && this.lastRpm - rawRpm > 900) {
       this.cut.gain.cancelScheduledValues(t);
       this.cut.gain.setValueAtTime(0.12, t);
       this.cut.gain.linearRampToValueAtTime(1.15, t + 0.07);
@@ -355,14 +365,14 @@ export class EngineAudio {
         this.nextPop = t + 0.12 + Math.random() * 0.35;
       }
     }
-    this.lastRpm = rpm; this.lastThrottle = throttle;
+    this.lastRpm = rawRpm; this.lastThrottle = throttle;
 
     this.windGain.gain.setTargetAtTime(Math.min(0.3, (speed / 90) ** 2 * 0.3), t, 0.2);
     this.tyreGain.gain.setTargetAtTime(slip * 0.35, t, 0.05);
   }
 
   setVolume(v: number): void {
-    this.master.gain.setTargetAtTime(v * 0.5, this.ctx.currentTime, 0.1);
+    this.master.gain.setTargetAtTime(v * MASTER, this.ctx.currentTime, 0.1);
   }
 
   dispose(): void {
@@ -393,7 +403,7 @@ export class BotAudio {
   private readonly base = BANDS[1].base;
 
   constructor(private readonly ctx: AudioContext, volume: number, count: number) {
-    this.out = ctx.createGain(); this.out.gain.value = volume * 0.5;
+    this.out = ctx.createGain(); this.out.gain.value = volume * 0.8;
     this.out.connect(ctx.destination);
     void loadBuffer(ctx, 'mid').then((buf) => {
       if (this.disposed || !buf) return;
@@ -423,7 +433,7 @@ export class BotAudio {
       const towardMe = -(bvx * ux + bvz * uz);  // velocidade do rival vindo na minha direção
       const meToward = lvx * ux + lvz * uz;     // minha velocidade indo na direção dele
       const doppler = Math.min(1.6, Math.max(0.6, (SOUND_SPEED + meToward) / (SOUND_SPEED - towardMe)));
-      const freq = (b.rpm / 60) * 3; // V6: 3 ignições por volta
+      const freq = (b.rpm / 60) * 5 * (0.9 + 0.17 * Math.min(1, b.speed / 92)); // V10
       v.src.playbackRate.setTargetAtTime((freq / this.base) * doppler, t, 0.05);
       const g = d > 300 ? 0 : Math.min(1, Math.pow(7 / d, 1.15)) * 0.55;
       v.gain.gain.setTargetAtTime(g, t, 0.06);
@@ -432,7 +442,7 @@ export class BotAudio {
     });
   }
 
-  setVolume(v: number): void { this.out.gain.setTargetAtTime(v * 0.5, this.ctx.currentTime, 0.1); }
+  setVolume(v: number): void { this.out.gain.setTargetAtTime(v * 0.8, this.ctx.currentTime, 0.1); }
 
   dispose(): void {
     this.disposed = true;

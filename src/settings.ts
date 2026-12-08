@@ -20,7 +20,7 @@ function detectQuality(): Quality {
 const QUALITY_VERSION = 2; // sobe quando a detecção muda: refaz a escolha salva
 
 export function loadSettings(): Settings {
-  const base: Settings = { quality: detectQuality(), sound: true, volume: 0.7, difficulty: 'medio', brakeArrows: true };
+  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
