@@ -15,8 +15,8 @@ const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
 const GEAR_TOP = [0, 22, 32, 42, 52, 62, 72, 83, 95]; // 8 marchas sequenciais (m/s no corte)
 const REDLINE = 12000;
-/** Velocidade final (m/s): corte do limitador na 8ª marcha. Os bots usam o mesmo valor. */
-export const V_LIMIT = GEAR_TOP[8];
+/** Velocidade final (m/s) em 8ª, limitada pelo arrasto/relação final. Os bots usam o mesmo valor. */
+export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~332 km/h a ~11.600 rpm: abaixo do corte, sem engasgar o som
 /** Potência por massa (W/kg = m²/s³), compartilhada com o perfil de velocidade dos bots. */
 export const POWER_PER_KG = POWER / MASS;
 

@@ -335,9 +335,10 @@ export class EngineAudio {
     if (!this.loaded) this.synth.frequency.setTargetAtTime(freq, t, 0.03);
     this.body.forEach((o, i) => o.frequency.setTargetAtTime(freq * [0.5, 0.25, 0.125][i], t, 0.012));
     this.bodyFilter.frequency.setTargetAtTime(on ? 650 + rpmN * 1100 : 420, t, 0.04);
-    this.bodyGain.gain.setTargetAtTime(on ? 0.26 + 0.2 * throttle : 0.11, t, 0.05);
+    // camada sintética mais baixa: a gravação de aceleração do usuário é quem dá o timbre
+    this.bodyGain.gain.setTargetAtTime(on ? 0.13 + 0.09 * throttle : 0.07, t, 0.05);
     this.growlFilter.frequency.setTargetAtTime(freq * 2, t, 0.015);
-    this.growl.gain.setTargetAtTime(on ? 0.07 + 0.12 * throttle * rpmN : 0.02, t, 0.05);
+    this.growl.gain.setTargetAtTime(on ? 0.04 + 0.07 * throttle * rpmN : 0.015, t, 0.05);
 
     // acelerador: abre filtro e volume; sem pé: som abafado de desaceleração
     this.tone.frequency.setTargetAtTime(on ? 3200 + rpmN * 9000 : 1000 + rpmN * 1400, t, on ? 0.03 : 0.08);

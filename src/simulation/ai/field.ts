@@ -82,7 +82,7 @@ export class Field {
       const finished = car.finishTime !== null;
       // ritmo do piloto/equipe pesa nas curvas (aderência, freada, coragem); nas retas o carro é o
       // mesmo do jogador: só ~1/4 da diferença (motor/arrasto do acerto)
-      const vmax = this.cfg.vmax ?? 95;
+      const vmax = this.cfg.vmax ?? 92;
       const straight = Math.min(1, profile[idx] / vmax) ** 3;
       const pace = 1 - (1 - car.pace - car.jitter) * (1 - 0.75 * straight);
       let target = profile[idx] * pace * (finished ? 0.55 : 1);
