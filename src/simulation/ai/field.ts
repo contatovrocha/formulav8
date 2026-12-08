@@ -1,0 +1,154 @@
+/**
+ * Pelotão de bots (adversários controlados pelo computador) e classificação.
+ * Os bots andam sobre a linha de corrida seguindo o perfil de velocidade —
+ * é uma IA cinemática simples, não a mesma física do carro do jogador.
+ * Puro (sem Three.js): roda igual no navegador ou num servidor.
+ */
+export const CHECKPOINTS = 24;
+
+export interface FieldCar {
+  id: string;
+  isPlayer: boolean;
+  dist: number;        // distância total percorrida desde a linha (negativo = atrás da linha)
+  lateral: number;     // + = esquerda
+  speed: number;       // m/s
+  pace: number;        // fração da velocidade-limite (bots)
+  overtake: number;    // deslocamento lateral extra ao ultrapassar
+  jitter: number;      // variação da volta atual
+  lapStart: number | null;
+  lastLap: number | null;
+  bestLap: number | null;
+  laps: number;        // voltas completas cronometradas
+  cpTimes: number[];   // tempo em cada checkpoint (índice global)
+  finishTime: number | null;
+}
+
+export function makeCar(id: string, isPlayer: boolean, dist: number, lateral: number, pace = 1): FieldCar {
+  return { id, isPlayer, dist, lateral, speed: 0, pace, overtake: 0, jitter: 0, lapStart: null, lastLap: null, bestLap: null, laps: 0, cpTimes: [], finishTime: null };
+}
+
+export interface FieldConfig {
+  length: number;
+  step: number;          // espaçamento das amostras (m)
+  profile: number[];     // velocidade-limite por amostra
+  line: number[];        // linha de corrida por amostra
+  laps: number | null;   // corrida: nº de voltas; classificação: null
+  random?: () => number;
+}
+
+const wrapIdx = (i: number, n: number) => ((i % n) + n) % n;
+
+export class Field {
+  readonly cars: FieldCar[] = [];
+  private readonly random: () => number;
+  constructor(readonly cfg: FieldConfig) {
+    this.random = cfg.random ?? Math.random;
+  }
+
+  sampleAt(dist: number): number {
+    const n = this.cfg.profile.length;
+    return wrapIdx(Math.floor(dist / this.cfg.step), n);
+  }
+
+  /** Atualiza tempos de volta/checkpoints de um carro após ele andar de `prev` até `car.dist`. */
+  track(car: FieldCar, prev: number, time: number): void {
+    const L = this.cfg.length; const cp = L / CHECKPOINTS;
+    const a = Math.floor(prev / cp); const b = Math.floor(car.dist / cp);
+    for (let k = a + 1; k <= b; k++) {
+      if (k < 0) continue;
+      car.cpTimes[k] = time;
+      if (k % CHECKPOINTS === 0) {
+        if (car.lapStart !== null) {
+          const lap = time - car.lapStart;
+          car.lastLap = lap; car.laps++;
+          if (!car.isPlayer && (car.bestLap === null || lap < car.bestLap)) car.bestLap = lap;
+        }
+        car.lapStart = time;
+        car.jitter = (this.random() - 0.5) * 0.012;
+        if (this.cfg.laps !== null && k / CHECKPOINTS >= this.cfg.laps && car.finishTime === null) car.finishTime = time;
+      }
+    }
+  }
+
+  /** Avança os bots. `running=false` segura todos parados (grid/luzes). */
+  step(dt: number, time: number, running: boolean): void {
+    const { profile, line, length } = this.cfg;
+    for (const car of this.cars) {
+      if (car.isPlayer) continue;
+      if (!running) { car.speed = 0; continue; }
+      const idx = this.sampleAt(car.dist);
+      const finished = car.finishTime !== null;
+      let target = profile[idx] * (car.pace + car.jitter) * (finished ? 0.55 : 1);
+
+      // carro à frente na mesma faixa
+      let ahead: FieldCar | null = null; let gap = Infinity;
+      for (const o of this.cars) {
+        if (o === car) continue;
+        let d = o.dist - car.dist;
+        d -= Math.round(d / length) * length * (this.cfg.laps === null ? 1 : 0);
+        if (d <= 0 || d > 30) continue;
+        if (Math.abs(o.lateral - car.lateral) > 2.3) continue;
+        if (d < gap) { gap = d; ahead = o; }
+      }
+      if (ahead && ahead.speed < target) {
+        const side = car.lateral >= ahead.lateral ? 1 : -1;
+        const room = side > 0 ? 5.6 - ahead.lateral : ahead.lateral + 5.6;
+        if (room > 2.6 && gap < 22) car.overtake = side * 2.8;
+        else if (gap < 9) target = Math.min(target, ahead.speed * 0.97);
+      } else if (!ahead) {
+        car.overtake *= Math.exp(-dt * 0.6);
+      }
+
+      const want = Math.max(-5.6, Math.min(5.6, line[idx] + car.overtake));
+      const ls = 3.2 * dt;
+      car.lateral += Math.max(-ls, Math.min(ls, want - car.lateral));
+
+      if (car.speed < target) {
+        const acc = Math.min(13, 767 / Math.max(car.speed, 4));
+        car.speed = Math.min(target, car.speed + acc * dt);
+      } else {
+        car.speed = Math.max(target, car.speed - 45 * dt);
+      }
+      const prev = car.dist;
+      car.dist += car.speed * dt;
+      this.track(car, prev, time);
+    }
+  }
+
+  /** Ordem atual: quem terminou (por tempo), depois por distância. */
+  order(): FieldCar[] {
+    return [...this.cars].sort((a, b) => {
+      if (a.finishTime !== null || b.finishTime !== null) {
+        if (a.finishTime === null) return 1;
+        if (b.finishTime === null) return -1;
+        return a.finishTime - b.finishTime;
+      }
+      return b.dist - a.dist;
+    });
+  }
+
+  /** Diferença para o líder em segundos, pelo último checkpoint em comum. */
+  gapToLeader(car: FieldCar, leader: FieldCar): number | null {
+    if (car === leader) return 0;
+    if (car.finishTime !== null && leader.finishTime !== null) return car.finishTime - leader.finishTime;
+    const k = car.cpTimes.length - 1;
+    if (k < 0 || leader.cpTimes[k] === undefined || car.cpTimes[k] === undefined) return null;
+    return car.cpTimes[k] - leader.cpTimes[k];
+  }
+
+  /** Classificação: ordem pela melhor volta. */
+  qualiOrder(): FieldCar[] {
+    return [...this.cars].sort((a, b) => (a.bestLap ?? Infinity) - (b.bestLap ?? Infinity));
+  }
+
+  /** Simula sem renderizar até `untilTime` (ou até todos terminarem na corrida). */
+  fastForward(time: number, untilTime: number, dt = 1 / 20): number {
+    let t = time;
+    while (t < untilTime) {
+      this.step(dt, t, true);
+      t += dt;
+      if (this.cfg.laps !== null && this.cars.every((c) => c.isPlayer || c.finishTime !== null)) break;
+    }
+    return t;
+  }
+}

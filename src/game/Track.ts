@@ -25,11 +25,24 @@ export interface TrackQuery {
 }
 
 // Circuito original "Autódromo Vale Rubro" (~2 km): reta principal, curva de alta, esses, grampo.
-const CONTROL: [number, number][] = [
-  [0, 0], [0, 60], [0, 120], [0, 190], [0, 250], [20, 330], [80, 360], [150, 340], [190, 280], [260, 250], [330, 280],
-  [380, 350], [450, 360], [500, 310], [490, 220], [420, 160], [400, 90], [440, 20], [430, -60],
-  [370, -110], [280, -120], [180, -90], [100, -120], [30, -90],
-];
+export type LayoutId = 'vale' | 'costa' | 'serra';
+export const LAYOUTS: Record<LayoutId, [number, number][]> = {
+  vale: [
+    [0, 0], [0, 60], [0, 120], [0, 190], [0, 250], [20, 330], [80, 360], [150, 340], [190, 280], [260, 250], [330, 280],
+    [380, 350], [450, 360], [500, 310], [490, 220], [420, 160], [400, 90], [440, 20], [430, -60],
+    [370, -110], [280, -120], [180, -90], [100, -120], [30, -90],
+  ],
+  costa: [
+    [0, 0], [0, 60], [0, 120], [0, 190], [0, 260], [10, 330], [60, 360], [120, 350], [150, 300], [150, 220], [190, 170],
+    [260, 170], [300, 220], [340, 300], [410, 320], [460, 270], [450, 180], [400, 110], [400, 30], [360, -40], [290, -60],
+    [220, -30], [160, -80], [90, -110], [30, -80],
+  ],
+  serra: [
+    [0, 0], [0, 60], [0, 120], [0, 190], [0, 250], [-10, 330], [-60, 390], [-140, 400], [-200, 350], [-190, 270],
+    [-230, 200], [-310, 190], [-370, 240], [-440, 220], [-460, 140], [-410, 70], [-330, 40], [-300, -30], [-330, -110],
+    [-270, -170], [-180, -160], [-120, -110], [-60, -130], [-20, -80],
+  ],
+};
 
 const SPACING = 2;
 
@@ -40,8 +53,8 @@ export class Track {
   readonly startIndex: number;
   readonly startLights: THREE.MeshStandardMaterial[] = [];
 
-  constructor(private readonly lite = false) {
-    const curve = new THREE.CatmullRomCurve3(CONTROL.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+  constructor(private readonly lite = false, layout: LayoutId = 'vale') {
+    const curve = new THREE.CatmullRomCurve3(LAYOUTS[layout].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
     this.length = curve.getLength();
     const n = Math.round(this.length / SPACING);
     const pts = curve.getSpacedPoints(n).slice(0, n);
@@ -241,7 +254,7 @@ export class Track {
 
     // grid de largada
     const gridMat = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 12; k++) {
       const slot = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.25), gridMat);
       slot.rotation.x = -Math.PI / 2;
       slot.position.set(k % 2 === 0 ? 2.8 : -2.8, 0.04, -14 - k * 8);

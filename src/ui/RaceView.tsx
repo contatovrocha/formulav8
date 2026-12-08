@@ -1,0 +1,218 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Gamepad2, Pause, RotateCcw, Video, Flag } from 'lucide-react';
+import type { RaceScene, CameraMode, Telemetry, SessionConfig, SessionResult } from '../game/RaceScene';
+import type { CarLook } from '../game/CarModel';
+import { formatLap, formatSector } from '../game/format';
+import { touchInput } from '../game/InputController';
+import { recordLap } from '../career/localSave';
+import type { Settings } from '../settings';
+import { SettingsPanel } from './SettingsPanel';
+
+function sectorClass(t: number | null | undefined, best: number | null | undefined): string {
+  if (t === null || t === undefined) return '';
+  if (best === null || best === undefined || t <= best + 1e-6) return 'purple';
+  return t - best < 0.25 ? 'green' : 'yellow';
+}
+
+const clock = (s: number | null) => {
+  if (s === null) return '--:--';
+  const m = Math.floor(s / 60); const r = Math.floor(s % 60);
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+};
+
+export interface IntroCard { position: number; name: string; team: string; time: string; color: string; number: number }
+
+export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onRestart, settings, onSettings, audio, intro, title }: {
+  session: SessionConfig; look: CarLook; bestLap: number | null; onBest: (t: number) => void; onExit: () => void;
+  onFinish: (r: SessionResult) => void; onRestart: () => void; settings: Settings; onSettings: (s: Settings) => void;
+  audio: AudioContext | null; intro: IntroCard | null; title: string;
+}) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const raceRef = useRef<RaceScene | null>(null);
+  const [camera, setCamera] = useState<CameraMode>('chase');
+  const [tel, setTel] = useState<Telemetry | null>(null);
+  const [map, setMap] = useState<[number, number][]>([]);
+  const [paused, setPaused] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
+  const cams: CameraMode[] = ['chase', 'tv', 'cockpit'];
+  const camRef = useRef(camera);
+  camRef.current = camera;
+  const bestRef = useRef(bestLap);
+  const [touch] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
+  const [showHelp, setShowHelp] = useState(!touch);
+  useEffect(() => { if (tel?.phase === 'racing' && (tel?.speed ?? 0) > 80) setShowHelp(false); }, [tel?.phase, tel?.speed]);
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2600); return () => clearTimeout(t); }, [flash]);
+
+  useEffect(() => {
+    let alive = true;
+    void import('../game/RaceScene').then(({ RaceScene: Scene }) => {
+      if (!alive || !mountRef.current) return;
+      const game = new Scene(mountRef.current, {
+        look, bestLap, session, quality: settings.quality, audio, volume: settings.volume,
+        onTelemetry: setTel,
+        onLap: (e) => {
+          setFlash({ text: e.valid ? formatLap(e.lapTime) : 'VOLTA INVÁLIDA', ok: e.valid });
+          if (e.valid) recordLap(e.lapTime);
+          if (e.valid && (bestRef.current === null || e.lapTime < bestRef.current)) { bestRef.current = e.lapTime; onBest(e.lapTime); }
+        },
+        onToggleCamera: () => setCamera(cams[(cams.indexOf(camRef.current) + 1) % cams.length]),
+        onPause: () => setPaused((p) => !p),
+        onFinish,
+      });
+      game.setCameraMode(camRef.current);
+      raceRef.current = game;
+      setMap(game.minimap());
+      setLoading(false);
+    });
+    return () => { alive = false; raceRef.current?.dispose(); raceRef.current = null; Object.assign(touchInput, { throttle: 0, brake: 0, steering: 0 }); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
+  useEffect(() => { raceRef.current?.setPaused(paused); }, [paused]);
+  useEffect(() => { raceRef.current?.setVolume(settings.sound ? settings.volume : 0); }, [settings.sound, settings.volume]);
+
+  const bounds = useMemo(() => {
+    const xs = map.map((p) => p[0]); const zs = map.map((p) => p[1]);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  }, [map]);
+  const toMap = (x: number, z: number) => {
+    const w = bounds.maxX - bounds.minX; const h = bounds.maxZ - bounds.minZ; const s = 110 / Math.max(w, h);
+    return [80 - (w * s) / 2 + (bounds.maxX - x) * s, 80 - (h * s) / 2 + (bounds.maxZ - z) * s];
+  };
+  const path = map.length ? map.map((p, i) => `${i ? 'L' : 'M'}${toMap(p[0], p[1]).map((v) => v.toFixed(1)).join(',')}`).join('') + 'Z' : '';
+  const dot = tel ? toMap(tel.x, tel.z) : [0, 0];
+  const leds = 15;
+  const prestart = tel && (tel.phase === 'grid' || tel.phase === 'lights');
+  const inIntro = tel?.phase === 'intro';
+  const kind = session.kind;
+
+  const hold = (key: 'throttle' | 'brake', v: number) => ({
+    onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput[key] = v; },
+    onPointerUp: () => { touchInput[key] = 0; }, onPointerCancel: () => { touchInput[key] = 0; }, onPointerLeave: () => { touchInput[key] = 0; },
+  });
+  const steer = (v: number) => ({
+    onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput.steering = v; },
+    onPointerUp: () => { touchInput.steering = 0; }, onPointerCancel: () => { touchInput.steering = 0; }, onPointerLeave: () => { touchInput.steering = 0; },
+  });
+
+  return (
+    <div className={`race ${inIntro ? 'is-intro' : ''}`}>
+      <div className="race-canvas" ref={mountRef} onClick={() => raceRef.current?.skipIntro()} />
+      {loading && <div className="loading"><span className="series-F1">FC</span><i /><small>CARREGANDO</small></div>}
+
+      {!inIntro && (
+        <>
+          <div className="hud-left">
+            <svg className="minimap" viewBox="0 0 160 160">
+              <circle cx="80" cy="80" r="78" className="mm-bg" />
+              <path d={path} />
+              {tel?.cars.map((c, i) => { const p = toMap(c.x, c.z); return <circle key={i} cx={p[0]} cy={p[1]} r="3.4" style={{ fill: c.color }} className="mm-bot" />; })}
+              <circle cx={dot[0]} cy={dot[1]} r="5" className="mm-me" />
+            </svg>
+            {kind !== 'practice' && tel && (
+              <div className="tower">
+                <div className="tower-head">
+                  {kind === 'race' ? <><b>VOLTA {tel.lap}/{tel.totalLaps}</b><span>CORRIDA</span></> : <><b>{clock(tel.timeLeft)}</b><span>CLASSIFICAÇÃO</span></>}
+                </div>
+                <ol>
+                  {tel.tower.map((r, i) => (
+                    <li key={r.id} className={r.isPlayer ? 'me' : ''}>
+                      <span className="pos">{i + 1}</span><i style={{ background: r.color }} /><span className="code">{r.code}</span>
+                      <span className="gap">{kind === 'race'
+                        ? (i === 0 ? (r.finished ? '🏁' : 'LÍDER') : r.gap === null ? '' : `+${r.gap.toFixed(1)}`)
+                        : (r.out ? 'OUT LAP' : i === 0 ? formatLap(r.best) : `+${(r.gap ?? 0).toFixed(3)}`)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
+
+          <div className="hud-right">
+            <div className="race-actions">
+              <button className="hud-btn" onClick={() => setCamera(cams[(cams.indexOf(camera) + 1) % cams.length])} aria-label="Câmera"><Video size={18} /></button>
+              <button className="hud-btn" onClick={() => setPaused(true)} aria-label="Pausar"><Pause size={18} /></button>
+            </div>
+            <div className={`lapbox ${tel && !tel.lapValid ? 'invalid' : ''}`}>
+              <span className="tag">{kind === 'race' && tel?.position ? `P${tel.position}` : `VOLTA ${tel?.lap ?? 1}`}</span>
+              <b>{formatLap(tel?.lapTime ?? null)}</b>
+              <div className="sectors">
+                {[0, 1, 2].map((i) => <span key={i} className={sectorClass(tel?.sectors[i], tel?.bestSectors[i])}>{formatSector(tel?.sectors[i])}</span>)}
+              </div>
+              <small className="best">MELHOR {formatLap(tel?.bestLap ?? (kind === 'practice' ? bestLap : null))}</small>
+            </div>
+          </div>
+        </>
+      )}
+
+      {inIntro && intro && (
+        <div className="intro-card">
+          <span className="ic-pos">{intro.position}</span>
+          <div className="ic-body" style={{ borderColor: intro.color }}>
+            <b>{intro.name}</b>
+            <span>{intro.team}</span>
+            <small>{intro.time}</small>
+          </div>
+          <em className="ic-skip">{touch ? 'Toque' : 'Clique ou ENTER'} para pular</em>
+          <div className="ic-title">GRID DE LARGADA · {title}</div>
+        </div>
+      )}
+
+      {prestart && (
+        <div className="lights">{[0, 1, 2, 3, 4].map((i) => <i key={i} className={(tel?.lightsOn ?? 0) > i ? 'on' : ''} />)}</div>
+      )}
+      {tel?.phase === 'finished' && <div className="flash ok big"><Flag size={22} /> {kind === 'race' ? 'BANDEIRADA' : 'FIM DA SESSÃO'}</div>}
+      {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
+      {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA</div>}
+      {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}
+
+      {!inIntro && (
+        <div className="race-bottom">
+          <div className="speedo">
+            <div className="leds">{Array.from({ length: leds }, (_, i) => <i key={i} className={(tel?.rpmFrac ?? 0) * leds > i ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''} />)}</div>
+            <div className="speed-row"><b>{Math.round(tel?.speed ?? 0)}</b><span>KM/H</span><strong>{tel?.gear ?? 'N'}</strong></div>
+          </div>
+        </div>
+      )}
+
+      {touch && !inIntro && (
+        <div className="touch">
+          <div className="t-steer">
+            <button {...steer(-1)} aria-label="Esquerda">◀</button>
+            <button {...steer(1)} aria-label="Direita">▶</button>
+          </div>
+          <div className="t-pedals">
+            <button className="t-brake" {...hold('brake', 1)} aria-label="Freio" />
+            <button className="t-gas" {...hold('throttle', 1)} aria-label="Acelerador" />
+          </div>
+        </div>
+      )}
+
+      {showHelp && !paused && !inIntro && (
+        <div className="help">
+          <div className="pad"><kbd className="w">W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+          <div className="help-row"><span><kbd>C</kbd> câmera</span><span><kbd>R</kbd> voltar à pista</span><span><kbd>ESC</kbd> pausa</span><span><Gamepad2 size={16} /> controle</span></div>
+          <b>{prestart ? 'Espere as luzes apagarem' : 'Acelere!'}</b>
+        </div>
+      )}
+
+      {paused && (
+        <div className="pause">
+          <div className="pause-card">
+            <h2>Pausa</h2>
+            <button className="btn-red wide" onClick={() => setPaused(false)}>CONTINUAR</button>
+            <button className="btn-ghost wide" onClick={onRestart}><RotateCcw size={13} /> REINICIAR</button>
+            {kind !== 'practice' && (
+              <button className="btn-ghost wide" onClick={() => { setPaused(false); raceRef.current?.endSession(); }}>
+                <Flag size={13} /> {kind === 'quali' ? 'ENCERRAR CLASSIFICAÇÃO' : 'SIMULAR ATÉ O FIM'}
+              </button>
+            )}
+            <SettingsPanel settings={settings} onChange={onSettings} />
+            <button className="btn-ghost wide" onClick={onExit}>MENU PRINCIPAL</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

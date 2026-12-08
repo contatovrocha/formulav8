@@ -39,3 +39,13 @@ Multiplayer, contas, garagem 3D, setup, física por roda, modelo GLB do carro, I
 - `src/ui`: interface React.
 
 Todas as equipes, pistas, nomes e marcas são fictícios.
+
+
+## Novidades 0.3: experiência de fim de semana
+
+- **Modos:** Corrida rápida, Campeonato (6 etapas, pontos 25-18-15…), Treino livre. *Duelo online* aparece como "em breve", porque o multiplayer ainda não existe.
+- **Fluxo:** seleção de carro (estúdio branco, 6 equipes fictícias), seleção de piloto (figura 3D), acerto (asas, balanço de freio, pneus), abertura da etapa, classificação cronometrada, grid com mecânicos, largada com 5 luzes, corrida e resultado.
+- **Adversários:** 11 bots controlados pelo computador, que seguem a linha de corrida e o perfil de velocidade calculado da pista. Eles não são jogadores reais.
+- **3 traçados originais:** Vale Rubro, Costa Âmbar e Serra Alta, com opção de corrida noturna.
+- **Setas de frenagem** no asfalto (verde, amarelo e vermelho) e **controles de toque** no celular.
+- **FC01:** carro oficial preto e laranja, com dimensões e motor do dossiê em `docs/FC01-DOSSIE.md`. A prancha técnica fica em `/prancha.html`.

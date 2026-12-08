@@ -6,16 +6,49 @@ import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './type
  * para números de ordem de grandeza corretos (≈330 km/h, ~5 g de frenagem/curva em alta).
  */
 const G = 9.81;
-const MASS = 800;            // kg
-const POWER = 650_000;       // W
-const WHEELBASE = 3.6;       // m
+const MASS = 720;            // kg com piloto (FC01)
+const POWER = 552_000;       // W  (750 cv, V8 aspirado 3,5 L)
+const WHEELBASE = 3.15;      // m (FC01)
 const MU = 1.35;             // aderência do pneu slick
 const DOWNFORCE_K = 0.0042;  // (m/s²) extras por (m/s)²
 const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
-const GEAR_TOP = [0, 22, 31, 40, 49, 59, 69, 80, 93]; // velocidade máxima de cada marcha (m/s)
+const GEAR_TOP = [0, 24, 35, 46, 57, 69, 81, 95]; // 7 marchas sequenciais (m/s no corte)
+
+/** Acerto do carro (tela de setup). Valores neutros = 0.5 / 'mid'. */
+export interface CarSetup {
+  frontWing: number;   // 0..1 mais asa = mais aderência na entrada, mais arrasto
+  rearWing: number;    // 0..1
+  brakeBias: number;   // 0..1 (0.56 é o ideal deste carro)
+  tyre: TyreCompound;
+}
+export type TyreCompound = 'soft' | 'mid' | 'hard' | 'inter' | 'wet';
+export const TYRE_GRIP: Record<TyreCompound, number> = { soft: 1.04, mid: 1, hard: 0.965, inter: 0.9, wet: 0.84 };
+export const DEFAULT_SETUP: CarSetup = { frontWing: 0.5, rearWing: 0.5, brakeBias: 0.56, tyre: 'mid' };
+
+/** Converte o acerto em coeficientes; o efeito é pequeno (±3–5%) para não quebrar o equilíbrio. */
+export function setupCoefficients(setup: CarSetup) {
+  const wing = (setup.frontWing + setup.rearWing) / 2; // 0..1
+  const balance = setup.frontWing - setup.rearWing;    // >0 sai de traseira, <0 sai de frente
+  return {
+    mu: MU * TYRE_GRIP[setup.tyre] * (1 - Math.abs(balance) * 0.06),
+    downforceK: DOWNFORCE_K * (0.82 + wing * 0.36),
+    dragK: DRAG_K * (0.88 + wing * 0.24),
+    brakeEff: 1 - Math.min(0.25, Math.abs(setup.brakeBias - 0.56) * 0.6),
+  };
+}
 
 export class FormulaVehicle implements VehicleModel {
+  private readonly mu: number;
+  private readonly downforceK: number;
+  private readonly dragK: number;
+  private readonly brakeEff: number;
+
+  constructor(setup: CarSetup = DEFAULT_SETUP) {
+    const c = setupCoefficients(setup);
+    this.mu = c.mu; this.downforceK = c.downforceK; this.dragK = c.dragK; this.brakeEff = c.brakeEff;
+  }
+
   step(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
     const throttle = clamp(input.throttle, 0, 1);
     const brake = clamp(input.brake, 0, 1);
@@ -28,7 +61,7 @@ export class FormulaVehicle implements VehicleModel {
     const rate = (input.steering === 0 ? 3.2 : 1.8) * maxSteer + 0.2;
     const steer = s.steer + clamp(target - s.steer, -rate * dt, rate * dt);
 
-    const gripAcc = MU * env.grip * (G + DOWNFORCE_K * absV * absV);
+    const gripAcc = this.mu * env.grip * (G + this.downforceK * absV * absV);
     let yawRate = (v * Math.tan(steer)) / WHEELBASE;
     let scrub = 0;
     const aLat = Math.abs(v * yawRate);
@@ -40,8 +73,8 @@ export class FormulaVehicle implements VehicleModel {
     let speed = v;
     if (v >= 0) {
       const drive = throttle * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
-      const braking = brake * gripAcc;
-      const drag = DRAG_K * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
+      const braking = brake * gripAcc * this.brakeEff;
+      const drag = this.dragK * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
       speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);
       if (speed < 0.05 && brake > 0.5 && throttle === 0) speed = -0.06; // engata ré
     } else if (throttle > 0) {
@@ -61,10 +94,10 @@ export class FormulaVehicle implements VehicleModel {
     if (speed < -0.05) { gear = -1; rpm = 5000 + absV * 600; }
     else if (speed > 0.3 || throttle > 0) {
       gear = 1;
-      while (gear < 8 && speed > GEAR_TOP[gear] * 0.97) gear++;
+      while (gear < 7 && speed > GEAR_TOP[gear] * 0.97) gear++;
       const lo = gear === 1 ? 0 : GEAR_TOP[gear - 1] * 0.9;
       const hi = GEAR_TOP[gear];
-      rpm = 4500 + clamp((speed - lo) / (hi - lo), 0, 1) * 7500;
+      rpm = 4500 + clamp((speed - lo) / (hi - lo), 0, 1) * 7000; // corte a 11.500 rpm
     }
 
     const slip = Math.min(1, scrub / 6 + (brake > 0.9 && absV > 20 ? 0.15 : 0));

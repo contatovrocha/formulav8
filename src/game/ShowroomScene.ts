@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, type CarLook } from './CarModel';
+import { makeFigure, type FigureLook } from './Figure';
 
-/** Carro em destaque no menu: estúdio escuro, luz de recorte azul e brilho vermelho no chão. */
+export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver'; figure?: FigureLook }
+
+/** Estúdio do menu (carro em destaque), da seleção de carro (vista lateral) e da seleção de piloto. */
 export class ShowroomScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
@@ -10,8 +13,11 @@ export class ShowroomScene {
   private car: CarModel;
   private readonly clock = new THREE.Clock();
   private readonly ro: ResizeObserver;
+  private figure: ReturnType<typeof makeFigure> | null = null;
+  private readonly view: 'hero' | 'side' | 'driver';
 
-  constructor(private readonly mount: HTMLElement, look: CarLook) {
+  constructor(private readonly mount: HTMLElement, look: CarLook, opts: ShowroomOptions = {}) {
+    this.view = opts.view ?? 'hero';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -55,6 +61,12 @@ export class ShowroomScene {
 
     this.camera.position.set(0, 2.3, 8.2);
     this.camera.lookAt(0, 0.45, 0);
+    if (this.view === 'side') { this.camera.position.set(7.6, 1.5, 0.6); this.camera.lookAt(0, 0.4, 0.15); }
+    if (this.view === 'driver') {
+      this.car.group.visible = false;
+      this.setFigure(opts.figure ?? { suit: look.color, accent: look.accent ?? '#fff' });
+      this.camera.fov = 26; this.camera.position.set(0, 1.25, 5.6); this.camera.lookAt(0, 1.0, 0);
+    }
 
     this.ro = new ResizeObserver(this.resize);
     this.ro.observe(mount);
@@ -71,7 +83,14 @@ export class ShowroomScene {
     this.scene.add(this.car.group);
   }
 
+  setFigure(look: FigureLook): void {
+    if (this.figure) { this.scene.remove(this.figure.group); this.figure.dispose(); }
+    this.figure = makeFigure(look, 'hero');
+    this.scene.add(this.figure.group);
+  }
+
   dispose(): void {
+    this.figure?.dispose();
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.car.dispose();
@@ -89,7 +108,9 @@ export class ShowroomScene {
 
   private readonly render = () => {
     const t = this.clock.getElapsedTime();
-    this.car.group.rotation.y = Math.sin(t * 0.3) * 0.16;
+    if (this.view === 'hero') this.car.group.rotation.y = Math.sin(t * 0.3) * 0.16;
+    else if (this.view === 'side') this.car.group.rotation.y = Math.sin(t * 0.25) * 0.08;
+    if (this.figure) this.figure.group.rotation.y = Math.sin(t * 0.4) * 0.25;
     this.renderer.render(this.scene, this.camera);
   };
 }

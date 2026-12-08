@@ -8,6 +8,7 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
+      input: { main: 'index.html', prancha: 'prancha.html' },
       output: { manualChunks: { three: ['three'] } },
     },
   },

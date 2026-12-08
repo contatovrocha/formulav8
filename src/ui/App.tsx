@@ -1,54 +1,148 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Gamepad2, Star, Timer, X, Flag, RotateCcw, Pause, Settings as Gear, Volume2, VolumeX } from 'lucide-react';
-import type { RaceScene, CameraMode, Telemetry } from '../game/RaceScene';
+import { Star, Timer, X, Flag, RotateCcw, Settings as Gear } from 'lucide-react';
 import type { ShowroomScene } from '../game/ShowroomScene';
-import { formatLap, formatSector } from '../game/format';
+import type { SessionConfig, SessionKind, SessionResult } from '../game/RaceScene';
+import { formatLap } from '../game/format';
 import { unlockAudio } from '../game/audio/EngineAudio';
 import { loadSettings, saveSettings, type Settings } from '../settings';
-import { clearCareer, loadBestLap, loadCareer, recordLap, saveBestLap, saveCareer } from '../career/localSave';
+import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '../career/localSave';
 import { CATEGORY_LABEL, CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { SEASON } from '../career/calendar';
 import { CATEGORY_ORDER } from '../career/progression';
+import { botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
+import { SettingsPanel } from './SettingsPanel';
+import { RaceView, type IntroCard } from './RaceView';
+import { CarSelect, DriverSelect, ModesScreen, ResultsScreen, RoundIntro, SetupScreen, type Mode } from './Flow';
 
-type Screen = 'menu' | 'race';
+type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results';
 type Modal = null | 'driver' | 'calendar' | 'settings';
 
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
-const TEAM = 'VANTOR';
 const PARTNERS = [
   { n: 'ORBITA', c: '#ffffff', b: '#0d0f12' }, { n: 'KESTREL', c: '#0d1a3a', b: '#e9eef5' }, { n: 'NOVA', c: '#ffd400', b: '#c8102e' },
   { n: 'AURUM', c: '#141414', b: '#f2b705' }, { n: 'VELTA', c: '#ffffff', b: '#1a3d8f' }, { n: 'CINDER', c: '#e8eaed', b: '#2a2d33' },
   { n: 'HALCYON', c: '#0a3d2e', b: '#d9efe6' }, { n: 'STRATA', c: '#ffffff', b: '#4d4f55' },
 ];
+const RACE_LAPS = 3;
+const QUALI_TIME = 180;
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('menu');
+  const [step, setStep] = useState<Step>('menu');
   const [modal, setModal] = useState<Modal>(null);
   const [driver, setDriver] = useState<DriverProfile | null>(() => loadCareer()?.driver ?? null);
   const [bestLap, setBestLap] = useState<number | null>(() => loadBestLap());
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [audio, setAudio] = useState<AudioContext | null>(null);
+  const [mode, setMode] = useState<Mode>('quick');
+  const [team, setTeamState] = useState(() => loadTeam());
+  const [setup, setSetupState] = useState(() => loadSetup());
+  const [champ, setChamp] = useState<Championship | null>(() => loadChamp());
+  const [quickEvent, setQuickEvent] = useState(0);
+  const [quickNight, setQuickNight] = useState(false);
+  const [kind, setKind] = useState<SessionKind>('race');
+  const [grid, setGrid] = useState<string[]>([]);
+  const [quali, setQuali] = useState<SessionResult | null>(null);
+  const [result, setResult] = useState<SessionResult | null>(null);
+  const [runKey, setRunKey] = useState(0);
   const updateSettings = (s: Settings) => { setSettings(s); saveSettings(s); };
+  const setTeam = (t: string) => { setTeamState(t); saveTeam(t); };
+  const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
 
-  const look = useMemo(() => ({ color: driver?.color ?? COLORS[0], number: driver?.number ?? 27 }), [driver]);
+  const teamObj = teamById(team);
+  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27 }), [teamObj, driver]);
+  const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
+  const event = SEASON[eventIdx];
+  const night = mode === 'champ' ? event.night : quickNight;
 
   useEffect(() => {
-    if (screen !== 'menu' || modal) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) startRace(); };
+    if (step !== 'menu' || modal) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) play(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  function startRace() {
-    if (!driver) { setModal('driver'); return; }
-    if (settings.sound) setAudio(unlockAudio());
-    setScreen('race');
+  function play() {
+    if (settings.sound && !audio) setAudio(unlockAudio());
+    setStep('modes');
   }
 
-  return screen === 'race' && driver ? (
-    <RaceView driver={driver} bestLap={bestLap} onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => setScreen('menu')} look={look}
-      settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
-  ) : (
+  const opponents = () => rivalsFor(team).map((r) => {
+    const t = teamById(r.team);
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number }, pace: botPace(r, settings.difficulty) };
+  });
+
+  function quickGrid(): string[] {
+    const ops = opponents().sort((a, b) => b.pace - a.pace + (Math.random() - 0.5) * 0.02).map((o) => o.id);
+    ops.splice(6, 0, 'player');
+    return ops;
+  }
+
+  function startWeekend() {
+    setQuali(null); setResult(null);
+    if (mode === 'practice') setKind('practice');
+    else if (mode === 'quick') { setKind('race'); setGrid(quickGrid()); }
+    else setKind('quali');
+    setRunKey((k) => k + 1);
+    setStep('session');
+  }
+
+  function onFinish(r: SessionResult) {
+    setResult(r);
+    if (r.kind === 'quali') { setQuali(r); setGrid(r.rows.map((x) => x.id)); }
+    if (r.kind === 'race' && mode === 'champ') {
+      const base = champ ?? { team, round: 0, points: {} };
+      const next = applyRace({ ...base, team }, r.rows.map((x) => ({ id: x.id, finished: x.time !== null })));
+      setChamp(next); saveChamp(next);
+    }
+    setStep('results');
+  }
+
+  function afterResults() {
+    if (result?.kind === 'quali') { setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
+    if (mode === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); setStep('menu'); return; }
+    setStep('intro');
+  }
+
+  const session: SessionConfig = {
+    kind, layout: event.layout, night, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
+    setup, brakeArrows: settings.brakeArrows, playerCode: codeOf(driver?.name ?? 'Você'),
+  };
+
+  const introCard: IntroCard | null = kind === 'race' ? {
+    position: grid.indexOf('player') + 1, name: driver?.name ?? 'Você', team: `${teamObj.name} ${teamObj.tag}`,
+    time: quali ? formatLap(quali.rows.find((x) => x.id === 'player')?.time ?? null) : '—', color: teamObj.color, number: driver?.number ?? 27,
+  } : null;
+
+  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { setMode(m); setStep('car'); }} />;
+  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => setStep('driver')} />;
+  if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
+  if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
+  if (step === 'intro') {
+    return (
+      <RoundIntro event={event} mode={mode} night={night} onBack={() => setStep('setup')} onStart={startWeekend}
+        nextKind={mode === 'practice' ? 'practice' : mode === 'quick' ? 'race' : 'quali'}
+        onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + SEASON.length) % SEASON.length)}
+        onNight={mode === 'champ' ? undefined : setQuickNight} />
+    );
+  }
+  if (step === 'session') {
+    return (
+      <RaceView key={runKey} session={session} look={look} bestLap={bestLap} intro={introCard} title={event.place.toUpperCase()}
+        onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => setStep('menu')} onFinish={onFinish}
+        onRestart={() => setRunKey((k) => k + 1)} settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
+    );
+  }
+  if (step === 'results' && result) {
+    const seasonOver = mode === 'champ' && (champ?.round ?? 0) >= SEASON.length && result.kind === 'race';
+    return (
+      <ResultsScreen result={result} driver={driver} playerTeam={teamObj} champ={mode === 'champ' ? champ : null} onMenu={() => setStep('menu')}
+        onNext={afterResults}
+        nextLabel={result.kind === 'quali' ? 'CORRIDA' : seasonOver ? 'FIM DA TEMPORADA' : mode === 'champ' ? 'PRÓXIMA ETAPA' : 'CORRER DE NOVO'} />
+    );
+  }
+
+  return (
     <div className="stage">
       <div className="slash slash-a" /><div className="slash slash-b" />
       <main className="site">
@@ -63,7 +157,7 @@ export default function App() {
             ))}
           </div>
           <nav className="mainnav">
-            <a onClick={startRace}>JOGAR</a><a onClick={() => setModal('driver')}>PILOTO</a><a onClick={() => setModal('calendar')}>CARREIRA</a><a onClick={() => setModal('settings')} aria-label="Ajustes"><Gear size={15} /></a>
+            <a onClick={play}>JOGAR</a><a onClick={() => setModal('driver')}>PILOTO</a><a onClick={() => setModal('calendar')}>CARREIRA</a><a onClick={() => setModal('settings')} aria-label="Ajustes"><Gear size={15} /></a>
           </nav>
         </header>
 
@@ -73,7 +167,7 @@ export default function App() {
             <h1><span className="outline">FEITO PARA</span><b>Dominar</b></h1>
             <p className="sub">{CATEGORY_NAME[driver?.category ?? 'F4']}</p>
             <div className="ctas">
-              <button className="btn-red btn-play" onClick={startRace} autoFocus>JOGAR</button>
+              <button className="btn-red btn-play" onClick={play} autoFocus>JOGAR</button>
               <button className="btn-live" onClick={() => setModal('driver')}><i>FC</i> PILOTO</button>
             </div>
             <article className="news">
@@ -86,7 +180,7 @@ export default function App() {
           <Showroom look={look} />
 
           <aside className="hero-right">
-            <div className="team"><b>{TEAM}</b><span>RACING</span></div>
+            <div className="team"><b>{teamObj.name}</b><span>{teamObj.tag}</span></div>
             {driver ? (
               <>
                 <button className="driver-card" onClick={() => setModal('driver')}>
@@ -192,26 +286,7 @@ function CalendarModal({ onClose, driver }: { onClose: () => void; driver: Drive
   );
 }
 
-function SettingsPanel({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
-  return (
-    <div className="settings">
-      <span className="lbl">Gráficos</span>
-      <div className="seg">
-        {(['leve', 'alta'] as const).map((q) => (
-          <button type="button" key={q} className={settings.quality === q ? 'on' : ''} onClick={() => onChange({ ...settings, quality: q })}>{q === 'leve' ? 'LEVE' : 'ALTA'}</button>
-        ))}
-      </div>
-      <span className="lbl">Som</span>
-      <div className="vol">
-        <button type="button" className="icon" onClick={() => onChange({ ...settings, sound: !settings.sound })} aria-label="Som">
-          {settings.sound ? <Volume2 size={20} /> : <VolumeX size={20} />}
-        </button>
-        <input type="range" min={0} max={1} step={0.05} value={settings.volume} disabled={!settings.sound}
-          onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) })} aria-label="Volume" />
-      </div>
-    </div>
-  );
-}
+
 
 function SettingsModal({ settings, onChange, onClose }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
   return (
@@ -224,131 +299,3 @@ function SettingsModal({ settings, onChange, onClose }: { settings: Settings; on
   );
 }
 
-function sectorClass(t: number | null | undefined, best: number | null | undefined): string {
-  if (t === null || t === undefined) return '';
-  if (best === null || best === undefined || t <= best + 1e-6) return 'purple';
-  return t - best < 0.25 ? 'green' : 'yellow';
-}
-
-function RaceView({ driver, bestLap, onBest, onExit, look, settings, onSettings, audio }: {
-  driver: DriverProfile; bestLap: number | null; onBest: (t: number) => void; onExit: () => void; look: { color: string; number: number };
-  settings: Settings; onSettings: (s: Settings) => void; audio: AudioContext | null;
-}) {
-  const mountRef = useRef<HTMLDivElement>(null);
-  const raceRef = useRef<RaceScene | null>(null);
-  const [camera, setCamera] = useState<CameraMode>('chase');
-  const [tel, setTel] = useState<Telemetry | null>(null);
-  const [map, setMap] = useState<[number, number][]>([]);
-  const [paused, setPaused] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
-  const cams: CameraMode[] = ['chase', 'tv', 'cockpit'];
-  const camRef = useRef(camera);
-  camRef.current = camera;
-  const bestRef = useRef(bestLap);
-  const [showHelp, setShowHelp] = useState(true);
-  useEffect(() => { if (tel?.phase === 'racing' && (tel?.speed ?? 0) > 80) setShowHelp(false); }, [tel?.phase, tel?.speed]);
-  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2600); return () => clearTimeout(t); }, [flash]);
-
-  useEffect(() => {
-    let alive = true;
-    void import('../game/RaceScene').then(({ RaceScene: Scene }) => {
-      if (!alive || !mountRef.current) return;
-      const game = new Scene(mountRef.current, {
-        look, bestLap, quality: settings.quality, audio, volume: settings.volume,
-        onTelemetry: setTel,
-        onLap: (e) => {
-          setFlash({ text: e.valid ? formatLap(e.lapTime) : 'VOLTA INVÁLIDA', ok: e.valid });
-          if (e.valid) recordLap(e.lapTime);
-          if (e.valid && (bestRef.current === null || e.lapTime < bestRef.current)) { bestRef.current = e.lapTime; onBest(e.lapTime); }
-        },
-        onToggleCamera: () => setCamera(cams[(cams.indexOf(camRef.current) + 1) % cams.length]),
-        onPause: () => setPaused((p) => !p),
-      });
-      game.setCameraMode(camRef.current);
-      raceRef.current = game;
-      setMap(game.minimap());
-      setLoading(false);
-    });
-    return () => { alive = false; raceRef.current?.dispose(); raceRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
-  useEffect(() => { raceRef.current?.setPaused(paused); }, [paused]);
-  useEffect(() => { raceRef.current?.setVolume(settings.sound ? settings.volume : 0); }, [settings.sound, settings.volume]);
-
-  const bounds = useMemo(() => {
-    const xs = map.map((p) => p[0]); const zs = map.map((p) => p[1]);
-    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  }, [map]);
-  const toMap = (x: number, z: number) => {
-    const w = bounds.maxX - bounds.minX; const h = bounds.maxZ - bounds.minZ; const s = 150 / Math.max(w, h);
-    return [10 + (bounds.maxX - x) * s, 10 + (bounds.maxZ - z) * s];
-  };
-  const path = map.length ? map.map((p, i) => `${i ? 'L' : 'M'}${toMap(p[0], p[1]).map((v) => v.toFixed(1)).join(',')}`).join('') + 'Z' : '';
-  const dot = tel ? toMap(tel.x, tel.z) : [0, 0];
-  const leds = 15;
-  const prestart = tel && tel.phase !== 'racing';
-
-  return (
-    <div className="race">
-      <div className="race-canvas" ref={mountRef} />
-      {loading && <div className="loading"><span className="series-F1">FC</span><i /></div>}
-      <div className="race-top">
-        <div className={`lapbox ${tel && !tel.lapValid ? 'invalid' : ''}`}>
-          <span className="tag">VOLTA {tel?.lap ?? 1}</span>
-          <b>{formatLap(tel?.lapTime ?? null)}</b>
-          <div className="sectors">
-            {[0, 1, 2].map((i) => <span key={i} className={sectorClass(tel?.sectors[i], tel?.bestSectors[i])}>{formatSector(tel?.sectors[i])}</span>)}
-          </div>
-          <small className="best">MELHOR {formatLap(tel?.bestLap ?? bestLap)}</small>
-        </div>
-        <div className="race-actions">
-          <div className="camsw">
-            {cams.map((c) => <button key={c} className={camera === c ? 'on' : ''} onClick={() => setCamera(c)}>{c === 'chase' ? 'ATRÁS' : c === 'tv' ? 'TV' : 'COCKPIT'}</button>)}
-          </div>
-          <button className="btn-ghost" onClick={() => setPaused(true)} aria-label="Pausar"><Pause size={14} /></button>
-        </div>
-      </div>
-
-      {prestart && (
-        <div className="lights">{[0, 1, 2, 3, 4].map((i) => <i key={i} className={(tel?.lightsOn ?? 0) > i ? 'on' : ''} />)}</div>
-      )}
-      {tel?.jumpStart && tel.lap <= 1 && <div className="offtrack">LARGADA QUEIMADA</div>}
-      {tel?.offTrack && !tel.jumpStart && <div className="offtrack">FORA DA PISTA</div>}
-      {flash && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}
-
-      <div className="race-bottom">
-        <div className="driver-pill"><span>{driver.number}</span>{driver.name}</div>
-        <div className="speedo">
-          <div className="leds">{Array.from({ length: leds }, (_, i) => <i key={i} className={(tel?.rpmFrac ?? 0) * leds > i ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''} />)}</div>
-          <div className="speed-row"><b>{Math.round(tel?.speed ?? 0)}</b><span>KM/H</span><strong>{tel?.gear ?? 'N'}</strong></div>
-        </div>
-        <svg className="minimap" viewBox="0 0 170 170">
-          <path d={path} />
-          <circle cx={dot[0]} cy={dot[1]} r="5" />
-        </svg>
-      </div>
-
-      {showHelp && !paused && (
-        <div className="help">
-          <div className="pad"><kbd className="w">W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
-          <div className="help-row"><span><kbd>C</kbd> câmera</span><span><kbd>R</kbd> voltar à pista</span><span><kbd>ESC</kbd> pausa</span><span><Gamepad2 size={16} /> controle</span></div>
-          <b>{prestart ? 'Espere as luzes apagarem' : 'Acelere!'}</b>
-        </div>
-      )}
-
-      {paused && (
-        <div className="pause">
-          <div className="pause-card">
-            <h2>Pausa</h2>
-            <button className="btn-red wide" onClick={() => setPaused(false)}>CONTINUAR</button>
-            <button className="btn-ghost wide" onClick={() => { raceRef.current?.restart(); setPaused(false); setShowHelp(true); }}><RotateCcw size={13} /> REINICIAR</button>
-            <SettingsPanel settings={settings} onChange={onSettings} />
-            <button className="btn-ghost wide" onClick={onExit}>MENU PRINCIPAL</button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}

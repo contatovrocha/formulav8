@@ -2,6 +2,9 @@ import type { DriverInput } from '../simulation/types';
 
 const CAPTURED = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '];
 
+/** Estado dos controles de toque (pedais e volante na tela), escrito pela UI. */
+export const touchInput = { throttle: 0, brake: 0, steering: 0 };
+
 export class InputController {
   onKey: ((key: string) => void) | null = null;
   private readonly pressed = new Set<string>();
@@ -32,6 +35,10 @@ export class InputController {
     let throttle = this.has('w', 'arrowup') ? 1 : 0;
     let brake = this.has('s', 'arrowdown', ' ') ? 1 : 0;
     let steering = (this.has('d', 'arrowright') ? 1 : 0) - (this.has('a', 'arrowleft') ? 1 : 0);
+
+    throttle = Math.max(throttle, touchInput.throttle);
+    brake = Math.max(brake, touchInput.brake);
+    if (touchInput.steering !== 0) steering = touchInput.steering;
 
     const pad = navigator.getGamepads?.().find((p) => p && p.connected);
     if (pad) {
