@@ -707,7 +707,7 @@ export class RaceScene {
     const t = this.timer;
     const lapTime = t.lapStart === null ? null : this.simTime - t.lapStart;
     const gear = s.gear === -1 ? 'R' : s.gear === 0 ? 'N' : String(s.gear);
-    const rpmFrac = THREE.MathUtils.clamp((s.rpm - 4000) / 7500, 0, 1);
+    const rpmFrac = THREE.MathUtils.clamp((s.rpm - 4000) / 8000, 0, 1);
     this.displayTimer += frameDt;
     if (this.displayTimer > 0.1) {
       this.displayTimer = 0;

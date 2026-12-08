@@ -23,7 +23,7 @@ export const TEAMS: Team[] = [
   { id: 'aurum', name: 'AURUM', tag: 'MOTORSPORT', color: '#f2b705', accent: '#141414', rating: 0.8 },
   { id: 'halcyon', name: 'HALCYON', tag: 'RACING', color: '#0f8f6f', accent: '#e8eaed', rating: 0.72 },
   { id: 'cinder', name: 'CINDER', tag: 'WORKS', color: '#2a2d33', accent: '#ff7a00', rating: 0.62 },
-  { id: 'fc', name: 'FC01', tag: 'FORMULA CAREER', color: '#0c0d0f', accent: '#ff6a13', rating: 0.8 },
+  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', color: '#1c2540', accent: '#0d0f14', rating: 0.8 },
 ];
 
 export const RIVALS: Rival[] = [

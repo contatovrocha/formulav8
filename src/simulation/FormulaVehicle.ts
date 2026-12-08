@@ -6,24 +6,24 @@ import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './type
  * para números de ordem de grandeza corretos (≈330 km/h, ~5 g de frenagem/curva em alta).
  */
 const G = 9.81;
-const MASS = 720;            // kg com piloto (FC01)
+const MASS = 800;            // kg com piloto (EVO-26, alvo conceitual)
 const POWER = 552_000;       // W  (750 cv, V8 aspirado 3,5 L)
-const WHEELBASE = 3.15;      // m (FC01)
+const WHEELBASE = 3.4;       // m (EVO-26)
 const MU = 1.35;             // aderência do pneu slick
 const DOWNFORCE_K = 0.0052;  // (m/s²) extras por (m/s)²  (efeito solo + asas)
 const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
-const GEAR_TOP = [0, 24, 35, 46, 57, 69, 81, 95]; // 7 marchas sequenciais (m/s no corte)
-const REDLINE = 11500;
+const GEAR_TOP = [0, 22, 32, 42, 52, 62, 72, 83, 95]; // 8 marchas sequenciais (m/s no corte)
+const REDLINE = 12000;
 
 /**
  * Marcha e rotação pela velocidade, como num câmbio real: em cada marcha o giro é proporcional
- * à velocidade e sobe até ~11.200 rpm; na troca cai para onde a marcha seguinte "pega"
- * (≈ 7.900 → 9.800 rpm conforme a marcha). Em 1ª, abaixo do giro de largada, a embreagem patina.
+ * à velocidade e sobe até ~11.600 rpm; na troca cai para onde a marcha seguinte "pega"
+ * (≈ 8.300 → 10.500 rpm conforme a marcha). Em 1ª, abaixo do giro de largada, a embreagem patina.
  */
 export function engineRpm(speed: number, throttle = 1): { gear: number; rpm: number } {
   let gear = 1;
-  while (gear < 7 && speed > GEAR_TOP[gear] * 0.97) gear++;
+  while (gear < 8 && speed > GEAR_TOP[gear] * 0.97) gear++;
   let rpm = (REDLINE * Math.max(0, speed)) / GEAR_TOP[gear];
   if (gear === 1) rpm = Math.max(rpm, 4000 + 3500 * Math.min(1, Math.max(0, throttle)));
   return { gear, rpm: clamp(rpm, 4000, REDLINE) };

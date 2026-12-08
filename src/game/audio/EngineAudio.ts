@@ -64,7 +64,7 @@ function loadMap(): Promise<PitchMap | null> {
   return mapPromise;
 }
 
-const REDLINE = 11500;
+const REDLINE = 12000;
 const GRAIN = 0.09;   // duração do grão (s)
 const HOP = GRAIN / 2; // grãos sobrepostos pela metade (janela de Hann soma constante)
 const HANN = (() => { const n = 64; const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)); return a; })();
@@ -114,17 +114,17 @@ export class GrainPicker {
   }
 }
 
-/** Tom (Hz, na escala da gravação) para um giro: o corte a 11.500 rpm cai no topo da gravação. */
+/** Tom (Hz, na escala da gravação) para um giro: o corte a 12.000 rpm cai no topo da gravação. */
 export function recordedPitch(rpm: number, fMax: number): number {
   return fMax * (rpm / REDLINE);
 }
 
 /**
- * Trecho da gravação a usar para um giro: a faixa útil do motor no jogo (7.500 → 11.500 rpm)
+ * Trecho da gravação a usar para um giro: a faixa útil do motor no jogo (8.000 → 12.000 rpm)
  * percorre a gravação inteira, então o timbre evolui junto com a aceleração.
  */
 export function selectPitch(rpm: number, fMin: number, fMax: number): number {
-  return fMin + (fMax - fMin) * Math.min(1, Math.max(0, (rpm - 7500) / 4000));
+  return fMin + (fMax - fMin) * Math.min(1, Math.max(0, (rpm - 8000) / 4000));
 }
 
 function saturationCurve(drive: number): Float32Array {
@@ -298,9 +298,9 @@ export class EngineAudio {
   update(rpm: number, throttle: number, speed: number, slip: number, at?: number): void {
     if (this.disposed) return;
     const t = at ?? this.ctx.currentTime;
-    const freq = (rpm / 60) * 4; // V8 4 tempos: 4 ignições por volta (11.500 rpm ≈ 767 Hz)
+    const freq = (rpm / 60) * 3; // V6 4 tempos: 3 ignições por volta (12.000 rpm = 600 Hz)
     const on = throttle > 0.05;
-    const rpmN = Math.min(1, Math.max(0, (rpm - 4000) / 7500));
+    const rpmN = Math.min(1, Math.max(0, (rpm - 4000) / 8000));
 
     this.rpm = rpm;
     if (!this.loaded) this.synth.frequency.setTargetAtTime(freq, t, 0.03);
@@ -398,7 +398,7 @@ export class BotAudio {
       const towardMe = -(bvx * ux + bvz * uz);  // velocidade do rival vindo na minha direção
       const meToward = lvx * ux + lvz * uz;     // minha velocidade indo na direção dele
       const doppler = Math.min(1.6, Math.max(0.6, (SOUND_SPEED + meToward) / (SOUND_SPEED - towardMe)));
-      const freq = (b.rpm / 60) * 4;
+      const freq = (b.rpm / 60) * 3; // V6: 3 ignições por volta
       v.src.playbackRate.setTargetAtTime((freq / this.base) * doppler, t, 0.05);
       const g = d > 300 ? 0 : Math.min(1, Math.pow(7 / d, 1.15)) * 0.55;
       v.gain.gain.setTargetAtTime(g, t, 0.06);

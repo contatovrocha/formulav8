@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CarModel } from '../game/CarModel';
+import { CarModel, EVO } from '../game/CarModel';
 import { makeFigure } from '../game/Figure';
 import './prancha.css';
 
 /**
- * Prancha FC01 gerada a partir do MESMO modelo 3D usado no jogo.
+ * Prancha EVO-26 gerada a partir do MESMO modelo 3D usado no jogo.
  * Tudo aqui é conceitual: nenhuma cota foi validada em CAD/CFD.
  */
-const SPEC = { length: 5200, width: 1950, height: 1050, wheelbase: 3150, trackF: 1650, trackR: 1600 };
-const LOOK = { color: '#0c0d0f', accent: '#ff6a13', number: 1 };
-const ORANGE = '#ff6a13';
+const SPEC = EVO;
+const LOOK = { color: '#1c2540', accent: '#0d0f14', number: 26 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(2);
@@ -27,9 +26,9 @@ const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 8, 5)
 scene.add(key, new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.6));
 
 const car = new CarModel(LOOK);
-car.updateDisplay({ gear: '7', speed: 312, rpmFrac: 0.9, lapTime: '1:12.408', delta: '-0.214' });
+car.updateDisplay({ gear: '8', speed: 312, rpmFrac: 0.9, lapTime: '1:12.408', delta: '-0.214' });
 scene.add(car.group);
-const driver = makeFigure({ suit: LOOK.color, accent: LOOK.accent, helmet: LOOK.accent }, 'hero');
+const driver = makeFigure({ suit: LOOK.color, accent: '#7f93c9', helmet: '#7f93c9' }, 'hero');
 
 // medidas reais do modelo do jogo
 const box = new THREE.Box3().setFromObject(car.group);
@@ -80,6 +79,25 @@ exploded.traverse((o) => {
 const exCam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 exCam.position.set(6.5, 6.2, 6.5); exCam.lookAt(0, 0.4, 0);
 const explodedImg = shot(640, 640, exCam);
+// pontos de chamada: mesma regra de afastamento da explosão, projetados na imagem
+const explode = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).add(new THREE.Vector3(x * 1.6, y - 0.25, z * 0.55).multiplyScalar(0.9));
+const PARTS: [string, string, string, [number, number, number]][] = [
+  ['01', 'Asa dianteira', '2.000 × 500 mm', [0, 0.12, 2.68]],
+  ['02', 'Bico e estrutura de impacto', '1.950 × 380 mm', [0, 0.3, 2.1]],
+  ['03', 'Suspensão dianteira push-rod', 'envergadura 740 mm', [0.5, 0.42, 1.7]],
+  ['04', 'Monocoque (célula de sobrevivência)', '2.180 × 740 mm', [0, 0.4, 0.55]],
+  ['05', 'Halo', '620 × 560 mm', [0, 0.95, 0.4]],
+  ['06', 'Volante e coluna', '270 × 140 mm', [0, 0.67, 0.6]],
+  ['07', 'Sidepods e radiadores', '1.550 × 420 mm', [0.6, 0.33, -0.25]],
+  ['08', 'Assoalho Venturi e difusor', '3.700 × 1.600 mm', [0, 0.08, -0.6]],
+  ['09', 'Unidade de potência V6 híbrida', '720 × 610 × 580 mm', [0, 0.82, -0.4]],
+  ['10', 'Câmbio sequencial de 8 marchas', '580 × 440 mm', [0, 0.52, -2.05]],
+  ['11', 'Escape e wastegate', 'saída central', [0, 0.34, -2.46]],
+  ['12', 'Asa traseira e DRS', '1.000 × 560 mm', [0, 0.85, -2.45]],
+  ['13', 'Freios carbono-carbono', 'disco 330 mm', [0.775, 0.36, -1.7]],
+  ['14', 'Rodas 18" e pneus', '720 mm Ø · 355 D / 405 T', [-0.8, 0.36, 1.7]],
+];
+const callPts = PARTS.map(([, , , p]) => { const v = explode(...p).project(exCam); return [(v.x + 1) * 320, (1 - v.y) * 320]; });
 scene.remove(exploded);
 
 // piloto
@@ -95,6 +113,7 @@ const cpCam = new THREE.PerspectiveCamera(70, 1.6, 0.02, 50); cpCam.position.cop
 const cockpitImg = shot(640, 400, cpCam, '#cfd5dc');
 
 // --------------------------------------------------------------- cotas (SVG)
+const nf = (v: number) => v.toLocaleString('pt-BR');
 const toSide = (z: number, y: number) => [W / 2 + (z - cx) * S, H / 2 - (y - 0.55) * S];
 const toTop = (z: number, x: number) => [W / 2 + (z - cx) * S, 190 + x * S];
 function dim(x1: number, y1: number, x2: number, y2: number, label: string, off = 0) {
@@ -103,58 +122,88 @@ function dim(x1: number, y1: number, x2: number, y2: number, label: string, off 
   return `<g class="dim"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-start="url(#a)" marker-end="url(#a)"/>
   <text x="${tx}" y="${ty - 5}" ${v ? `transform="rotate(-90 ${tx} ${ty})"` : ''}>${label}</text></g>`;
 }
-const defs = `<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#222"/></marker></defs>`;
-const [fx] = toSide(1.575, 0); const [rx] = toSide(-1.575, 0);
+const defs = `<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#cfe0ff"/></marker></defs>`;
+const fz = SPEC.wheelbase / 2000; const [fx] = toSide(fz, 0); const [rx] = toSide(-fz, 0);
 const [nose] = toSide(box.max.z, 0); const [tail] = toSide(box.min.z, 0);
 const [, gy] = toSide(0, 0); const [, hy] = toSide(0, box.max.y);
 const sideSvg = `<svg viewBox="0 0 ${W} ${H + 60}">${defs}
   <line class="cl" x1="0" y1="${gy}" x2="${W}" y2="${gy}"/>
   <line class="cl" x1="${fx}" y1="20" x2="${fx}" y2="${H + 20}"/><line class="cl" x1="${rx}" y1="20" x2="${rx}" y2="${H + 20}"/>
-  ${dim(rx, H + 18, fx, H + 18, `ENTRE-EIXOS ${SPEC.wheelbase.toLocaleString('pt-BR')}`, 0)}
-  ${dim(tail, H + 48, nose, H + 48, `COMPRIMENTO ${SPEC.length.toLocaleString('pt-BR')}`, 0)}
-  ${dim(24, gy, 24, hy, `ALTURA ${SPEC.height.toLocaleString('pt-BR')}`, 0)}
-  <g class="callouts">
-    ${[['1', 2.6, 0.12, 'Asa dianteira'], ['2', 1.92, 0.33, 'Bico / estrutura de impacto'], ['3', 0.55, 0.6, 'Monocoque + halo'], ['4', -0.28, 0.95, 'Entrada de ar superior'], ['5', -0.9, 0.55, 'V8 3,5 L central-traseiro'], ['6', -2.25, 0.85, 'Asa traseira']]
-      .map(([n, z, y]) => { const [x, yy] = toSide(z as number, y as number); return `<circle cx="${x}" cy="${yy}" r="9"/><text x="${x}" y="${yy + 4}">${n}</text>`; }).join('')}
-  </g></svg>`;
-const [tfx] = toTop(1.575, 0); const [trx] = toTop(-1.575, 0);
+  ${dim(tail, H + 18, rx, H + 18, nf(SPEC.overR))}${dim(rx, H + 18, fx, H + 18, `ENTRE-EIXOS ${nf(SPEC.wheelbase)}`)}${dim(fx, H + 18, nose, H + 18, nf(SPEC.overF))}
+  ${dim(tail, H + 48, nose, H + 48, `COMPRIMENTO ${nf(SPEC.length)}`)}
+  ${dim(24, gy, 24, hy, `ALTURA ${nf(SPEC.height)}`)}
+  </svg>`;
 const topSvg = `<svg viewBox="0 0 ${W} 380">${defs}
   <line class="cl" x1="0" y1="190" x2="${W}" y2="190"/>
-  ${dim(tfx + 70, toTop(0, -0.825)[1], tfx + 70, toTop(0, 0.825)[1], `BITOLA D. ${SPEC.trackF.toLocaleString('pt-BR')}`, 14)}
-  ${dim(trx - 70, toTop(0, -0.8)[1], trx - 70, toTop(0, 0.8)[1], `BITOLA T. ${SPEC.trackR.toLocaleString('pt-BR')}`, 14)}
-  ${dim(W - 40, toTop(0, -0.975)[1], W - 40, toTop(0, 0.975)[1], `LARGURA ${SPEC.width.toLocaleString('pt-BR')}`, 14)}
+  ${dim(fx + 60, toTop(0, -SPEC.trackF / 2000)[1], fx + 60, toTop(0, SPEC.trackF / 2000)[1], `BITOLA D. ${nf(SPEC.trackF)}`, 14)}
+  ${dim(rx - 60, toTop(0, -SPEC.trackR / 2000)[1], rx - 60, toTop(0, SPEC.trackR / 2000)[1], `BITOLA T. ${nf(SPEC.trackR)}`, 14)}
+  ${dim(W - 40, toTop(0, -1)[1], W - 40, toTop(0, 1)[1], `LARGURA ${nf(SPEC.width)}`, 14)}
   </svg>`;
+// chamadas da vista explodida: rótulos nas bordas, linha até a peça
+const labels = PARTS.map(([n, name, d], i) => {
+  const [px, py] = callPts[i]; const left = px < 320;
+  return { n, name, d, px, py, left };
+});
+const sideLists = { l: labels.filter((l) => l.left).sort((a, b) => a.py - b.py), r: labels.filter((l) => !l.left).sort((a, b) => a.py - b.py) };
+const exSvg = `<svg viewBox="-260 0 1160 640">${(['l', 'r'] as const).map((k) => sideLists[k].map((l, i, arr) => {
+  const ly = 40 + (i * 560) / Math.max(1, arr.length - 1 || 1); const lx = k === 'l' ? -40 : 680;
+  return `<g class="call"><polyline points="${l.px},${l.py} ${k === 'l' ? lx + 10 : lx - 10},${ly} ${lx},${ly}"/><circle cx="${l.px}" cy="${l.py}" r="3.5"/>
+  <text x="${lx + (k === 'l' ? -6 : 6)}" y="${ly - 4}" text-anchor="${k === 'l' ? 'end' : 'start'}"><tspan class="n">[${l.n}]</tspan> ${l.name}</text>
+  <text class="d" x="${lx + (k === 'l' ? -6 : 6)}" y="${ly + 12}" text-anchor="${k === 'l' ? 'end' : 'start'}">${l.d}</text></g>`;
+}).join('')).join('')}</svg>`;
 
 const specs: [string, string][] = [
-  ['Motor', 'V8 aspirado 3,5 L · 90° · cárter seco'], ['Potência-alvo', '750 cv (simulação: 552 kW)'], ['Rotação-alvo', '11.500 rpm'],
-  ['Câmbio', 'Sequencial 7 marchas · borboletas'], ['Tração', 'Traseira · diferencial autoblocante'], ['Chassi', 'Monocoque de fibra de carbono'],
-  ['Suspensão', 'Duplo A · push-rod (geometria pendente de simulação)'], ['Freios', 'Carbono-carbono · 6 pistões D / 4 T'],
-  ['Pneus', 'Slick 305/680 R18 D · 405/700 R18 T'], ['Massa-alvo', '720 kg com piloto'], ['Aerodinâmica', 'Efeito solo + difusor (sem CFD)'],
+  ['Unidade de potência', 'V6 1,6 L turbo + híbrido (MGU-K) · conceitual'], ['Potência-alvo', '≈ 1.000 cv combinados (simulação: 552 kW)'], ['Rotação-alvo', '12.000 rpm'],
+  ['Câmbio', 'Sequencial 8 marchas · carcaça de carbono'], ['Tração', 'Traseira · diferencial ativo'], ['Chassi', 'Monocoque de compósito de carbono'],
+  ['Suspensão', 'Push-rod D / pull-rod T (geometria pendente de simulação)'], ['Freios', 'Carbono-carbono · pinças de 6 pistões'],
+  ['Rodas e pneus', `18" · ${SPEC.tyreD} mm Ø · ${SPEC.tyreWF} D / ${SPEC.tyreWR} T`], ['Massa-alvo', '800 kg com piloto'], ['Aerodinâmica', 'Efeito solo (túneis Venturi) + DRS (sem CFD)'],
 ];
-const mats: [string, string][] = [['Fibra de carbono', 'repeating-linear-gradient(45deg,#1b1d21 0 4px,#2a2d33 4px 8px)'], ['Preto brilhante', '#0c0d0f'], [`Laranja metálico`, `linear-gradient(135deg,#ff8a3d,${ORANGE} 50%,#c94a00)`],
-  ['Grafite', '#3a3e45'], ['Titânio (halo)', 'linear-gradient(135deg,#9aa0a8,#5d636b)'], ['Borracha slick', '#141414'], ['Alumínio', 'linear-gradient(135deg,#e3e6ea,#a8afb7)']];
-const tree = ['FC01 (raiz · pivô no centro do eixo traseiro)', '├─ Monocoque', '│  ├─ Cockpit ─ SteeringWheel (pivô: coluna)', '│  ├─ Halo', '│  └─ Driver (pivô: quadril)', '├─ Bodywork ─ Sidepods · EngineCover · Mirrors', '├─ FrontWing (pivô: flap móvel)', '├─ RearWing (pivô: DRS conceitual)', '├─ Floor ─ Diffuser', '├─ Powertrain ─ Engine · Gearbox · Exhaust · Radiators', '├─ FrontSuspension_L/R ─ Upright (pivô: esterço)', '│  └─ Wheel_FL/FR (pivô: cubo) ─ Brake_FL/FR', '├─ RearSuspension_L/R ─ Upright', '│  └─ Wheel_RL/RR (pivô: cubo) ─ Brake_RL/RR', '├─ Lights ─ RainLight', '└─ Cameras ─ Cam_Cockpit · Cam_Chase · Cam_TV'];
+const MATRIX: [string, [string, string][]][] = [
+  ['DIANTEIRA', [['Plano principal da asa', '2.000 × 500 mm'], ['Endplates', '280 × 660 mm'], ['Bico', '1.950 × 380 mm'], ['Estrutura de impacto', 'conceitual']]],
+  ['CHASSI E COCKPIT', [['Monocoque', '2.180 × 740 × 640 mm'], ['Halo', '620 × 560 mm'], ['Banco moldado', 'sob medida do piloto'], ['Volante', '270 × 140 mm']]],
+  ['RODAS E PNEUS', [['Aro dianteiro', `18" × ${SPEC.tyreWF} mm`], ['Aro traseiro', `18" × ${SPEC.tyreWR} mm`], ['Diâmetro do pneu', `${SPEC.tyreD} mm`], ['Porcas', 'titânio, trava central']]],
+  ['SUSPENSÃO E FREIOS', [['Braços triangulares D/T', 'carbono'], ['Push-rods e balancins', 'D push / T pull'], ['Discos', '330 mm carbono-carbono'], ['Dutos de freio', 'conceitual']]],
+  ['UNIDADE DE POTÊNCIA', [['Motor V6 1,6 L', '720 × 610 × 580 mm'], ['Turbocompressor', 'eixo único'], ['Bateria e MGU-K', 'conceitual'], ['Câmbio 8 marchas', '580 × 440 mm']]],
+  ['CARROCERIA E AERO', [['Sidepods', '1.550 × 420 mm'], ['Tampa do motor e barbatana', '1.950 mm'], ['Assoalho Venturi', '3.700 × 1.600 mm'], ['Asa traseira + DRS', '1.000 × 560 mm']]],
+];
+const STEPS: [string, string][] = [
+  ['S-01', 'Base do monocoque e célula de sobrevivência · ponto de referência 0,0,0'],
+  ['S-02', 'Subconjuntos de suspensão dianteira e traseira · caixa de direção'],
+  ['S-03', 'Unidade de potência V6 híbrida e bateria · fixação ao monocoque'],
+  ['S-04', 'Câmbio de 8 marchas e estrutura de impacto traseira acoplados ao motor'],
+  ['S-05', 'Assoalho Venturi e difusor · alinhamento do plano de referência'],
+  ['S-06', 'Radiadores, tubulação dos sidepods, escape e entrada de ar'],
+  ['S-07', 'Carroceria, bico, asa dianteira, halo e asa traseira com DRS'],
+  ['S-08', 'Freios, cubos e rodas 18" com pneus · alinhamento final'],
+];
+const tree = ['EVO-26 (raiz · pivô no centro do eixo traseiro)', '├─ Monocoque', '│  ├─ Cockpit ─ SteeringWheel (pivô: coluna)', '│  ├─ Halo', '│  └─ Driver (pivô: quadril)', '├─ Bodywork ─ Sidepods · EngineCover · Mirrors', '├─ FrontWing (pivô: flap)', '├─ RearWing (pivô: DRS)', '├─ Floor ─ VenturiTunnels · Diffuser', '├─ PowerUnit ─ V6 · Turbo · ERS · Gearbox · Exhaust', '├─ FrontSuspension_L/R ─ Upright (pivô: esterço)', '│  └─ Wheel_FL/FR (pivô: cubo) ─ Brake_FL/FR', '├─ RearSuspension_L/R ─ Upright', '│  └─ Wheel_RL/RR (pivô: cubo) ─ Brake_RL/RR', '└─ Cameras ─ Cam_Cockpit · Cam_Chase · Cam_TV'];
 
 document.getElementById('sheet')!.innerHTML = `
 <header class="tb">
-  <div><b>FORMULA CAREER</b><h1>FC01 <span>MASTER ENGINEERING DESIGN BLUEPRINT</span></h1></div>
+  <div><b>FORMULA CAREER</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM</span></h1>
+  <p class="sub">Desenho técnico milimétrico · vista explodida dos componentes · sequência de montagem · escala gráfica · mm</p></div>
   <div class="stamp">CONCEITUAL<br/><small>PENDENTE DE VALIDAÇÃO</small></div>
 </header>
-<section class="p hero"><i>A</i><h2>HERO 3D</h2><img src="${heroImg}" alt="FC01 em perspectiva 3/4"/></section>
-<section class="p spec"><i>L</i><h2>ESPECIFICAÇÕES CONCEITUAIS</h2>
+<section class="p ortho"><h2>ARQUITETURA DIMENSIONAL · 4 VISTAS</h2>
+  <div class="view"><img src="${side}"/>${sideSvg}</div>
+  <div class="view"><img src="${top}"/>${topSvg}</div>
+  <div class="pair"><figure><img src="${front}"/><figcaption>FRONTAL</figcaption></figure><figure><img src="${rear}"/><figcaption>TRASEIRA</figcaption></figure></div>
+</section>
+<section class="p ex"><h2>MONTAGEM EXPLODIDA ISOMÉTRICA</h2><div class="exwrap"><img src="${explodedImg}"/>${exSvg}</div></section>
+<section class="p hero"><h2>EVO-26 · RENDER DO MODELO DO JOGO</h2><img src="${heroImg}" alt="EVO-26 em perspectiva 3/4"/></section>
+<section class="p spec"><h2>ESPECIFICAÇÕES CONCEITUAIS</h2>
   <table>${specs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
   <p class="note">Modelo do jogo medido: ${mm(size.z)} × ${mm(size.x)} × ${mm(size.y)} mm (C × L × A). Cotas são alvos de desenvolvimento, não medidas homologadas.</p>
 </section>
-<section class="p ortho"><i>B</i><h2>ORTOGRAFIA · LATERAL E SUPERIOR <small>escala gráfica 1 m = ${S} px · mm</small></h2>
-  <div class="view"><img src="${side}"/>${sideSvg}</div>
-  <div class="view"><img src="${top}"/>${topSvg}</div>
+<section class="p mx"><h2>MATRIZ DE COMPONENTES E ESPECIFICAÇÕES</h2>
+  <div class="matrix">${MATRIX.map(([g, items]) => `<div class="grp"><h3>${g}</h3>${items.map(([n, d]) => `<div class="it"><span>${n}</span><em>${d}</em></div>`).join('')}</div>`).join('')}</div>
 </section>
-<section class="p fr"><i>B</i><h2>FRONTAL · TRASEIRA</h2><div class="pair"><img src="${front}"/><img src="${rear}"/></div></section>
-<section class="p ex"><i>D</i><h2>VISTA EXPLODIDA <small>conjuntos separados</small></h2><img src="${explodedImg}"/></section>
-<section class="p cp"><i>J</i><h2>COCKPIT · VISÃO DO PILOTO</h2><img src="${cockpitImg}"/><p class="note">Volante: display central, LEDs de troca, marcha, delta, botões de configuração.</p></section>
-<section class="p dr"><i>J</i><h2>PILOTO</h2><img src="${driverImg}"/></section>
-<section class="p mt"><i>K</i><h2>MATERIAIS</h2><div class="sw">${mats.map(([n, b]) => `<div><span style="background:${b}"></span>${n}</div>`).join('')}</div></section>
-<section class="p tr"><i>13</i><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
-<footer class="tb foot"><span>PROJETO FC01 · GERAÇÃO 1 · FC V8</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. A</span></footer>`;
+<section class="p st"><h2>PROTOCOLO DE MONTAGEM · S-01 A S-08</h2>
+  <ol>${STEPS.map(([k, t]) => `<li><b>${k}</b><span>${t}</span></li>`).join('')}</ol>
+</section>
+<section class="p cp"><h2>COCKPIT · VISÃO DO PILOTO</h2><img src="${cockpitImg}"/></section>
+<section class="p dr"><h2>PILOTO</h2><img src="${driverImg}"/></section>
+<section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
+<footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
 renderer.dispose();
 document.body.dataset.ready = '1';

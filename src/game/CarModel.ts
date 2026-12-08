@@ -17,15 +17,19 @@ export interface WheelDisplay {
   delta: string;
 }
 
-// FC01 (cotas conceituais): comprimento 5.200, entre-eixos 3.150, bitolas 1.650 / 1.600,
-// pneus 305/680 R18 (diant.) e 405/700 R18 (tras.). Unidades em metros; +z = frente.
-const FRONT_Z = 1.575;
-const REAR_Z = -1.575;
-const TRACK_F = 0.825;
-const TRACK_R = 0.8;
-const R_FRONT = 0.34;
-const R_REAR = 0.35;
-export const TYRE_RADIUS = 0.345;
+// EVO-26 (cotas conceituais): comprimento 5.630, entre-eixos 3.400, largura 2.000,
+// balanços 1.229 (diant.) / 1.005 (tras.), bitolas 1.600 / 1.550, rodas 18" com pneus de
+// 720 mm de diâmetro (355 mm de largura na frente, 405 mm atrás). Metros; +z = frente.
+export const EVO = { length: 5630, width: 2000, height: 970, wheelbase: 3400, trackF: 1600, trackR: 1550, overF: 1229, overR: 1005, tyreD: 720, tyreWF: 355, tyreWR: 405 };
+const FRONT_Z = 1.7;
+const REAR_Z = -1.7;
+const TRACK_F = 0.8;
+const TRACK_R = 0.775;
+const R_FRONT = 0.36;
+const R_REAR = 0.36;
+const W_FRONT = 0.355;
+const W_REAR = 0.405;
+export const TYRE_RADIUS = 0.36;
 
 export class CarModel {
   readonly group = new THREE.Group();
@@ -59,13 +63,13 @@ export class CarModel {
     const rbox = (w: number, h: number, d: number, rad = 0.1) => new RoundedBoxGeometry(w, h, d, 4, Math.min(rad, w / 2 - 0.001, h / 2 - 0.001));
 
     // assoalho e chassi
-    add(new THREE.BoxGeometry(1.5, 0.04, 3.5), carbon, [0, 0.07, -0.25]);
+    add(new THREE.BoxGeometry(1.6, 0.04, 3.7), carbon, [0, 0.07, -0.25]);
     add(new THREE.BoxGeometry(0.05, 0.05, 3.4), carbon, [0.76, 0.08, -0.25]);
     add(new THREE.BoxGeometry(0.05, 0.05, 3.4), carbon, [-0.76, 0.08, -0.25]);
     add(rbox(0.74, 0.5, 2.1, 0.16), paint, [0, 0.37, 0.55]);
     // bico
-    add(new THREE.CylinderGeometry(0.08, 0.24, 1.75, 20), paint, [0, 0.3, 1.92], [Math.PI / 2 + 0.07, 0, 0], [1.45, 1, 0.62]);
-    add(new THREE.CylinderGeometry(0.03, 0.09, 1.2, 12), accent, [0, 0.36, 2.05], [Math.PI / 2 + 0.07, 0, 0], [1.2, 1, 0.5]);
+    add(new THREE.CylinderGeometry(0.08, 0.24, 1.95, 20), paint, [0, 0.3, 1.95], [Math.PI / 2 + 0.07, 0, 0], [1.45, 1, 0.62]);
+    add(new THREE.CylinderGeometry(0.03, 0.09, 1.2, 12), accent, [0, 0.36, 2.1], [Math.PI / 2 + 0.07, 0, 0], [1.2, 1, 0.5]);
     // cockpit
     add(rbox(0.5, 0.12, 0.8, 0.05), dark, [0, 0.6, 0.32]);
     add(rbox(0.66, 0.08, 0.3, 0.03), paint, [0, 0.62, 0.86]);
@@ -84,7 +88,7 @@ export class CarModel {
     // tampa do motor + entrada de ar + barbatana
     add(rbox(0.36, 0.4, 0.62, 0.12), paint, [0, 0.82, -0.28]);
     add(rbox(0.22, 0.16, 0.04, 0.04), dark, [0, 0.9, 0.04]);
-    add(new THREE.CylinderGeometry(0.1, 0.3, 1.75, 20), paint, [0, 0.58, -1.25], [-Math.PI / 2, 0, 0], [1.4, 1, 1.25]);
+    add(new THREE.CylinderGeometry(0.1, 0.3, 1.95, 20), paint, [0, 0.58, -1.35], [-Math.PI / 2, 0, 0], [1.4, 1, 1.25]);
     add(new THREE.BoxGeometry(0.02, 0.26, 1.2), accent, [0, 0.88, -1.1], [0.05, 0, 0]);
     // halo
     const ring = new THREE.CatmullRomCurve3([
@@ -94,21 +98,22 @@ export class CarModel {
     const pylon = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.95, 0.6), new THREE.Vector3(0, 0.82, 0.8), new THREE.Vector3(0, 0.63, 0.95)]);
     add(new THREE.TubeGeometry(pylon, 12, 0.03, 8), titanium, [0, 0, 0]);
     // asa dianteira
-    add(new THREE.BoxGeometry(1.95, 0.025, 0.45), carbon, [0, 0.1, 2.6]);
-    add(new THREE.BoxGeometry(1.8, 0.02, 0.24), accent, [0, 0.17, 2.44], [-0.35, 0, 0]);
-    add(new THREE.BoxGeometry(1.7, 0.02, 0.18), paint, [0, 0.24, 2.36], [-0.55, 0, 0]);
-    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.26, 0.62), paint, [sx * 0.98, 0.18, 2.53]);
+    add(new THREE.BoxGeometry(2.0, 0.025, 0.5), carbon, [0, 0.1, 2.68]);
+    add(new THREE.BoxGeometry(1.8, 0.02, 0.24), accent, [0, 0.17, 2.52], [-0.35, 0, 0]);
+    add(new THREE.BoxGeometry(1.7, 0.02, 0.18), paint, [0, 0.24, 2.44], [-0.55, 0, 0]);
+    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.28, 0.66), paint, [sx * 0.985, 0.18, 2.6]);
     // asa traseira
-    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.56, 0.68), carbon, [sx * 0.5, 0.74, -2.03]);
-    add(new THREE.BoxGeometry(1.0, 0.03, 0.34), paint, [0, 0.77, -2.0], [0.18, 0, 0]);
-    add(new THREE.BoxGeometry(1.0, 0.025, 0.22), accent, [0, 0.93, -2.11], [0.5, 0, 0]);
-    add(new THREE.BoxGeometry(0.06, 0.42, 0.16), carbon, [0, 0.54, -1.92]);
-    add(new THREE.BoxGeometry(0.95, 0.02, 0.14), carbon, [0, 0.44, -2.08]);
-    add(new THREE.BoxGeometry(1.0, 0.18, 0.45), carbon, [0, 0.14, -1.9], [-0.25, 0, 0]);
-    add(new THREE.BoxGeometry(0.12, 0.06, 0.03), this.rainLight, [0, 0.34, -2.1]);
+    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.025, 0.56, 0.68), carbon, [sx * 0.5, 0.74, -2.33]);
+    add(new THREE.BoxGeometry(1.0, 0.03, 0.34), paint, [0, 0.77, -2.42], [0.18, 0, 0]);
+    add(new THREE.BoxGeometry(1.0, 0.025, 0.22), accent, [0, 0.93, -2.53], [0.5, 0, 0]);
+    add(new THREE.BoxGeometry(0.06, 0.42, 0.16), carbon, [0, 0.54, -2.3]);
+    add(new THREE.BoxGeometry(0.06, 0.3, 0.5), carbon, [0, 0.52, -2.05]);
+    add(new THREE.BoxGeometry(0.95, 0.02, 0.14), carbon, [0, 0.44, -2.5]);
+    add(new THREE.BoxGeometry(1.05, 0.2, 0.6), carbon, [0, 0.15, -2.15], [-0.25, 0, 0]);
+    add(new THREE.BoxGeometry(0.12, 0.06, 0.03), this.rainLight, [0, 0.34, -2.46]);
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
-    num.position.set(0, 0.405, 1.55); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
+    num.position.set(0, 0.405, 1.7); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
     for (const sx of [1, -1]) {
       const side = num.clone();
       side.position.set(sx * 0.29, 0.75, -0.6); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
@@ -116,7 +121,7 @@ export class CarModel {
     }
 
     // rodas
-    for (const [z, width, R, TRACK_X] of [[FRONT_Z, 0.27, R_FRONT, TRACK_F], [REAR_Z, 0.33, R_REAR, TRACK_R]] as const) {
+    for (const [z, width, R, TRACK_X] of [[FRONT_Z, W_FRONT, R_FRONT, TRACK_F], [REAR_Z, W_REAR, R_REAR, TRACK_R]] as const) {
       for (const sx of [1, -1]) {
         const pivot = new THREE.Group();
         pivot.position.set(sx * TRACK_X, R, z);
@@ -124,7 +129,7 @@ export class CarModel {
         pivot.add(spin);
         add(new THREE.CylinderGeometry(R, R, width, 36), rubber, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
         add(new THREE.TorusGeometry(R - 0.005, 0.03, 8, 36), rubber, [sx * width / 2, 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
-        add(new THREE.CylinderGeometry(0.235, 0.235, width + 0.01, 24), rim, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
+        add(new THREE.CylinderGeometry(0.24, 0.24, width + 0.01, 24), rim, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
         add(new THREE.TorusGeometry(0.29, 0.012, 6, 36), this.mat(new THREE.MeshStandardMaterial({ color: 0xe8352e, roughness: 0.5 })), [sx * (width / 2 + 0.006), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
         add(new THREE.CylinderGeometry(0.06, 0.06, width + 0.03, 6), carbon, [0, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
         for (let k = 0; k < 5; k++) {

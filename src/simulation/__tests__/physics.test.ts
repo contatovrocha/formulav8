@@ -17,7 +17,7 @@ describe('FormulaVehicle (hipóteses documentadas em docs/FISICA.md)', () => {
     const s = run(60, { throttle: 1, brake: 0, steering: 0 });
     expect(s.speed * 3.6).toBeGreaterThan(300);
     expect(s.speed * 3.6).toBeLessThan(360);
-    expect(s.gear).toBe(7);
+    expect(s.gear).toBe(8);
   });
 
   it('0-100 km/h entre 2 e 4 s', () => {
