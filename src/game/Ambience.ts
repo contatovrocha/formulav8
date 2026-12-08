@@ -188,12 +188,18 @@ export class Helicopter {
   }
   private readonly vel = new THREE.Vector3();
   private following = false;
+  /** 0..1 o quanto está na passagem rasante. */
+  low = 0;
   /**
    * Segue um carro como helicóptero de transmissão: fica atrás e ao lado, a ~55 m de altura,
    * com voo suave (sem teleporte ao trocar de alvo).
    */
   follow(target: THREE.Vector3, heading: number, dt: number, time: number): void {
-    const back = 38, side = 28, alt = 52 + Math.sin(time * 0.4) * 4;
+    // de tempos em tempos (~a cada 50 s) desce para uma passagem rasante a ~14 m, bem mais perto
+    const cyc = (time % 50) / 50;
+    const low = THREE.MathUtils.smoothstep(cyc, 0.62, 0.72) * (1 - THREE.MathUtils.smoothstep(cyc, 0.86, 0.96));
+    this.low = low;
+    const back = 38 - 22 * low, side = 28 - 14 * low, alt = (52 + Math.sin(time * 0.4) * 4) * (1 - low) + (14 + Math.sin(time * 0.9) * 2) * low;
     const want = new THREE.Vector3(target.x - Math.sin(heading) * back + Math.cos(heading) * side, alt, target.z - Math.cos(heading) * back - Math.sin(heading) * side);
     if (!this.following) { this.group.position.copy(want); this.following = true; }
     const k = 1 - Math.exp(-dt * 0.9);

@@ -93,11 +93,41 @@ export function asphaltTexture() {
 
 export function grassTexture() {
   return canvasTexture(1024, 1024, (ctx, w, h) => {
-    ctx.fillStyle = '#46732f';
-    ctx.fillRect(0, 0, w / 2, h);
-    ctx.fillStyle = '#3c6629';
-    ctx.fillRect(w / 2, 0, w / 2, h);
-    noise(ctx, w, h, 160000, ['#335a22', '#4f7f37', '#5a8a3c', '#2f5320', '#628f45', '#3f6b2b'], 2, 11);
+    // faixas de corte do cortador (claro/escuro), manchas e folhas
+    ctx.fillStyle = '#4a7a31'; ctx.fillRect(0, 0, w / 2, h);
+    ctx.fillStyle = '#3a6526'; ctx.fillRect(w / 2, 0, w / 2, h);
+    const r = rand(11);
+    for (let i = 0; i < 70; i++) {
+      ctx.fillStyle = `rgba(${r() > 0.5 ? '95,120,50' : '30,60,20'},${0.05 + r() * 0.08})`;
+      ctx.beginPath(); ctx.ellipse(r() * w, r() * h, 30 + r() * 120, 20 + r() * 80, r() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+    noise(ctx, w, h, 140000, ['#335a22', '#4f7f37', '#5a8a3c', '#2f5320', '#628f45', '#3f6b2b', '#6e9a4c'], 1.6, 11);
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 26000; i++) { // folhas de grama
+      const x = r() * w, y = r() * h; const l = 2 + r() * 4;
+      ctx.strokeStyle = ['#5d8f3e', '#2c4f1d', '#73a050', '#3c6a28'][Math.floor(r() * 4)];
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (r() - 0.5) * 2, y - l); ctx.stroke();
+    }
+  });
+}
+
+/** Caixa de brita de piçarra: cascalho laterítico alaranjado, pedras soltas e sulcos. */
+export function gravelTexture() {
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = '#a8673a'; ctx.fillRect(0, 0, w, h);
+    const r = rand(33);
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = `rgba(${r() > 0.5 ? '190,130,80' : '110,60,30'},${0.08 + r() * 0.1})`;
+      ctx.beginPath(); ctx.ellipse(r() * w, r() * h, 40 + r() * 140, 20 + r() * 70, r() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+    const stones = ['#c58a57', '#8e5129', '#d9a273', '#6f3d1e', '#b97a46', '#e3b58a', '#5a311a', '#9c6b48'];
+    for (let i = 0; i < 52000; i++) {
+      const x = r() * w, y = r() * h, s = 1 + r() * 3.2;
+      ctx.fillStyle = 'rgba(40,20,8,0.35)'; ctx.beginPath(); ctx.ellipse(x + 0.8, y + 0.9, s, s * 0.75, 0, 0, Math.PI * 2); ctx.fill(); // sombra
+      ctx.fillStyle = stones[Math.floor(r() * stones.length)];
+      ctx.beginPath(); ctx.ellipse(x, y, s, s * (0.6 + r() * 0.3), r() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 9; i++) { ctx.fillStyle = 'rgba(70,35,15,0.10)'; ctx.fillRect(0, r() * h, w, 3 + r() * 8); } // marcas do rastelo
   });
 }
 
@@ -139,19 +169,31 @@ export function fenceTexture() {
 }
 
 export function crowdTexture() {
-  return canvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#1c1f24';
-    ctx.fillRect(0, 0, w, h);
+  return canvasTexture(1024, 512, (ctx, w, h) => {
+    // degraus de concreto com pessoas: cabelo, rosto, camiseta com sombra, braços erguidos,
+    // bonés, alguns em pé, bandeiras e cadeiras vazias
+    ctx.fillStyle = '#2a2d33'; ctx.fillRect(0, 0, w, h);
     const r = rand(21);
-    const shirts = ['#c8262d', '#f2f2f2', '#2457c5', '#f5c518', '#222', '#e86f2c', '#1d9a6c', '#8b1d2c', '#ffffff'];
-    for (let y = 8; y < h; y += 16) {
-      for (let x = 4; x < w; x += 9) {
-        if (r() < 0.12) continue;
-        const ox = x + (r() - 0.5) * 3;
-        ctx.fillStyle = shirts[Math.floor(r() * shirts.length)];
-        ctx.fillRect(ox - 3, y, 7, 8);
-        ctx.fillStyle = r() > 0.5 ? '#e0b48f' : '#8a5a3c';
-        ctx.beginPath(); ctx.arc(ox, y - 2, 3, 0, Math.PI * 2); ctx.fill();
+    const shirts = ['#c8262d', '#f2f2f2', '#2457c5', '#f5c518', '#222', '#e86f2c', '#1d9a6c', '#8b1d2c', '#ffffff', '#5b6b7d', '#ff7aa8', '#0f2a5c'];
+    const skins = ['#f1c7a3', '#e0b48f', '#c48b62', '#8a5a3c', '#5e3b26'];
+    const hair = ['#1b1410', '#3b2a1e', '#6b4a2e', '#c9a36a', '#222', '#8d8d8d'];
+    const row = 32;
+    for (let y = 0; y < h; y += row) {
+      ctx.fillStyle = '#3d4148'; ctx.fillRect(0, y + row - 7, w, 7); // degrau
+      ctx.fillStyle = '#1d2025'; ctx.fillRect(0, y + row - 8, w, 1);
+      for (let x = 6; x < w; x += 15) {
+        const ox = x + (r() - 0.5) * 4;
+        if (r() < 0.08) { ctx.fillStyle = '#7a1f24'; ctx.fillRect(ox - 5, y + 14, 10, 10); continue; } // cadeira vazia
+        const stand = r() < 0.25 ? -5 : 0; const by = y + 12 + stand;
+        const shirt = shirts[Math.floor(r() * shirts.length)];
+        ctx.fillStyle = shirt; ctx.beginPath(); ctx.roundRect(ox - 6, by + 6, 12, 14, 3); ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(ox + 2, by + 7, 4, 13);
+        const skin = skins[Math.floor(r() * skins.length)];
+        if (r() < 0.22) { ctx.strokeStyle = skin; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(ox - 5, by + 8); ctx.lineTo(ox - 8, by - 4); ctx.moveTo(ox + 5, by + 8); ctx.lineTo(ox + 8, by - 4); ctx.stroke(); }
+        ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(ox, by + 1, 4.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = hair[Math.floor(r() * hair.length)]; ctx.beginPath(); ctx.arc(ox, by - 0.5, 4.5, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+        if (r() < 0.15) { ctx.fillStyle = shirts[Math.floor(r() * shirts.length)]; ctx.fillRect(ox - 5, by - 4, 10, 3); ctx.fillRect(ox - 1, by - 3, 7, 2); } // boné
+        if (r() < 0.03) { const fc = shirts[Math.floor(r() * 8)]; ctx.fillStyle = '#ccc'; ctx.fillRect(ox + 6, by - 18, 1.5, 24); ctx.fillStyle = fc; ctx.fillRect(ox + 7, by - 18, 16, 10); } // bandeira
       }
     }
   });

@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import {
-  armcoTexture, asphaltTexture, checkerTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
+  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
 export const KERB_WIDTH = 1.6;
+/** Caixa de brita (piçarra) nas curvas: de GRAVEL_FROM a GRAVEL_TO metros além da zebra. */
+export const GRAVEL_FROM = 3.5;
+export const GRAVEL_TO = 14;
 export const WALL_OFFSET = 19;
 
 export interface TrackSample {
@@ -238,8 +241,15 @@ export class Track {
 
     const runoffMat = new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, roughness: 0.95, ...off(1) });
     const runEdge = HALF_WIDTH + KERB_WIDTH;
-    this.group.add(this.ribbon(() => runEdge, (s) => Math.min(s.wallL - 1, runEdge + 9), 0.015, 1 / 14, runoffMat, (s) => s.corner));
-    this.group.add(this.ribbon((s) => -Math.min(s.wallR - 1, runEdge + 9), () => -runEdge, 0.015, 1 / 14, runoffMat, (s) => s.corner));
+    // escape: faixa de asfalto colada na zebra e depois caixa de brita de piçarra até o muro
+    const gEdge = runEdge + GRAVEL_FROM;
+    this.group.add(this.ribbon(() => runEdge, (s) => Math.min(s.wallL - 1, gEdge), 0.015, 1 / 14, runoffMat, (s) => s.corner));
+    this.group.add(this.ribbon((s) => -Math.min(s.wallR - 1, gEdge), () => -runEdge, 0.015, 1 / 14, runoffMat, (s) => s.corner));
+    const gravel = gravelTexture(); gravel.repeat.set(1.2, 1); gravel.anisotropy = 8;
+    const gravelN = normalFromNoise(512, 41, 9, 0); gravelN.repeat.set(4, 4);
+    const gravelMat = new THREE.MeshStandardMaterial({ map: gravel, normalMap: gravelN, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 1, color: this.wet ? 0x8a6a55 : 0xffffff, ...off(1) });
+    this.group.add(this.ribbon(() => gEdge, (s) => Math.max(gEdge + 0.5, Math.min(s.wallL - 0.6, runEdge + GRAVEL_TO)), 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallL - 1 > gEdge + 1));
+    this.group.add(this.ribbon((s) => -Math.max(gEdge + 0.5, Math.min(s.wallR - 0.6, runEdge + GRAVEL_TO)), () => -gEdge, 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallR - 1 > gEdge + 1));
 
     const lineMat = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, roughness: 0.6, ...off(2) });
     this.group.add(this.ribbon(() => HALF_WIDTH - 0.5, () => HALF_WIDTH - 0.2, 0.03, 1, lineMat));

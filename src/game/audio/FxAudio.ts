@@ -25,6 +25,7 @@ export interface FxState {
   speed: number;    // m/s
   scrape: number;   // 0..1 raspando no muro
   wet: boolean;
+  heli: number;     // distância do helicóptero até a câmera (m)
 }
 
 export class FxAudio {
@@ -36,6 +37,8 @@ export class FxAudio {
   private readonly scrapeGain: GainNode;
   private readonly rainGain: GainNode;
   private readonly rfGain: GainNode;
+  private readonly heliGain: GainNode;
+  private readonly heliLp: BiquadFilterNode;
   private readonly white: AudioBuffer;
   private readonly sources: AudioScheduledSourceNode[] = [];
   private speaking = false;
@@ -75,6 +78,25 @@ export class FxAudio {
     this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
     this.loop(pink, 1.05).connect(rainHp).connect(this.rainGain).connect(this.out);
 
+    // helicóptero: batida das pás (ruído grave modulado a ~19 Hz: 4 pás × ~4,8 voltas/s),
+    // ronco do rotor e assobio da turbina; o filtro fecha e o volume cai com a distância
+    this.heliLp = ctx.createBiquadFilter(); this.heliLp.type = 'lowpass'; this.heliLp.frequency.value = 800;
+    this.heliGain = ctx.createGain(); this.heliGain.gain.value = 0;
+    this.heliLp.connect(this.heliGain).connect(this.out);
+    const slapBp = ctx.createBiquadFilter(); slapBp.type = 'bandpass'; slapBp.frequency.value = 180; slapBp.Q.value = 0.8;
+    const slap = ctx.createGain(); slap.gain.value = 0.55;
+    this.loop(pink, 0.8).connect(slapBp).connect(slap).connect(this.heliLp);
+    const blade = ctx.createOscillator(); blade.type = 'sawtooth'; blade.frequency.value = 19.2;
+    const bladeShape = ctx.createWaveShaper(); const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.pow(Math.max(0, x), 6) * 1.6 - 0.1; } // pancada curta por pá
+    bladeShape.curve = curve;
+    const bladeAmt = ctx.createGain(); bladeAmt.gain.value = 0.9;
+    blade.connect(bladeShape).connect(bladeAmt).connect(slap.gain); blade.start(); this.sources.push(blade);
+    const thump = ctx.createOscillator(); thump.type = 'triangle'; thump.frequency.value = 38.4;
+    const thumpG = ctx.createGain(); thumpG.gain.value = 0.35; thump.connect(thumpG).connect(this.heliLp); thump.start(); this.sources.push(thump);
+    const turb = ctx.createOscillator(); turb.frequency.value = 2950;
+    const turbG = ctx.createGain(); turbG.gain.value = 0.02; turb.connect(turbG).connect(this.heliLp); turb.start(); this.sources.push(turb);
+
     // chiado de rádio (UHF em banda estreita) enquanto o engenheiro fala
     const rfBp = ctx.createBiquadFilter(); rfBp.type = 'bandpass'; rfBp.frequency.value = 1700; rfBp.Q.value = 1.2;
     this.rfGain = ctx.createGain(); this.rfGain.gain.value = 0;
@@ -95,6 +117,9 @@ export class FxAudio {
     this.kerbGain.gain.setTargetAtTime(st.kerb * Math.min(1, st.speed / 30) * 0.5, t, 0.02);
     this.scrapeGain.gain.setTargetAtTime(st.scrape * 0.35, t, 0.02);
     this.rainGain.gain.setTargetAtTime(st.wet ? 0.16 : 0, t, 0.5);
+    const hd = Math.max(8, st.heli);
+    this.heliGain.gain.setTargetAtTime(Math.min(0.9, 26 / hd) ** 1.6 * 0.9, t, 0.15);
+    this.heliLp.frequency.setTargetAtTime(Math.max(260, 4200 * Math.min(1, 30 / hd)), t, 0.15);
   }
 
   /** Explosão da torcida (0..1): largada, passagem em frente à arquibancada, bandeirada. */

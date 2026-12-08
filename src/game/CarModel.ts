@@ -284,7 +284,7 @@ export class CarModel {
   private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>): void {
     // carbono do GLB: trama fina e mais escura (como no render do Blender)
     const c0 = base.carbon as THREE.MeshPhysicalMaterial;
-    const carbon = this.mat(c0.clone()); carbon.color.set(0x4a4f57); carbon.roughness = 0.38; carbon.normalScale.set(0.25, 0.25);
+    const carbon = this.mat(c0.clone()); carbon.color.set(0x3e434a); carbon.roughness = 0.5; carbon.envMapIntensity = 0.6; carbon.normalScale.set(0.25, 0.25);
     const mats: Record<string, THREE.Material> = {
       ...base, carbon,
       sidewall: this.mat(new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.7 })),
@@ -410,7 +410,7 @@ export function bakedCar(look: CarLook, shadows: boolean): { group: THREE.Group;
   const lite = (m: THREE.Material): THREE.Material => {
     // rivais: PBR padrão (sem verniz/sheen), bem mais barato por pixel
     if (!(m instanceof THREE.MeshPhysicalMaterial)) return m;
-    const c = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, metalness: m.metalness, roughness: Math.max(0.2, m.roughness - 0.08), emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
+    const c = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, metalness: m.metalness, roughness: m.map ? m.roughness : Math.max(0.2, m.roughness - 0.08), envMapIntensity: m.envMapIntensity, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
     cheap.push(c); return c;
   };
   for (const [m0, list] of byMat) {

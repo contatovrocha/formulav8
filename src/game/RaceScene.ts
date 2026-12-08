@@ -3,7 +3,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { InputController } from './InputController';
 import { DEFAULT_SETUP, FormulaVehicle, setupCoefficients, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SurfaceEnv, VehicleState } from '../simulation/types';
-import { HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } from './Track';
+import { GRAVEL_FROM, GRAVEL_TO, HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } from './Track';
 import { CarModel, bakedCar, type CarLook } from './CarModel';
 import { makeFigure } from './Figure';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
@@ -170,6 +170,7 @@ export class RaceScene {
   private kRoll = 0; private kRollV = 0;
   private kPitch = 0; private kPitchV = 0;
   private kerbSide = 0;
+  private onGravel = false;
   private kerbPhase = 0;
   private kerbWas = false;
   // rádio
@@ -548,7 +549,11 @@ export class RaceScene {
     if (onKerb) env.grip = 0.93;
     this.onKerb = onKerb;
     this.kerbSide = onKerb ? Math.sign(q.lateral) : 0;
-    if (this.offTrack) {
+    this.onGravel = q.sample.corner && absLat > HALF_WIDTH + KERB_WIDTH + GRAVEL_FROM && absLat < HALF_WIDTH + KERB_WIDTH + GRAVEL_TO;
+    if (this.onGravel) {
+      // brita: o carro afunda nas pedras, perde aderência e é freado forte
+      env.grip = 0.55; env.extraDrag = 4 + 0.006 * this.state.speed ** 2;
+    } else if (this.offTrack) {
       if (runoff) { env.grip = 0.85; env.extraDrag = 0.5; }
       else { env.grip = 0.5; env.extraDrag = 2.5 + 0.004 * this.state.speed ** 2; }
     }
@@ -851,6 +856,10 @@ export class RaceScene {
         this.kPitchV += (Math.random() - 0.5) * 0.25 * a;
       }
     }
+    if (this.onGravel && v > 2) { // pedras: trepidação contínua
+      const a = Math.min(1, v / 30) * dt * 60;
+      this.heaveV += (Math.random() - 0.4) * 0.05 * a; this.kRollV += (Math.random() - 0.5) * 0.2 * a; this.kPitchV += (Math.random() - 0.5) * 0.12 * a;
+    }
     const spring = (x: number, xv: number, w: number, z: number, target = 0): [number, number] => {
       const acc = -w * w * (x - target) - 2 * z * w * xv;
       xv += acc * dt; return [x + xv * dt, xv];
@@ -890,7 +899,7 @@ export class RaceScene {
     // fumaça de pneu: largada (patinagem leve) e travadas
     const launch = this.phase === 'racing' && this.simTime - this.sessionStart < 1.6 && this.throttle > 0.5 && this.session.kind === 'race';
     const slip = Math.abs(this.state.slip ?? 0);
-    const smokeRate = (launch ? 18 : 0) + (slip > 0.2 && speed > 5 ? 60 * slip : 0) + (this.impactQueued > 0 ? 80 : 0);
+    const smokeRate = (launch ? 18 : 0) + (slip > 0.2 && speed > 5 ? 60 * slip : 0) + (this.impactQueued > 0 ? 80 : 0) + (this.onGravel && speed > 4 ? 40 + speed * 2 : 0);
     this.emitBurst(this.smoke, smokeRate, dt, () => {
       const p = local((Math.random() < 0.5 ? 1 : -1) * 0.78, 0.25, -1.7);
       this.tmpV.set((Math.random() - 0.5) * 1.5, 0.3 + Math.random() * 0.8, (Math.random() - 0.5) * 1.5).addScaledVector(forward, s.speed * 0.2);
@@ -986,7 +995,7 @@ export class RaceScene {
     this.lastPhase = this.phase;
     this.excite = Math.max(this.phase === 'lights' ? 0.4 : 0, this.excite - dt * 0.35);
     this.track.update(this.simTime, this.excite);
-    this.fx?.update({ crowd, kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet });
+    this.fx?.update({ crowd, kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet, heli: this.heli ? this.heli.group.position.distanceTo(this.camera.position) : 9999 });
     this.scrape = Math.max(0, this.scrape - dt * 6);
   }
 
