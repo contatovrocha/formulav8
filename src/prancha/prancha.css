@@ -55,3 +55,5 @@ figure{margin:0}figcaption{font:10px Michroma;letter-spacing:2px;text-align:cent
 .tr pre{font:13px/1.5 ui-monospace,Menlo,monospace;color:var(--ink);margin:0;white-space:pre}
 .foot{border-top:2px solid var(--line);border-bottom:0;padding-top:10px;font-size:14px;color:#a9bde6}
 @media (max-width:1100px){#sheet>*{grid-column:1/-1!important}.matrix{grid-template-columns:1fr 1fr}}
+
+.revb{grid-column:1/13}.revb pre{font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--ink);margin:0;white-space:pre-wrap}

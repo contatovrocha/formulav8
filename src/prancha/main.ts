@@ -158,7 +158,7 @@ const specs: [string, string][] = [
   ['Balanço dianteiro', `${nf(SPEC.overF)} mm`], ['Balanço traseiro', `${nf(SPEC.overR)} mm (a prancha cita 1.095; somaria 5.724)`],
   ['Unidade de potência', 'V6 1,6 L turbo híbrida · 720 × 610 × 580 mm'], ['Câmbio', 'Sequencial de 8 marchas · carcaça 580 × 440 mm'],
   ['Freios', 'Carbono-carbono · 270 mm Ø'], ['Rodas e pneus', '720 mm Ø · 365 mm D / 405 mm T'],
-  ['Pintura', 'Carbono aparente + azul-marinho (#111827 a #1E293B) · bico e entrada do airbox amarelo sólido (#FFD700) · número 26'],
+  ['Pintura', 'Carbono aparente + azul-marinho (#111827 a #1E293B) · ponta do bico (B-02) e entrada do airbox em amarelo sólido (#FFD700) · número 26'],
   ['No jogo (simulação)', '552 kW · 800 kg · corte a 12.000 rpm — parâmetros de jogabilidade, não da prancha'],
 ];
 const MATRIX: [string, [string, string][]][] = [
@@ -181,9 +181,31 @@ const STEPS: [string, string][] = [
 ];
 const tree = ['EVO-26 (raiz · pivô no centro do eixo traseiro)', '├─ Monocoque', '│  ├─ Cockpit ─ SteeringWheel (pivô: coluna)', '│  ├─ Halo', '│  └─ Driver (pivô: quadril)', '├─ Bodywork ─ Sidepods · EngineCover · Mirrors', '├─ FrontWing (pivô: flap)', '├─ RearWing (pivô: DRS)', '├─ Floor ─ VenturiTunnels · Diffuser', '├─ PowerUnit ─ V6 · Turbo · ERS · Gearbox · Exhaust', '├─ FrontSuspension_L/R ─ Upright (pivô: esterço)', '│  └─ Wheel_FL/FR (pivô: cubo) ─ Brake_FL/FR', '├─ RearSuspension_L/R ─ Upright', '│  └─ Wheel_RL/RR (pivô: cubo) ─ Brake_RL/RR', '└─ Cameras ─ Cam_Cockpit · Cam_Chase · Cam_TV'];
 
+const REV_B = `{
+  "vehicle_id": "EVO-26", "revision": "B", "car_number": "26",
+  "status": "CONCEITUAL · pendente de validação (CFD/túnel não realizados)",
+  "geometry_lock_mm": { "total_length": 5630, "wheelbase": 3400, "front_overhang": 1229,
+    "rear_overhang": 1001, "wheel_diameter": 720, "tire_width_front": 365, "tire_width_rear": 405,
+    "brake_disc_diameter": 270,
+    "note": "1095 (rev. A) somaria 5724 mm; 5630 / 3400 / 1229 mantidos, traseiro = 1001" },
+  "livery_lock": { "bodywork": "carbono cru (sarja 2x2 sob verniz) + azul-marinho #111827–#1E293B",
+    "accents": "#FFD700 só na ponta do bico (B-02), boca do airbox e câmera T",
+    "tyre_marking": "anel amarelo de composto, sem texto",
+    "prohibited": ["logos de patrocinadores", "remodelar o chassi fora das cotas"] },
+  "changes_vs_rev_A": {
+    "B-02_nose": "seção larga e achatada (colher) descendo ao plano principal; ponta 140 mm de largura",
+    "B-01_front_wing": "4 elementos encadeados com fenda de 12 mm entre bordo de fuga e de ataque",
+    "B-07_sidepods": "entrada de radiador em fenda horizontal (letterbox) de 85 mm",
+    "B-10/11_suspension": "duplo A: braços dianteiro e traseiro convergem na manga; pushrod; barra de direção",
+    "B-14_brakes": "manga de titânio + tambor do duto em carbono; disco 270 mm visível por dentro, brilha ao frear",
+    "materials": "carbono com trama e verniz; pintura com verniz e brilho de seda" },
+  "dynamics_in_game": { "launch_squat": "arfagem na aceleração", "brake_dive": "mergulho do bico na freada",
+    "roll": "rolagem pela aceleração lateral", "kerb": "vibração + faíscas de titânio do assoalho" }
+}`;
+
 document.getElementById('sheet')!.innerHTML = `
 <header class="tb">
-  <div><b>FORMULA CAREER</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM</span></h1>
+  <div><b>FORMULA CAREER</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM · REV. B</span></h1>
   <p class="sub">Desenho técnico milimétrico · vista explodida · sequência de montagem · escala 1:10 (mm) · referência ISO 2768-mK</p></div>
   <div class="stamp">CONCEITUAL<br/><small>PENDENTE DE VALIDAÇÃO</small></div>
 </header>
@@ -207,6 +229,7 @@ document.getElementById('sheet')!.innerHTML = `
 <section class="p cp"><h2>COCKPIT · VISÃO DO PILOTO</h2><img src="${cockpitImg}"/></section>
 <section class="p dr"><h2>PILOTO</h2><img src="${driverImg}"/></section>
 <section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
+<section class="p revb"><h2>REVISÃO B · ESPECIFICAÇÃO ATUALIZADA (CÓDIGO)</h2><pre>${REV_B.replace(/</g, '&lt;')}</pre></section>
 <footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
 renderer.dispose();
 document.body.dataset.ready = '1';

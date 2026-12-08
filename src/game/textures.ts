@@ -242,3 +242,26 @@ export function marblesTexture() {
     }
   });
 }
+
+/** Trama de fibra de carbono 2×2 (sarja) + mapa de normais correspondente. */
+let carbonCache: { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } | null = null;
+export function carbonTextures() {
+  if (carbonCache) return carbonCache;
+  const S = 256, cell = 16;
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+  const n = document.createElement('canvas'); n.width = n.height = S; const h = n.getContext('2d')!;
+  for (let y = 0; y < S / cell; y++) for (let x = 0; x < S / cell; x++) {
+    const warp = ((x + y) >> 1) % 2 === 0; // sarja: muda a cada 2 células na diagonal
+    const grd = warp ? g.createLinearGradient(x * cell, 0, x * cell + cell, 0) : g.createLinearGradient(0, y * cell, 0, y * cell + cell);
+    grd.addColorStop(0, '#0d0f12'); grd.addColorStop(0.5, warp ? '#2a2e35' : '#20242a'); grd.addColorStop(1, '#0d0f12');
+    g.fillStyle = grd; g.fillRect(x * cell, y * cell, cell, cell);
+    const ng = warp ? h.createLinearGradient(x * cell, 0, x * cell + cell, 0) : h.createLinearGradient(0, y * cell, 0, y * cell + cell);
+    ng.addColorStop(0, warp ? 'rgb(60,128,255)' : 'rgb(128,60,255)'); ng.addColorStop(0.5, 'rgb(128,128,255)'); ng.addColorStop(1, warp ? 'rgb(196,128,255)' : 'rgb(128,196,255)');
+    h.fillStyle = ng; h.fillRect(x * cell, y * cell, cell, cell);
+  }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const normal = new THREE.CanvasTexture(n);
+  for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); t.anisotropy = 8; }
+  carbonCache = { map, normal };
+  return carbonCache;
+}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { numberTexture } from './textures';
+import { carbonTextures, numberTexture } from './textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
 
@@ -50,9 +50,11 @@ export class CarModel {
   readonly materials: THREE.Material[] = [];
 
   constructor(look: CarLook) {
-    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04, sheen: 0.15, sheenColor: new THREE.Color(look.color).offsetHSL(0, 0, 0.2) }));
     const accent = this.mat(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2', metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
-    const carbon = this.mat(new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.4, roughness: 0.45 }));
+    // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
+    const ct = carbonTextures();
+    const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35), metalness: 0.2, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06 }));
     const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6 }));
     const rubber = this.mat(new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 }));
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
@@ -73,9 +75,12 @@ export class CarModel {
     const smooth = (g: THREE.BufferGeometry, m: THREE.Material) => add(g, m, [0, 0, 0]);
     const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
 
-    // [02] bico 1.320 × 260 mm (dourado), de 2,929 m (ponta) até 1,609 m
-    smooth(loft([S(2.929, 0.03, 0.19, 0.22, { n: 2 }), S(2.86, 0.06, 0.17, 0.245), S(2.55, 0.088, 0.16, 0.3), S(2.2, 0.108, 0.17, 0.37),
-      S(1.9, 0.122, 0.18, 0.43), S(1.609, 0.13, 0.19, 0.48)], 36), gold);
+    // [02] bico 1.320 × 260 mm, de 2,929 m (ponta) até 1,609 m: largo e achatado (perfil "colher"),
+    // descendo até o plano principal da asa; só a ponta (B-02) em amarelo sólido
+    const noseKeys = (z0: number, z1: number) => [S(2.929, 0.07, 0.1, 0.17, { n: 3, nb: 4 }), S(2.88, 0.085, 0.1, 0.19, { n: 3, nb: 4 }), S(2.7, 0.098, 0.11, 0.235, { n: 3, nb: 4 }),
+      S(2.45, 0.108, 0.13, 0.295, { n: 3, nb: 3.5 }), S(2.15, 0.118, 0.15, 0.37, { n: 2.8 }), S(1.85, 0.126, 0.17, 0.435), S(1.609, 0.13, 0.19, 0.48)].filter((k) => k.z <= z0 + 1e-6 && k.z >= z1 - 1e-6);
+    smooth(loft([S(2.62, 0.1, 0.115, 0.252, { n: 3, nb: 4 }), ...noseKeys(2.45, 1.609)], 40), paint);
+    smooth(loft([...noseKeys(2.929, 2.7), S(2.6, 0.1005, 0.1145, 0.2525, { n: 3, nb: 4 })], 40), gold);
     // [04] monocoque 2.180 × 700 mm (1,609 → −0,571) e tampa do motor afinando em "garrafa de coca" até o câmbio
     smooth(loft([S(1.66, 0.135, 0.19, 0.485), S(1.3, 0.24, 0.15, 0.56, { n: 2.6 }), S(0.9, 0.31, 0.1, 0.62, { n: 3 }), S(0.5, 0.35, 0.09, 0.655, { n: 3.2 }),
       S(0.1, 0.35, 0.09, 0.66, { n: 3.2 }), S(-0.3, 0.34, 0.09, 0.69, { n: 3 }), S(-0.571, 0.3, 0.1, 0.69), S(-1.0, 0.23, 0.12, 0.62),
@@ -96,7 +101,7 @@ export class CarModel {
     for (const sx of [1, -1]) {
       smooth(loft([S(0.6, 0.13, 0.36, 0.6, { cx: sx * 0.5, n: 3, nb: 2.4 }), S(0.45, 0.18, 0.27, 0.62, { cx: sx * 0.52, n: 3 }), S(0.1, 0.19, 0.22, 0.6, { cx: sx * 0.52, n: 3 }),
         S(-0.4, 0.16, 0.2, 0.5, { cx: sx * 0.45 }), S(-0.85, 0.1, 0.2, 0.4, { cx: sx * 0.34 }), S(-0.99, 0.06, 0.21, 0.35, { cx: sx * 0.3 })], 40), paint);
-      smooth(loft([S(0.612, 0.1, 0.39, 0.575, { cx: sx * 0.5, n: 3 }), S(0.603, 0.11, 0.38, 0.585, { cx: sx * 0.5, n: 3 })], 28), dark);
+      smooth(loft([S(0.612, 0.12, 0.5, 0.585, { cx: sx * 0.51, n: 5, nb: 5 }), S(0.603, 0.13, 0.495, 0.59, { cx: sx * 0.51, n: 5, nb: 5 })], 28), dark);
       // retrovisor aerodinâmico em haste
       smooth(loft([S(0.86, 0.01, 0.75, 0.76, { cx: sx * 0.5 }), S(0.8, 0.07, 0.73, 0.78, { cx: sx * 0.5 }), S(0.7, 0.055, 0.735, 0.775, { cx: sx * 0.5 }), S(0.64, 0.01, 0.75, 0.76, { cx: sx * 0.5 })], 20), paint);
       add(new THREE.CylinderGeometry(0.01, 0.01, 0.2, 6), carbon, [sx * 0.42, 0.69, 0.76], [0, 0, sx * 1.0], [2, 1, 1]);
@@ -111,7 +116,12 @@ export class CarModel {
 
     // [01] asa dianteira: 2.009 mm de envergadura, 4 elementos com perfil invertido que sobem nas pontas
     const fwSpan = EVO.frontWing / 2000;
-    const fw = [{ c: 0.3, z: 2.915, y: 0.085, a: 0.06 }, { c: 0.2, z: 2.69, y: 0.125, a: 0.32 }, { c: 0.16, z: 2.56, y: 0.175, a: 0.55 }, { c: 0.13, z: 2.47, y: 0.23, a: 0.78 }];
+    // elementos encadeados com fenda (slot gap) de ~12 mm: cada um começa logo acima do bordo de fuga do anterior
+    const fw: { c: number; z: number; y: number; a: number }[] = [{ c: 0.3, z: 2.93, y: 0.075, a: 0.05 }];
+    for (const [c, a] of [[0.2, 0.3], [0.15, 0.55], [0.12, 0.8]]) {
+      const pr = fw[fw.length - 1];
+      fw.push({ c, a, z: pr.z - pr.c * Math.cos(pr.a) + 0.045, y: pr.y + pr.c * Math.sin(pr.a) + 0.012 });
+    }
     fw.forEach((e, k) => {
       const st = mirroredStations(fwSpan - 0.015, 40, (sv) => {
         const tip = THREE.MathUtils.smoothstep(sv, 0.62, 1);
@@ -168,7 +178,7 @@ export class CarModel {
         // [15] pneu 720 mm Ø de ombro arredondado, aro 18" com tampa e faixa lateral
         add(tyre(R, width, 0.235), rubber, [0, 0, 0], [0, 0, 0], [1, 1, 1], spin);
         add(wheelCover(0.236, width), rim, [0, 0, 0], [0, 0, 0], [1, 1, 1], spin);
-        add(new THREE.TorusGeometry(0.29, 0.006, 6, 48), this.mat(new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.6 })), [sx * (width / 2 - 0.01), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
+        add(new THREE.TorusGeometry(0.29, 0.006, 6, 48), this.mat(new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55 })), [sx * (width / 2 - 0.01), 0, 0], [0, Math.PI / 2, 0], [1, 1, 1], spin);
         add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 6), gold, [sx * (width / 2 + 0.012), 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], spin);
         // [14] disco de freio carbono-carbono 270 mm
         add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), this.discMat, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
@@ -179,10 +189,19 @@ export class CarModel {
           // aleta sobre a roda dianteira
           add(plate((u, v) => { const a = 0.5 + u * 1.3; return new THREE.Vector3(sx * TRACK_X + (v - 0.5) * width * 0.85, R + Math.sin(a) * (R + 0.05), z + Math.cos(a) * (R + 0.05)); }, 0.012, 16, 6), carbon, [0, 0, 0]);
         }
-        // suspensão
-        for (const [y0, y1, dz] of [[0.28, 0.25, 0.25], [0.28, 0.25, -0.25], [0.48, 0.45, 0.2], [0.48, 0.45, -0.2]]) {
-          this.arm(new THREE.Vector3(sx * 0.3, y0, z + dz), new THREE.Vector3(sx * (TRACK_X - 0.12), y1 + 0.05, z), carbon);
+        // [10]/[11] suspensão: duplo A (braços superior e inferior convergindo na manga), pushrod e barra de direção
+        const inner = z > 0 ? 0.125 : 0.13;                  // largura do monocoque / câmbio nesse ponto
+        const outX = sx * (TRACK_X - width / 2 - 0.07);
+        const lowO = new THREE.Vector3(outX, R - 0.13, z), upO = new THREE.Vector3(outX, R + 0.14, z);
+        for (const dz of [0.24, -0.2]) {
+          this.arm(new THREE.Vector3(sx * inner, 0.2, z + dz), lowO, carbon);
+          this.arm(new THREE.Vector3(sx * inner, 0.42, z + dz * 0.8), upO, carbon);
         }
+        this.arm(lowO.clone().add(new THREE.Vector3(-sx * 0.03, 0.02, 0)), new THREE.Vector3(sx * inner, z > 0 ? 0.52 : 0.46, z - 0.05), carbon); // pushrod
+        if (z === FRONT_Z) this.arm(new THREE.Vector3(sx * inner, 0.3, z + 0.1), new THREE.Vector3(outX, R - 0.02, z + 0.1), carbon); // direção
+        // manga de eixo (upright) e tambor do duto de freio, girando com a direção
+        add(new THREE.BoxGeometry(0.05, 0.3, 0.09), titanium, [-sx * (width / 2 + 0.07), 0, 0], [0, 0, 0], [1, 1, 1], pivot);
+        add(new THREE.CylinderGeometry(0.2, 0.2, width * 0.4, 28, 1, true), carbon, [sx * 0.07, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
       }
     }
 
