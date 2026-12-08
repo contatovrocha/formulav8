@@ -44,6 +44,21 @@ export class Track {
   /** Pontos das arquibancadas (para o som da torcida) e texturas de público (animadas). */
   readonly standPoints: THREE.Vector3[] = [];
   private readonly crowdMaps: THREE.Texture[] = [];
+  /** Ola: onda que percorre as arquibancadas (o público "levanta" e clareia quando ela passa). */
+  private readonly waveU = { uTime: { value: 0 }, uWave: { value: 0.5 } };
+  private ola<T extends THREE.MeshStandardMaterial>(mat: T): T {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.waveU.uTime; sh.uniforms.uWave = this.waveU.uWave;
+      sh.vertexShader = 'varying vec3 vOlaW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vOlaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform float uTime; uniform float uWave; varying vec3 vOlaW;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+        float olaA = (vOlaW.x * 0.71 + vOlaW.z * 0.71) * 0.045 - uTime * 1.6;
+        float ola = smoothstep(0.55, 1.0, sin(olaA)) * uWave;
+        vec4 sampledDiffuseColor = texture2D(map, vMapUv + vec2(0.0, -ola * 0.07));
+        diffuseColor *= sampledDiffuseColor;
+        diffuseColor.rgb *= 1.0 + ola * 0.55;`);
+    };
+    return mat;
+  }
 
   constructor(private readonly lite = false, layout: LayoutId = 'vale', private readonly wet = false) {
     const curve = new THREE.CatmullRomCurve3(LAYOUTS[layout].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
@@ -249,6 +264,7 @@ export class Track {
 
     this.buildStartArea();
     this.buildGrandstands();
+    this.buildGantries();
     this.buildTrees();
     this.buildHills();
   }
@@ -307,7 +323,7 @@ export class Track {
     // arquibancada (lado direito = -x local)
     const concrete = new THREE.MeshStandardMaterial({ color: 0xbfc2c4, roughness: 0.9 });
     const crowd = crowdTexture(); crowd.repeat.set(14, 1); this.crowdMaps.push(crowd);
-    const crowdMat = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
+    const crowdMat = this.ola(new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 }));
     const standLen = 170; const baseX = -(s.wallR + 4);
     for (let k = -2; k <= 2; k++) this.standPoints.push(area.localToWorld(new THREE.Vector3(baseX - 8, 4, 40 + k * 40)));
     // alambrado (catch fencing) na frente da arquibancada principal
@@ -401,7 +417,7 @@ export class Track {
   private buildGrandstands(): void {
     const crowd = crowdTexture(); crowd.repeat.set(10, 1); this.crowdMaps.push(crowd);
     const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0x9fb48a, roughness: 1 });
-    const crowdMat = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
+    const crowdMat = this.ola(new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 }));
     const concrete = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.9 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e4, roughness: 0.5, metalness: 0.3 });
     const n = this.samples.length;
@@ -432,7 +448,7 @@ export class Track {
         const shape = new THREE.Shape([new THREE.Vector2(-2, 0), new THREE.Vector2(16, 0), new THREE.Vector2(16, 6.5)]);
         const berm = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false }), grassMat);
         berm.position.z = -len / 2; berm.receiveShadow = true; g.add(berm);
-        const people = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.2), new THREE.MeshStandardMaterial({ map: crowd, transparent: true, roughness: 1 }));
+        const people = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.2), this.ola(new THREE.MeshStandardMaterial({ map: crowd, transparent: true, roughness: 1 })));
         const ang = Math.atan2(6.5, 18);
         people.position.set(7, 3.4, 0); people.rotation.set(0, -Math.PI / 2, 0); people.rotateX(-(Math.PI / 2 - ang)); g.add(people);
       } else {
@@ -446,6 +462,30 @@ export class Track {
       this.group.add(g);
       this.standPoints.push(g.position.clone().setY(4));
     });
+  }
+
+  /** Pórticos de faixa sobre as retas (como na foto de referência), só com a marca do jogo. */
+  private buildGantries(): void {
+    const n = this.samples.length;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.6, roughness: 0.4 });
+    const tex = wallTexture(); tex.repeat.set(0.5, 1);
+    const banner = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+    let placed = 0;
+    for (const f of [0.18, 0.42, 0.66, 0.85]) {
+      if (placed >= (this.lite ? 1 : 3)) break;
+      const i = (this.startIndex + Math.round(n * f)) % n;
+      let straight = true;
+      for (let k = -40; k <= 40; k += 5) if (Math.abs(this.samples[(i + k + n) % n].curv) > 1 / 400) straight = false;
+      if (!straight) continue;
+      const s = this.samples[i];
+      const g = new THREE.Group(); g.position.copy(s.pos); g.rotation.y = Math.atan2(s.tan.x, s.tan.z);
+      const wl = s.wallL - 0.5, wr = s.wallR - 0.5;
+      for (const x of [wl, -wr]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9, 0.4), steel); post.position.set(x, 4.5, 0); post.castShadow = true; g.add(post); }
+      const width = wl + wr;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 1.6, 0.5), [steel, steel, steel, steel, banner, banner]);
+      beam.position.set((wl - wr) / 2, 8.2, 0); beam.castShadow = true; g.add(beam);
+      this.group.add(g); placed++;
+    }
   }
 
   /** Copas balançando ao vento (deslocamento no shader proporcional à altura). */
@@ -464,6 +504,8 @@ export class Track {
   /** time = relógio da cena; excite 0..1 = torcida de pé (largada, ultrapassagem, bandeirada). */
   update(time: number, excite = 0): void {
     this.windUniform.value = time;
+    this.waveU.uTime.value = time;
+    this.waveU.uWave.value = 0.45 + 0.55 * excite;
     const j = excite * 0.012;
     for (const m of this.crowdMaps) m.offset.y = Math.abs(Math.sin(time * 11)) * j;
   }

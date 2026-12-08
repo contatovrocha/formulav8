@@ -29,13 +29,13 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const raceRef = useRef<RaceScene | null>(null);
-  const [camera, setCamera] = useState<CameraMode>('chase');
+  const [camera, setCamera] = useState<CameraMode>('tcam');
   const [tel, setTel] = useState<Telemetry | null>(null);
   const [map, setMap] = useState<[number, number][]>([]);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(true);
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
-  const cams: CameraMode[] = ['chase', 'tv', 'cockpit'];
+  const cams: CameraMode[] = ['tcam', 'chase', 'tv', 'cockpit'];
   const camRef = useRef(camera);
   camRef.current = camera;
   const bestRef = useRef(bestLap);

@@ -18,7 +18,7 @@ import { formatLap } from './format';
 
 export { formatLap };
 
-export type CameraMode = 'chase' | 'cockpit' | 'tv';
+export type CameraMode = 'tcam' | 'chase' | 'cockpit' | 'tv';
 export type RacePhase = 'intro' | 'grid' | 'lights' | 'racing' | 'finished';
 export type SessionKind = 'practice' | 'quali' | 'race';
 
@@ -155,6 +155,7 @@ export class RaceScene {
   private roll = 0;
   private excite = 0;
   private lastStand = -1;
+  private readonly standCool: number[] = [];
   private lastPhase: RacePhase = 'grid';
   private kerbHits = 0;
   private kerbWas = false;
@@ -180,7 +181,7 @@ export class RaceScene {
   private trackIndex = -1;
   private along = 0;
   private accumulator = 0;
-  private cameraMode: CameraMode = 'chase';
+  private cameraMode: CameraMode = 'tcam';
   private readonly fixedDt = 1 / 120;
   private simTime = 0;
   private sessionStart = 0;
@@ -823,7 +824,7 @@ export class RaceScene {
     }
     this.sparks.update(dt); this.smoke.update(dt);
     this.leaves?.update(dt, cam, this.simTime);
-    this.heli?.update(this.simTime);
+    this.updateHeli(dt);
     this.birds?.update(dt, this.simTime);
 
     // torcida: proximidade da arquibancada e explosão na passagem do #26
@@ -834,6 +835,24 @@ export class RaceScene {
       this.lastStand = bestI; this.fx?.roar(0.45 + 0.4 * crowd, 1.8); this.excite = Math.max(this.excite, 0.7);
     }
     if (best > 120) this.lastStand = -1;
+    // torcida grita também quando os rivais passam (mais alto quanto mais perto de você)
+    if (this.phase === 'racing') {
+      this.standCool.length = this.track.standPoints.length;
+      this.track.standPoints.forEach((sp, i) => {
+        if ((this.standCool[i] ?? 0) > this.simTime) return;
+        const dp = Math.hypot(sp.x - s.x, sp.z - s.z);
+        if (dp > 320) return;
+        for (const b of this.bots) {
+          const pos = b.group.position;
+          if (b.car.speed > 35 && Math.hypot(pos.x - sp.x, pos.z - sp.z) < 30) {
+            this.fx?.roar(Math.max(0.15, 0.7 * (1 - dp / 320)), 1.6);
+            this.excite = Math.max(this.excite, 0.5 * (1 - dp / 320));
+            this.standCool[i] = this.simTime + 3.5;
+            break;
+          }
+        }
+      });
+    }
     if (this.phase === 'finished' && this.lastPhase !== 'finished') {
       this.fx?.roar(1, 5); this.excite = 1;
       this.say('flag', this.session.kind === 'race' ? 'Bandeirada! Ótimo trabalho, traz o carro pra volta de desaceleração.' : 'Fim da sessão. Bom trabalho.', true);
@@ -843,6 +862,39 @@ export class RaceScene {
     this.track.update(this.simTime, this.excite);
     this.fx?.update({ crowd, kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet });
     this.scrape = Math.max(0, this.scrape - dt * 6);
+  }
+
+  /**
+   * Helicóptero de TV: alterna entre ponta, meio e fundo do pelotão a cada ~18 s e corre para
+   * qualquer disputa (dois carros colados) para mostrar a ultrapassagem.
+   */
+  private heliTarget: { group: THREE.Object3D; car: FieldCar } | null = null;
+  private heliHold = 0;
+  private heliCheck = 0;
+  private updateHeli(dt: number): void {
+    if (!this.heli) return;
+    if (this.bots.length === 0 || this.phase === 'intro') { this.heli.update(this.simTime); return; }
+    this.heliHold -= dt; this.heliCheck -= dt;
+    if (this.heliCheck <= 0) {
+      this.heliCheck = 0.5;
+      const all = [{ group: this.car.group as THREE.Object3D, car: this.player }, ...this.bots.map((b) => ({ group: b.group as THREE.Object3D, car: b.car }))]
+        .sort((a, b) => b.car.dist - a.car.dist);
+      // disputa: carro de trás a menos de 12 m do da frente, ao lado ou chegando
+      let duel: typeof all[number] | null = null;
+      for (let i = 1; i < all.length && !duel; i++) {
+        const gap = all[i - 1].car.dist - all[i].car.dist;
+        if (gap > 0 && gap < 12 && all[i].car.speed > 25) duel = all[i];
+      }
+      if (duel && duel !== this.heliTarget && (this.heliHold <= 0 || !this.heliTarget)) { this.heliTarget = duel; this.heliHold = 7; }
+      else if (this.heliHold <= 0) {
+        const seg = Math.floor(this.simTime / 18) % 3; // 0 ponta, 1 meio, 2 fundo
+        this.heliTarget = all[seg === 0 ? 0 : seg === 1 ? Math.floor(all.length / 2) : all.length - 1];
+        this.heliHold = 4;
+      }
+    }
+    const t = this.heliTarget;
+    if (!t) { this.heli.update(this.simTime); return; }
+    this.heli.follow(t.group.position, t.group.rotation.y, dt, this.simTime);
   }
 
   /** Mensagem do engenheiro: voz (se houver áudio) + legenda. `every` = intervalo mínimo por tipo (s). */
@@ -942,6 +994,13 @@ export class RaceScene {
       this.camera.position.set(carPos.x + Math.sin(a) * r, 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
       this.camera.lookAt(carPos.x, 0.6, carPos.z);
       fov = 48;
+    } else if (this.cameraMode === 'tcam') {
+      // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
+      const eye = this.car.group.localToWorld(this.tmpV.set(0, 1.08, -0.04));
+      this.camera.position.copy(eye);
+      if (this.onKerb) this.camera.position.y += (Math.random() - 0.5) * 0.008;
+      this.camera.lookAt(eye.x + forward.x * 22, eye.y - 3.1, eye.z + forward.z * 22);
+      fov = 78 + Math.min(4, Math.abs(s.speed) * 0.04);
     } else if (this.cameraMode === 'cockpit') {
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);

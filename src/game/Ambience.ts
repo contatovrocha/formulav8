@@ -127,7 +127,27 @@ export class Helicopter {
     this.tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.4, 0.12), dark); this.tailRotor.position.set(0.2, 0.8, -5.2);
     this.group.add(cab, glass, boom, fin, this.rotor, this.tailRotor);
   }
+  private readonly vel = new THREE.Vector3();
+  private following = false;
+  /**
+   * Segue um carro como helicóptero de transmissão: fica atrás e ao lado, a ~55 m de altura,
+   * com voo suave (sem teleporte ao trocar de alvo).
+   */
+  follow(target: THREE.Vector3, heading: number, dt: number, time: number): void {
+    const back = 38, side = 28, alt = 52 + Math.sin(time * 0.4) * 4;
+    const want = new THREE.Vector3(target.x - Math.sin(heading) * back + Math.cos(heading) * side, alt, target.z - Math.cos(heading) * back - Math.sin(heading) * side);
+    if (!this.following) { this.group.position.copy(want); this.following = true; }
+    const k = 1 - Math.exp(-dt * 0.9);
+    const prev = this.group.position.clone();
+    this.group.position.lerp(want, k);
+    this.vel.lerp(this.group.position.clone().sub(prev).divideScalar(Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 3));
+    // nariz apontado para o carro filmado, inclinando para frente conforme a velocidade
+    const yaw = Math.atan2(target.x - this.group.position.x, target.z - this.group.position.z);
+    this.group.rotation.set(Math.min(0.25, this.vel.length() * 0.004), yaw, 0, 'YXZ');
+    this.rotor.rotation.y = time * 40; this.tailRotor.rotation.x = time * 60;
+  }
   update(time: number): void {
+    this.following = false;
     const a = time * 0.05;
     this.group.position.set(this.center.x + Math.cos(a) * this.radius, 140 + Math.sin(time * 0.3) * 6, this.center.z + Math.sin(a) * this.radius);
     this.group.rotation.set(0.08, -a, 0.12);

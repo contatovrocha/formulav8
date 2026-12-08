@@ -100,6 +100,7 @@ export class FxAudio {
   /** Explosão da torcida (0..1): largada, passagem em frente à arquibancada, bandeirada. */
   roar(amount: number, seconds = 2.2): void {
     const g = this.roarGain.gain; const t = this.ctx.currentTime;
+    if (0.6 * amount < g.value * 0.8) return; // não abafa um grito maior em andamento
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
     g.linearRampToValueAtTime(0.6 * amount, t + 0.25);
     g.setTargetAtTime(0, t + 0.25 + seconds * 0.4, seconds * 0.35);
