@@ -10,7 +10,7 @@ const MASS = 720;            // kg com piloto (FC01)
 const POWER = 552_000;       // W  (750 cv, V8 aspirado 3,5 L)
 const WHEELBASE = 3.15;      // m (FC01)
 const MU = 1.35;             // aderência do pneu slick
-const DOWNFORCE_K = 0.0042;  // (m/s²) extras por (m/s)²
+const DOWNFORCE_K = 0.0052;  // (m/s²) extras por (m/s)²  (efeito solo + asas)
 const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
 const GEAR_TOP = [0, 24, 35, 46, 57, 69, 81, 95]; // 7 marchas sequenciais (m/s no corte)
@@ -55,19 +55,24 @@ export class FormulaVehicle implements VehicleModel {
     const v = s.speed;
     const absV = Math.abs(v);
 
-    // direção: menos ângulo em alta, suavizada e com retorno ao centro
-    const maxSteer = 0.34 / (1 + absV / 20);
+    const gripAcc = this.mu * env.grip * (G + this.downforceK * absV * absV);
+
+    // direção: menos ângulo em alta, resposta rápida e retorno ao centro.
+    // Assistência: o ângulo máximo acompanha o limite de aderência (com 8% de margem),
+    // então volante cheio faz a curva no limite da aero em vez de arrastar a frente.
+    const geomSteer = 0.36 / (1 + absV / 24);
+    const gripSteer = Math.atan((1.08 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1));
+    const maxSteer = Math.min(geomSteer, gripSteer);
     const target = clamp(input.steering, -1, 1) * maxSteer;
-    const rate = (input.steering === 0 ? 3.2 : 1.8) * maxSteer + 0.2;
+    const rate = (input.steering === 0 ? 4 : 2.8) * maxSteer + 0.3;
     const steer = s.steer + clamp(target - s.steer, -rate * dt, rate * dt);
 
-    const gripAcc = this.mu * env.grip * (G + this.downforceK * absV * absV);
     let yawRate = (v * Math.tan(steer)) / WHEELBASE;
     let scrub = 0;
     const aLat = Math.abs(v * yawRate);
     if (aLat > gripAcc) {
       yawRate *= gripAcc / aLat; // saída de frente
-      scrub = (aLat - gripAcc) * 0.12;
+      scrub = (aLat - gripAcc) * 0.07;
     }
 
     let speed = v;

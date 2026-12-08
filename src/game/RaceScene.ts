@@ -106,7 +106,7 @@ interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; labe
 
 export class RaceScene {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.05, 6000);
+  private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.08, 6000);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly input = new InputController();
   private readonly vehicle: FormulaVehicle;
@@ -152,7 +152,7 @@ export class RaceScene {
   constructor(private readonly mount: HTMLElement, private readonly opts: RaceSceneOptions) {
     const lite = opts.quality === 'leve';
     this.session = opts.session;
-    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
     this.track = new Track(lite, this.session.layout);
     this.n = this.track.samples.length;
     this.step = this.track.length / this.n;

@@ -118,6 +118,11 @@ export class Track {
     return { index: best, lateral, sample: s };
   }
 
+  bounds(): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    const xs = this.samples.map((p) => p.pos.x); const zs = this.samples.map((p) => p.pos.z);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  }
+
   minimap(): [number, number][] {
     return this.samples.filter((_, i) => i % 4 === 0).map((s) => [s.pos.x, s.pos.z]);
   }
@@ -205,7 +210,7 @@ export class Track {
 
     const grassTex = grassTexture(); grassTex.repeat.set(120, 120);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(250, -0.02, 120); ground.receiveShadow = true;
+    ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.03, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     this.group.add(ground);
 
     const asphalt = asphaltTexture(); asphalt.repeat.set(1, 1);
@@ -328,8 +333,10 @@ export class Track {
     const spots: THREE.Vector3[] = [];
     const probe = this.samples.filter((_, i) => i % 3 === 0);
     const start = this.samples[this.startIndex];
+    const bb = this.bounds();
+    const spanX = bb.maxX - bb.minX + 500; const spanZ = bb.maxZ - bb.minZ + 500;
     for (let tries = 0; tries < 9000 && spots.length < (this.lite ? 450 : 1400); tries++) {
-      const x = -250 + r() * 1000; const z = -380 + r() * 980;
+      const x = bb.minX - 250 + r() * spanX; const z = bb.minZ - 250 + r() * spanZ;
       let near = Infinity;
       for (const s of probe) { const d = (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2; if (d < near) near = d; }
       if (near < 32 * 32) continue;
@@ -362,12 +369,17 @@ export class Track {
 
   private buildHills(): void {
     const mat = new THREE.MeshStandardMaterial({ color: 0x2c4430, roughness: 1, flatShading: true });
+    // morros sempre FORA da pista: centro e raio calculados pelo traçado
+    const bb = this.bounds();
+    const cx = (bb.minX + bb.maxX) / 2; const cz = (bb.minZ + bb.maxZ) / 2;
+    const half = Math.hypot(bb.maxX - bb.minX, bb.maxZ - bb.minZ) / 2;
     for (let k = 0; k < 14; k++) {
       const a = (k / 14) * Math.PI * 2;
       const hill = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), mat);
-      const rad = 1100 + (k % 3) * 180;
-      hill.position.set(250 + Math.cos(a) * rad, -10, 120 + Math.sin(a) * rad);
-      hill.scale.set(420 + (k % 4) * 80, 45 + (k % 5) * 18, 380);
+      const sx = 420 + (k % 4) * 80;
+      const rad = half + 450 + sx + (k % 3) * 180;
+      hill.position.set(cx + Math.cos(a) * rad, -10, cz + Math.sin(a) * rad);
+      hill.scale.set(sx, 45 + (k % 5) * 18, 380);
       hill.rotation.y = a;
       this.group.add(hill);
     }
