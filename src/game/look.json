@@ -13,7 +13,8 @@
       "strength": 0.4,
       "radius": 0.35,
       "threshold": 3.5
-    }
+    },
+    "game_motion_blur": false
   },
   "sun": {
     "elevation_deg": 48.0,

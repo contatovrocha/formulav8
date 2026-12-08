@@ -21,10 +21,11 @@ export interface FieldCar {
   laps: number;        // voltas completas cronometradas
   cpTimes: number[];   // tempo em cada checkpoint (índice global)
   finishTime: number | null;
+  mistake: number;     // segundos restantes de um erro (perde ritmo)
 }
 
 export function makeCar(id: string, isPlayer: boolean, dist: number, lateral: number, pace = 1): FieldCar {
-  return { id, isPlayer, dist, lateral, speed: 0, pace, overtake: 0, jitter: 0, lapStart: null, lastLap: null, bestLap: null, laps: 0, cpTimes: [], finishTime: null };
+  return { id, isPlayer, dist, lateral, speed: 0, pace, overtake: 0, jitter: 0, lapStart: null, lastLap: null, bestLap: null, laps: 0, cpTimes: [], finishTime: null, mistake: 0 };
 }
 
 export interface FieldConfig {
@@ -65,7 +66,7 @@ export class Field {
           if (!car.isPlayer && (car.bestLap === null || lap < car.bestLap)) car.bestLap = lap;
         }
         car.lapStart = time;
-        car.jitter = (this.random() - 0.5) * 0.012;
+        car.jitter = (this.random() - 0.5) * 0.02; // forma varia de volta para volta
         if (this.cfg.laps !== null && k / CHECKPOINTS >= this.cfg.laps && car.finishTime === null) car.finishTime = time;
       }
     }
@@ -92,15 +93,18 @@ export class Field {
         if (o === car) continue;
         let d = o.dist - car.dist;
         d -= Math.round(d / length) * length * (this.cfg.laps === null ? 1 : 0);
-        if (d <= 0 || d > 30) continue;
+        if (d <= 0 || d > 40) continue;
         if (Math.abs(o.lateral - car.lateral) > 2.3) continue;
         if (d < gap) { gap = d; ahead = o; }
       }
-      if (ahead && ahead.speed < target) {
-        const side = car.lateral >= ahead.lateral ? 1 : -1;
-        const room = side > 0 ? 5.6 - ahead.lateral : ahead.lateral + 5.6;
-        if (room > 2.6 && gap < 22) car.overtake = side * 2.8;
-        else if (gap < 9) target = Math.min(target, ahead.speed * 0.97);
+      if (ahead && ahead.speed < target * 1.01) {
+        // mais rápido que o da frente: sai do vácuo pelo lado com mais espaço e tenta passar;
+        // sem espaço, segue colado (sem tirar o pé) esperando a próxima reta ou freada
+        const roomL = 5.6 - ahead.lateral, roomR = ahead.lateral + 5.6;
+        const side = car.overtake !== 0 ? Math.sign(car.overtake) : roomL >= roomR ? 1 : -1;
+        const room = side > 0 ? roomL : roomR;
+        if (room > 2.4 && gap < 34) car.overtake = side * 3.0;
+        else if (gap < 8) target = Math.min(target, ahead.speed);
       } else if (!ahead) {
         car.overtake *= Math.exp(-dt * 0.6);
       }
@@ -117,11 +121,14 @@ export class Field {
       }
       // vácuo: até 25 m atrás na mesma linha o carro ganha velocidade (menos arrasto);
       // ar sujo: muito colado nas curvas perde aderência
-      if (ahead && gap < 25) {
+      if (ahead && gap < 40) {
         const slow = profile[idx] < 70;
-        if (slow) target *= 1 - 0.025 * (1 - gap / 25);
-        else if (gap >= 9 || car.overtake !== 0) target *= 1 + 0.035 * (1 - gap / 25);
+        if (slow) { if (gap < 25) target *= 1 - 0.02 * (1 - gap / 25); }
+        else target *= 1 + 0.05 * (1 - gap / 40); // vácuo forte na reta: é aí que se ultrapassa
       }
+      // erro de pilotagem ocasional (freada longa, saída larga): embaralha o pelotão como numa corrida real
+      if (car.mistake > 0) { car.mistake -= dt; target *= 0.9; }
+      else if (profile[idx] < 60 && this.random() < dt * 0.012) car.mistake = 1.2 + this.random() * 1.3;
       const ls = 3.2 * dt;
       car.lateral += Math.max(-ls, Math.min(ls, want - car.lateral));
 

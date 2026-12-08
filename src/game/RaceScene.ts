@@ -224,6 +224,7 @@ export class RaceScene {
   private braking = false;
   private camInit = false;
   private readonly n: number;
+  private mobile = false;
   private readonly step: number;
 
   constructor(private readonly mount: HTMLElement, private readonly opts: RaceSceneOptions) {
@@ -237,7 +238,8 @@ export class RaceScene {
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
-    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 2 : 1.5);
+    this.mobile = mobile;
+    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.5);
     this.pixelRatio = this.maxPixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -259,7 +261,9 @@ export class RaceScene {
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
-    this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite, true);
+    // celular: sem pós-processamento (bloom/gradação custam vários passes de tela cheia e derrubavam o fps,
+    // o que engasgava aceleração e som); só o tone mapping AgX, que é de graça
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite && !mobile, true);
     if (this.session.night) this.postfx.setBloom(LOOK.render.bloom.strength * 1.8); // refletores e discos brilham mais no escuro
     if (this.session.kind !== 'practice') this.spawnBots(lite, profile);
     if (this.session.brakeArrows) this.buildArrows(profile, line);
@@ -609,7 +613,7 @@ export class RaceScene {
     }
     if (night && this.wet) this.scene.fog = new THREE.Fog(0x070a10, 70, 520);
     this.sun.castShadow = true;
-    const shadowSize = lite ? 1024 : 2048;
+    const shadowSize = lite || this.mobile ? 1024 : 2048;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const sc = this.sun.shadow.camera;
     sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 600;
@@ -730,8 +734,8 @@ export class RaceScene {
     if (this.fpsTime < 1.5) return;
     const fps = this.fpsFrames / this.fpsTime; this.fpsTime = 0; this.fpsFrames = 0;
     let next = this.pixelRatio;
-    if (fps < 38) next = Math.max(Math.min(1, this.maxPixelRatio), this.pixelRatio - 0.125); // nunca abaixo da resolução nativa 1:1
-    else if (fps > 57) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
+    if (fps < 50) next = Math.max(this.mobile ? 0.85 : Math.min(1, this.maxPixelRatio), this.pixelRatio - 0.15); // prioriza fluidez
+    else if (fps > 58.5) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
     if (next !== this.pixelRatio) {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);
@@ -1440,8 +1444,12 @@ export class RaceScene {
       // lente de ~82° na horizontal (antes era grande-angular e "encolhia" a pista)
       const eye = this.tmpV.set(carPos.x - cf.x * 1.35, carPos.y + 1.5 + this.heave * 0.2, carPos.z - cf.z * 1.35);
       this.camera.position.copy(eye);
+      // sensação de velocidade sem borrão: vibração fina do asfalto que cresce com a velocidade
+      // e a lente abrindo um pouco (82° parado → ~92° a 340 km/h)
+      const v01 = Math.min(1, Math.abs(s.speed) / 95);
+      this.camera.position.y += Math.sin(this.simTime * 53) * 0.006 * v01 + Math.sin(this.simTime * 31.7) * 0.004 * v01;
       this.camera.lookAt(carPos.x + cf.x * 20, carPos.y - 0.2, carPos.z + cf.z * 20);
-      fov = this.hfov(82);
+      fov = this.hfov(82 + 10 * v01 * v01);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
       // estabilizada: segue posição e direção do carro, mas não a rolagem/molas (não "dança")

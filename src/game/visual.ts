@@ -161,7 +161,8 @@ export class PostFX {
 
   /** Borrão de movimento pela velocidade (m/s); some abaixo de ~150 km/h. */
   setSpeed(speed: number): void {
-    if (!this.grade || !LOOK.render.motion_blur) return;
+    // no jogo o borrão deixava a imagem turva em alta (render.game_motion_blur); o Blender usa motion_blur
+    if (!this.grade || !LOOK.render.game_motion_blur) return;
     const shutter = LOOK.render.shutter_angle / 360;
     this.grade.uniforms.blur.value = Math.max(0, Math.min(0.06, (speed - 42) * 0.0012)) * shutter * 2;
   }
