@@ -41,8 +41,8 @@
     "evo26_navy": {
       "color": [
         0.015,
-        0.023,
-        0.045
+        0.022,
+        0.042
       ],
       "roughness": 0.28,
       "metallic": 0.18,
@@ -64,9 +64,9 @@
     },
     "carbon_dark": {
       "color": [
-        0.014,
-        0.016,
-        0.02
+        0.01,
+        0.012,
+        0.015
       ],
       "roughness": 0.32,
       "metallic": 0.22,
@@ -76,9 +76,9 @@
     },
     "asphalt_track": {
       "color": [
-        0.052,
-        0.055,
-        0.062
+        0.05,
+        0.053,
+        0.058
       ],
       "roughness": 0.68,
       "metallic": 0.0,
@@ -88,9 +88,9 @@
     },
     "kerb_red": {
       "color": [
-        0.56,
-        0.04,
-        0.04
+        0.58,
+        0.035,
+        0.035
       ],
       "roughness": 0.58,
       "metallic": 0.0,
@@ -100,9 +100,9 @@
     },
     "grass_field": {
       "color": [
-        0.05,
-        0.14,
-        0.035
+        0.048,
+        0.135,
+        0.032
       ],
       "roughness": 0.88,
       "metallic": 0.0,
@@ -112,15 +112,51 @@
     },
     "barrier_steel": {
       "color": [
-        0.38,
-        0.4,
-        0.44
+        0.34,
+        0.36,
+        0.4
       ],
       "roughness": 0.38,
       "metallic": 0.85,
       "coat": 0.0,
       "noise_scale": 500,
       "bump": 0.18
+    },
+    "raw_carbon_light": {
+      "color": [
+        0.038,
+        0.042,
+        0.05
+      ],
+      "roughness": 0.32,
+      "metallic": 0.25,
+      "coat": 0.55,
+      "noise_scale": 450,
+      "bump": 0.14
+    },
+    "tire_rubber": {
+      "color": [
+        0.02,
+        0.02,
+        0.023
+      ],
+      "roughness": 0.6,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 2800,
+      "bump": 0.26
+    },
+    "forest": {
+      "color": [
+        0.025,
+        0.075,
+        0.02
+      ],
+      "roughness": 0.79,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 500,
+      "bump": 0.28
     }
   },
   "sockets": {
@@ -143,6 +179,43 @@
       0.0,
       0.52,
       -2.4
+    ]
+  },
+  "golden_hour": {
+    "sun_energy": 3.1,
+    "sun_angle_deg": 3.5,
+    "sun_elevation_deg": 11.0,
+    "sun_rotation_deg": [
+      79.0,
+      8.0,
+      58.0
+    ],
+    "sun_color": [
+      1.0,
+      0.74,
+      0.46
+    ],
+    "sky_strength": 0.34,
+    "exposure": -0.15
+  },
+  "onboard_camera": {
+    "name": "EVO26_Onboard_Ref_Cam",
+    "location": [
+      -1.35,
+      -0.95,
+      0.72
+    ],
+    "target": [
+      1.8,
+      1.4,
+      0.42
+    ],
+    "lens_mm": 28.0,
+    "fstop": 5.6,
+    "dof_enabled": false,
+    "resolution": [
+      1080,
+      1920
     ]
   }
 }

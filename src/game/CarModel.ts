@@ -67,7 +67,7 @@ export class CarModel {
     const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35) }));
     applyPbr(carbon as THREE.MeshPhysicalMaterial, 'carbon_dark', { maps: false });
     const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6 }));
-    const rubber = this.mat(new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 }));
+    const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false }));
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
     const titanium = this.mat(new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.7, roughness: 0.35 }));
     this.rainLight = this.mat(new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a10, emissiveIntensity: 3 })) as THREE.MeshStandardMaterial;

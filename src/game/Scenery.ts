@@ -11,6 +11,7 @@
  *  cidade  metrópole: arranha-céus, roda-gigante, cúpula, postes de luz (brilha à noite)
  */
 import * as THREE from 'three';
+import LOOK from './look.json';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { LayoutId, TrackSample } from './Track';
 import { normalFromNoise, windowTexture } from './textures';
@@ -35,6 +36,18 @@ export const THEMES: Record<ThemeId, ThemeLook> = {
   lago: { sunElevation: 14, sunAzimuth: 120, turbidity: 6, rayleigh: 2, fog: 0xb8c4c8, fogNear: 200, fogFar: 1400, hemiSky: 0xd8e4ea, hemiGround: 0x2c3a2a, sunColor: 0xffe8cc, sunIntensity: 2.8, exposure: 0.6, ground: 'grass', trees: true, hills: 0x2c4430 },
   cidade: { sunElevation: 10, sunAzimuth: 250, turbidity: 8, rayleigh: 2.5, fog: 0xb4a090, fogNear: 300, fogFar: 2200, hemiSky: 0xe0d0c0, hemiGround: 0x303030, sunColor: 0xffd2a0, sunIntensity: 3.0, exposure: 0.6, ground: 'urban', trees: false, hills: null },
 };
+
+// golden hour do Vale (pista padrão) com o sol, a cor e a exposição de look.json — os mesmos
+// valores da cena onboard do Blender (tools/blender/onboard_golden.py)
+{
+  const gh = LOOK.golden_hour; const [r, g, b] = gh.sun_color;
+  Object.assign(THEMES.vale, {
+    sunElevation: gh.sun_elevation_deg,
+    sunColor: new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace).getHex(),
+    sunIntensity: gh.sun_energy * (3.4 / 3.1),
+    exposure: THEMES.vale.exposure * 2 ** gh.exposure,
+  });
+}
 
 // ------------------------------------------------------------------ objetos do Blender
 type Props = Record<string, THREE.Object3D>;
