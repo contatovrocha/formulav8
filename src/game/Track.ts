@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GENERATED_LAYOUTS } from './layouts.gen';
 import {
   asphaltTexture, checkerTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
 } from './textures';
@@ -24,25 +25,12 @@ export interface TrackQuery {
   sample: TrackSample;
 }
 
-// Circuito original "Autódromo Vale Rubro" (~2 km): reta principal, curva de alta, esses, grampo.
-export type LayoutId = 'vale' | 'costa' | 'serra';
-export const LAYOUTS: Record<LayoutId, [number, number][]> = {
-  vale: [
-    [0, 0], [0, 60], [0, 120], [0, 190], [0, 250], [20, 330], [80, 360], [150, 340], [190, 280], [260, 250], [330, 280],
-    [380, 350], [450, 360], [500, 310], [490, 220], [420, 160], [400, 90], [440, 20], [430, -60],
-    [370, -110], [280, -120], [180, -90], [100, -120], [30, -90],
-  ],
-  costa: [
-    [0, 0], [0, 60], [0, 120], [0, 190], [0, 260], [10, 330], [60, 360], [120, 350], [150, 300], [150, 220], [190, 170],
-    [260, 170], [300, 220], [340, 300], [410, 320], [460, 270], [450, 180], [400, 110], [400, 30], [360, -40], [290, -60],
-    [220, -30], [160, -80], [90, -110], [30, -80],
-  ],
-  serra: [
-    [0, 0], [0, 60], [0, 120], [0, 190], [0, 250], [-10, 330], [-60, 390], [-140, 400], [-200, 350], [-190, 270],
-    [-230, 200], [-310, 190], [-370, 240], [-440, 220], [-460, 140], [-410, 70], [-330, 40], [-300, -30], [-330, -110],
-    [-270, -170], [-180, -160], [-120, -110], [-60, -130], [-20, -80],
-  ],
-};
+// Circuitos originais (≈ 4,3–5,6 km), gerados por tools/circuits.mts a partir de retas e arcos:
+// vale, costa e serra são rápidos (retas longas, curvas de alta); planicie, lago e porto são
+// sinuosos, com esses e freadas fortes no fim das retas para ultrapassar.
+export type LayoutId = keyof typeof GENERATED_LAYOUTS;
+export const LAYOUT_IDS = Object.keys(GENERATED_LAYOUTS) as LayoutId[];
+export const LAYOUTS = GENERATED_LAYOUTS as unknown as Record<LayoutId, [number, number][]>;
 
 const SPACING = 2;
 

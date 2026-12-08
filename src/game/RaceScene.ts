@@ -9,7 +9,8 @@ import { makeFigure } from './Figure';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
-import { EngineAudio } from './audio/EngineAudio';
+import { BotAudio, EngineAudio } from './audio/EngineAudio';
+import { engineRpm } from '../simulation/FormulaVehicle';
 import type { Quality } from '../settings';
 import { formatLap } from './format';
 
@@ -119,6 +120,7 @@ export class RaceScene {
   private readonly mechanics = new THREE.Group();
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
+  private botAudio: BotAudio | null = null;
   private phase: RacePhase = 'grid';
   private phaseTime = 0;
   private lightsOn = 0;
@@ -192,7 +194,7 @@ export class RaceScene {
       if (key === 'escape' || key === 'p') opts.onPause();
       if (key === 'enter' || key === ' ') this.skipIntro();
     };
-    if (opts.audio) this.engine = new EngineAudio(opts.audio, opts.volume);
+    if (opts.audio) { this.engine = new EngineAudio(opts.audio, opts.volume); this.botAudio = new BotAudio(opts.audio, opts.volume, 11); }
     this.input.attach();
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -212,6 +214,7 @@ export class RaceScene {
 
   setVolume(v: number): void {
     this.engine?.setVolume(v);
+    this.botAudio?.setVolume(v);
   }
 
   /** Encerra a sessão agora: os bots completam o restante sem renderizar. */
@@ -237,6 +240,7 @@ export class RaceScene {
   dispose(): void {
     this.renderer.setAnimationLoop(null);
     this.engine?.dispose();
+    this.botAudio?.dispose();
     this.input.detach();
     window.removeEventListener('resize', this.resize);
     this.bots.forEach((b) => { b.dispose(); b.label.material.map?.dispose(); b.label.material.dispose(); });
@@ -484,7 +488,7 @@ export class RaceScene {
     this.trackIndex = nq.index;
     this.simTime += dt;
     const rel = (nq.index - this.track.startIndex + this.n) % this.n;
-    const events = this.timer.update(rel / this.n, this.simTime, this.offTrack, dt);
+    const events = this.timer.update(rel / this.n, this.simTime, false, dt); // sair da pista não invalida a volta
     if (this.jumpStart && this.timer.lap === 1) this.timer.invalidate('jump-start');
     for (const e of events) if (e.type === 'lap' && this.phase !== 'finished') this.opts.onLap(e);
 
@@ -672,6 +676,10 @@ export class RaceScene {
     this.sun.position.copy(carPos).addScaledVector(this.sunDir, 250);
     this.sun.target.position.copy(carPos);
 
+    this.botAudio?.update(
+      { x: s.x, z: s.z, heading: s.heading, speed: this.paused ? 0 : s.speed },
+      this.bots.map((b) => ({ x: b.group.position.x, z: b.group.position.z, heading: b.group.rotation.y, speed: this.paused ? 0 : b.car.speed, rpm: this.paused || b.car.speed < 0.3 ? 4200 : engineRpm(b.car.speed).rpm })),
+    );
     this.engine?.update(this.paused ? 4000 : s.rpm, this.paused ? 0 : this.throttle, Math.abs(s.speed), this.paused ? 0 : s.slip ?? 0);
     const t = this.timer;
     const lapTime = t.lapStart === null ? null : this.simTime - t.lapStart;

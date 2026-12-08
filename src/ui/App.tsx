@@ -12,6 +12,7 @@ import { CATEGORY_ORDER } from '../career/progression';
 import { botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
+import { setMusicAllowed } from './MusicPlayer';
 import { RaceView, type IntroCard } from './RaceView';
 import { CarSelect, DriverSelect, ModesScreen, ResultsScreen, RoundIntro, SetupScreen, type Mode } from './Flow';
 
@@ -30,6 +31,7 @@ const QUALI_TIME = 180;
 export default function App() {
   const [step, setStep] = useState<Step>('menu');
   const [modal, setModal] = useState<Modal>(null);
+  useEffect(() => setMusicAllowed(step !== 'session'), [step]); // na pista, só motores
   const [driver, setDriver] = useState<DriverProfile | null>(() => loadCareer()?.driver ?? null);
   const [bestLap, setBestLap] = useState<number | null>(() => loadBestLap());
   const [settings, setSettings] = useState<Settings>(() => loadSettings());

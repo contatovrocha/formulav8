@@ -14,6 +14,20 @@ const DOWNFORCE_K = 0.0052;  // (m/s²) extras por (m/s)²  (efeito solo + asas)
 const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
 const ROLLING = 0.2;         // m/s²
 const GEAR_TOP = [0, 24, 35, 46, 57, 69, 81, 95]; // 7 marchas sequenciais (m/s no corte)
+const REDLINE = 11500;
+
+/**
+ * Marcha e rotação pela velocidade, como num câmbio real: em cada marcha o giro é proporcional
+ * à velocidade e sobe até ~11.200 rpm; na troca cai para onde a marcha seguinte "pega"
+ * (≈ 7.900 → 9.800 rpm conforme a marcha). Em 1ª, abaixo do giro de largada, a embreagem patina.
+ */
+export function engineRpm(speed: number, throttle = 1): { gear: number; rpm: number } {
+  let gear = 1;
+  while (gear < 7 && speed > GEAR_TOP[gear] * 0.97) gear++;
+  let rpm = (REDLINE * Math.max(0, speed)) / GEAR_TOP[gear];
+  if (gear === 1) rpm = Math.max(rpm, 4000 + 3500 * Math.min(1, Math.max(0, throttle)));
+  return { gear, rpm: clamp(rpm, 4000, REDLINE) };
+}
 
 /** Acerto do carro (tela de setup). Valores neutros = 0.5 / 'mid'. */
 export interface CarSetup {
@@ -97,13 +111,7 @@ export class FormulaVehicle implements VehicleModel {
 
     let gear = 0; let rpm = 4000;
     if (speed < -0.05) { gear = -1; rpm = 5000 + absV * 600; }
-    else if (speed > 0.3 || throttle > 0) {
-      gear = 1;
-      while (gear < 7 && speed > GEAR_TOP[gear] * 0.97) gear++;
-      const lo = gear === 1 ? 0 : GEAR_TOP[gear - 1] * 0.9;
-      const hi = GEAR_TOP[gear];
-      rpm = 4500 + clamp((speed - lo) / (hi - lo), 0, 1) * 7000; // corte a 11.500 rpm
-    }
+    else if (speed > 0.3 || throttle > 0) ({ gear, rpm } = engineRpm(speed, throttle));
 
     const slip = Math.min(1, scrub / 6 + (brake > 0.9 && absV > 20 ? 0.15 : 0));
     return { x, z, heading, speed, steer, rpm, gear, distance: s.distance + speed * dt, slip };

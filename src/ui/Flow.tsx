@@ -1,3 +1,4 @@
+import { LAYOUTS, type LayoutId } from '../game/Track';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun } from 'lucide-react';
 import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
@@ -193,6 +194,7 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
           </div>
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(1)} aria-label="Próximo"><ChevronRight /></button>}
         </div>
+        <TrackMap layout={event.layout} />
         {onNight && (
           <div className="seg day-night">
             <button className={!night ? 'on' : ''} onClick={() => onNight(false)}><Sun size={15} /> DIA</button>
@@ -207,6 +209,32 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
         )}
       </div>
     </Shell>
+  );
+}
+
+// --------------------------------------------------------------------- traçado
+export function TrackMap({ layout }: { layout: LayoutId }) {
+  const pts = LAYOUTS[layout];
+  const xs = pts.map((p) => p[0]); const zs = pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const pad = 80; const w = maxX - minX + pad * 2; const h = maxZ - minZ + pad * 2;
+  // mesmo sentido do minimapa da corrida: x espelhado
+  const pt = (p: readonly number[]) => `${(maxX - p[0] + pad).toFixed(0)},${(p[1] - minZ + pad).toFixed(0)}`;
+  let len = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  const [sx, sz] = pt(pts[0]).split(',').map(Number); const [nx, nz] = pt(pts[3]).split(',').map(Number);
+  const ang = Math.atan2(nz - sz, nx - sx) * 180 / Math.PI;
+  return (
+    <div className="trackmap">
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet">
+        <polygon points={pts.map(pt).join(' ')} fill="none" stroke="#000" strokeWidth={Math.max(w, h) / 28} strokeLinejoin="round" opacity="0.5" />
+        <polygon points={pts.map(pt).join(' ')} fill="none" stroke="#fff" strokeWidth={Math.max(w, h) / 70} strokeLinejoin="round" />
+        <g transform={`translate(${sx},${sz}) rotate(${ang})`}>
+          <rect x={-Math.max(w, h) / 120} y={-Math.max(w, h) / 30} width={Math.max(w, h) / 60} height={Math.max(w, h) / 15} fill="#e10600" />
+          <path d={`M ${Math.max(w, h) / 22} 0 l ${-Math.max(w, h) / 40} ${-Math.max(w, h) / 50} v ${Math.max(w, h) / 25} z`} fill="#e10600" />
+        </g>
+      </svg>
+      <span>{(len / 1000).toFixed(2).replace('.', ',')} km</span>
+    </div>
   );
 }
 
