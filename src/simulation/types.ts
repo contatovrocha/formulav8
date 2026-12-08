@@ -19,6 +19,9 @@ export interface VehicleState {
 export interface SurfaceEnv {
   grip: number;      // multiplicador de aderência (1 = asfalto)
   extraDrag: number; // desaceleração extra (m/s²)
+  /** Aerodinâmica ativa (regulamento 2026): multiplicadores de arrasto e de pressão aerodinâmica. */
+  dragMul?: number;
+  downMul?: number;
 }
 
 export interface VehicleModel {

@@ -69,7 +69,7 @@ export class FormulaVehicle implements VehicleModel {
     const v = s.speed;
     const absV = Math.abs(v);
 
-    const gripAcc = this.mu * env.grip * (G + this.downforceK * absV * absV);
+    const gripAcc = this.mu * env.grip * (G + this.downforceK * (env.downMul ?? 1) * absV * absV);
 
     // direção: menos ângulo em alta, resposta rápida e retorno ao centro.
     // Assistência: o ângulo máximo acompanha o limite de aderência (com 8% de margem),
@@ -93,7 +93,7 @@ export class FormulaVehicle implements VehicleModel {
     if (v >= 0) {
       const drive = throttle * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
       const braking = brake * gripAcc * this.brakeEff;
-      const drag = this.dragK * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
+      const drag = this.dragK * (env.dragMul ?? 1) * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
       speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);
       if (speed < 0.05 && brake > 0.5 && throttle === 0) speed = -0.06; // engata ré
     } else if (throttle > 0) {

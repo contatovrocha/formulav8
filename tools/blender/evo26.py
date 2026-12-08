@@ -363,6 +363,7 @@ parts.append(plate('ttray', lambda u, v: ((v * 2 - 1) * (0.2 - 0.06 * u), 0.05, 
 
 # ------------------------------------------------------------------ [01] asa dianteira: 4 elementos encadeados + endplates + flap adjusters
 fw_span = 2.009 / 2
+front_flaps = []  # 2 flaps de cima: aerodinâmica ativa (abrem na reta)
 els = [(0.3, 2.93, 0.075, 0.05)]
 for c, a in ((0.2, 0.3), (0.15, 0.55), (0.12, 0.8)):
     pc, pz, py, pa = els[-1]
@@ -372,7 +373,8 @@ for k, (c, z0, y0, a0) in enumerate(els):
         tip = max(0, min(1, (s - 0.62) / 0.38)) ** 2 * (3 - 2 * max(0, min(1, (s - 0.62) / 0.38)))
         mid = 1 if k == 0 else max(0, min(1, (s - 0.08) / 0.22))
         return (x, z0 - 0.08 * tip * k + 0.03 * (1 - mid), y0 + 0.1 * tip * (k + 1) / 2, c * (0.35 + 0.65 * mid if k else 1) * (1 - 0.25 * tip), a0 + 0.25 * tip)
-    parts.append(wing(f'fw_{k}', mirrored(fw_span - 0.015, 60, st), naca(0.08, 0.4, 0.12 if k == 0 else 0.09)))
+    wobj = wing(f'fw_{k}', mirrored(fw_span - 0.015, 60, st), naca(0.08, 0.4, 0.12 if k == 0 else 0.09))
+    (front_flaps if k >= 2 else parts).append(wobj)
 for sx in (1, -1):
     ep = plate(f'fw_endplate_{sx}', lambda u, v, sx=sx: (sx * (fw_span - 0.02) - sx * 0.02 * v, 0.04 + v * (0.24 - 0.1 * u), 2.94 - u * 0.62), 0.012, 20, 8, 'carbon', 0)
     add_mod(ep, 'BEVEL', width=0.004, segments=2)
@@ -386,7 +388,7 @@ def tipdrop(s):
     t = max(0, min(1, (s - 0.78) / 0.22))
     return t * t * (3 - 2 * t)
 parts.append(wing('rw_main', mirrored(rw_span, 50, lambda x, s: (x, -2.2 + 0.02 * tipdrop(s), 0.83 - 0.16 * tipdrop(s) ** 1.5, 0.33 - 0.08 * tipdrop(s), 0.16 + 0.5 * tipdrop(s))), naca(0.08, 0.4, 0.12)))
-parts.append(wing('rw_drs', mirrored(rw_span - 0.03, 50, lambda x, s: (x, -2.47, 0.845 - 0.1 * tipdrop(s) ** 1.5, 0.21 - 0.05 * tipdrop(s), 0.62 + 0.3 * tipdrop(s))), naca(0.06, 0.4, 0.09)))
+rear_flap = (wing('rw_drs', mirrored(rw_span - 0.03, 50, lambda x, s: (x, -2.47, 0.845 - 0.1 * tipdrop(s) ** 1.5, 0.21 - 0.05 * tipdrop(s), 0.62 + 0.3 * tipdrop(s))), naca(0.06, 0.4, 0.09)))
 for sx in (1, -1):
     ep = plate(f'rw_endplate_{sx}', lambda u, v, sx=sx: (sx * rw_span, 0.41 + v * 0.55 - 0.08 * u * v, -2.12 - u * 0.57), 0.016, 18, 16, 'carbon', 0)
     apply_all(ep)
@@ -492,6 +494,21 @@ for tag, z, width, track in (('F', FRONT_Z, W_F, TRACK_F), ('R', REAR_Z, W_R, TR
         w.location = hub
         c = make_corner(f'Corner_{tag}{side}', width, sx, tag == 'F')
         c.location = hub
+
+# ------------------------------------------------------------------ flaps móveis com origem na articulação
+def hinge_obj(name, objs, hinge):
+    for o in objs: apply_all(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1: bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active; o.name = name
+    bpy.context.scene.cursor.location = hinge
+    bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+    add_mod(o, 'WEIGHTED_NORMAL', keep_sharp=True); apply_all(o)
+    return o
+hinge_obj('RearFlap', [rear_flap], G(0, 0.845, -2.47))
+hinge_obj('FrontFlap', front_flaps, G(0, els[2][2], els[2][1]))
 
 # ------------------------------------------------------------------ junta a carroceria num só objeto "Body"
 for p in parts:

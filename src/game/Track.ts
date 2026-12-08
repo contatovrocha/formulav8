@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import {
-  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
+  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
@@ -63,7 +64,10 @@ export class Track {
     return mat;
   }
 
+  readonly theme: ThemeId;
+
   constructor(private readonly lite = false, layout: LayoutId = 'vale', private readonly wet = false) {
+    this.theme = themeOf(layout);
     const curve = new THREE.CatmullRomCurve3(LAYOUTS[layout].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
     this.length = curve.getLength();
     const n = Math.round(this.length / SPACING);
@@ -222,9 +226,11 @@ export class Track {
   private build(): void {
     const off = (u: number) => ({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -u, polygonOffsetUnits: -u * 4 });
 
-    const grassTex = grassTexture(); grassTex.repeat.set(260, 260);
+    const look = THEMES[this.theme];
+    const grassTex = look.ground === 'sand' ? sandTexture() : look.ground === 'urban' ? asphaltTexture() : grassTexture();
+    grassTex.repeat.set(260, 260);
     const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     this.group.add(ground);
 
@@ -275,8 +281,8 @@ export class Track {
     this.buildStartArea();
     this.buildGrandstands();
     this.buildGantries();
-    this.buildTrees();
-    this.buildHills();
+    if (look.trees) this.buildTrees();
+    if (look.hills !== null) this.buildHills(look.hills);
   }
 
   private buildStartArea(): void {
@@ -520,8 +526,8 @@ export class Track {
     for (const m of this.crowdMaps) m.offset.y = Math.abs(Math.sin(time * 11)) * j;
   }
 
-  private buildHills(): void {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2c4430, roughness: 1, flatShading: true });
+  private buildHills(color: number): void {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: this.theme !== 'dunas' });
     // morros sempre FORA da pista: centro e raio calculados pelo traçado
     const bb = this.bounds();
     const cx = (bb.minX + bb.maxX) / 2; const cz = (bb.minZ + bb.maxZ) / 2;

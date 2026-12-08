@@ -455,3 +455,6 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
   .slip-tag{bottom:70px;font-size:9px}
   .radio-msg{max-width:46vw;font-size:10px}
 }
+
+.aero-tag { position: absolute; left: 50%; bottom: 152px; transform: translateX(-50%); padding: 3px 10px; font: 400 10px/1.2 Michroma, sans-serif; letter-spacing: .12em; color: #fff; background: rgba(30,90,220,.85); border-radius: 3px; pointer-events: none; z-index: 6; }
+@media (max-width:900px), (max-height:500px){ .aero-tag{bottom:90px;font-size:8px} }

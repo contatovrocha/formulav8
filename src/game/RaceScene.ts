@@ -11,6 +11,7 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
+import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
 import type { Quality } from '../settings';
@@ -86,6 +87,7 @@ export interface Telemetry {
   cars: { x: number; z: number; color: string }[];
   radio: string | null;  // mensagem do engenheiro (legenda)
   slipstream: number;    // 0..1 no vácuo do carro da frente
+  aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
 }
 
 export interface RaceSceneOptions {
@@ -102,8 +104,6 @@ export interface RaceSceneOptions {
   volume: number;
 }
 
-const SUN_ELEVATION = 6;
-const SUN_AZIMUTH = 14;
 const INTRO_TIME = 5.5;
 const CAR_LEN = 4.6;
 const CAR_WID = 1.9;
@@ -171,6 +171,8 @@ export class RaceScene {
   private kPitch = 0; private kPitchV = 0;
   private kerbSide = 0;
   private onGravel = false;
+  private aeroOpen = 0;
+  private scenery: Scenery | null = null;
   private kerbPhase = 0;
   private kerbWas = false;
   // rádio
@@ -220,7 +222,7 @@ export class RaceScene {
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
-    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 1.6 : 1.5);
+    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 2 : 1.5);
     this.pixelRatio = this.maxPixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -318,6 +320,7 @@ export class RaceScene {
         materials.forEach((material) => { (material as THREE.MeshStandardMaterial).map?.dispose(); material.dispose(); });
       }
     });
+    this.scenery?.dispose();
     this.scene.environment?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -329,12 +332,13 @@ export class RaceScene {
     const sky = new Sky();
     sky.scale.setScalar(10000);
     const u = sky.material.uniforms;
-    u.turbidity.value = 7;
-    u.rayleigh.value = 2.2;
+    const look = THEMES[this.track.theme];
+    u.turbidity.value = look.turbidity;
+    u.rayleigh.value = look.rayleigh;
     u.mieCoefficient.value = 0.006;
     u.mieDirectionalG.value = 0.86;
-    const phi = THREE.MathUtils.degToRad(90 - SUN_ELEVATION);
-    const theta = THREE.MathUtils.degToRad(SUN_AZIMUTH);
+    const phi = THREE.MathUtils.degToRad(90 - look.sunElevation);
+    const theta = THREE.MathUtils.degToRad(look.sunAzimuth);
     this.sunDir.setFromSphericalCoords(1, phi, theta);
     u.sunPosition.value.copy(this.sunDir);
 
@@ -358,8 +362,10 @@ export class RaceScene {
       pmrem.dispose();
       this.scene.add(sky);
       this.scene.environmentIntensity = 0.9;
-      this.scene.fog = new THREE.Fog(0xd8a77c, 260, 1500);
-      this.scene.add(new THREE.HemisphereLight(0xffd9b5, 0x2f3b26, 0.7));
+      this.scene.fog = new THREE.Fog(look.fog, look.fogNear, look.fogFar);
+      this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, 0.7));
+      this.sun.color.setHex(look.sunColor); this.sun.intensity = look.sunIntensity;
+      if (!this.wet) this.renderer.toneMappingExposure = look.exposure;
       if (this.wet) {
         // céu encoberto: sol fraco e difuso, névoa cinza mais perto
         this.scene.fog = new THREE.Fog(0x8f99a3, 90, 820);
@@ -379,6 +385,8 @@ export class RaceScene {
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.track.group);
+    this.scenery = new Scenery(this.track.theme, this.track.samples, night, lite, this.track.startIndex);
+    this.scene.add(this.scenery.group);
     this.scene.add(this.car.group);
     this.car.group.rotation.order = 'YXZ'; // arfagem/rolagem no referencial do carro
 
@@ -566,6 +574,7 @@ export class RaceScene {
     this.updateStartProcedure(dt);
     if (this.wet) env.grip *= 0.84;
     this.aeroWake(env);
+    this.activeAero(input, env, q.sample.corner, dt);
     const next = this.vehicle.step(this.state, input, dt, env);
     // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -672,6 +681,22 @@ export class RaceScene {
     const corner = this.track.samples[this.trackIndex].corner;
     if (corner) env.grip *= 1 - 0.07 * f;
     else env.extraDrag -= 0.35 * f * 0.00085 * v * v; // ~35% do arrasto aerodinâmico
+  }
+
+  /**
+   * Aerodinâmica ativa (conceito do regulamento 2026): flaps da asa dianteira e traseira abrem
+   * em "modo reta" (pé cravado, volante reto, acima de ~180 km/h, fora de curva) cortando ~28%
+   * do arrasto e ~40% da pressão; qualquer freada, esterço ou curva fecha na hora ("modo curva"),
+   * devolvendo a pressão total que gruda o carro. Fecha mais rápido do que abre (segurança).
+   */
+  private activeAero(input: { throttle: number; brake: number; steering: number }, env: SurfaceEnv, corner: boolean, dt: number): void {
+    const v = this.state.speed;
+    const straight = this.phase === 'racing' && v > 50 && input.throttle > 0.9 && input.brake === 0 && Math.abs(input.steering) < 0.18 && !corner && !this.offTrack;
+    const target = straight ? 1 : 0;
+    const rate = straight ? 2.2 : 7;
+    this.aeroOpen += Math.max(-rate * dt, Math.min(rate * dt, target - this.aeroOpen));
+    env.dragMul = 1 - 0.28 * this.aeroOpen;
+    env.downMul = 1 - 0.4 * this.aeroOpen;
   }
 
   /** Choque na carroceria: dy (m/s pra cima), rolagem e arfagem (rad/s) na mola da suspensão. */
@@ -995,6 +1020,7 @@ export class RaceScene {
     this.lastPhase = this.phase;
     this.excite = Math.max(this.phase === 'lights' ? 0.4 : 0, this.excite - dt * 0.35);
     this.track.update(this.simTime, this.excite);
+    this.scenery?.update(this.simTime);
     this.fx?.update({ crowd, kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet, heli: this.heli ? this.heli.group.position.distanceTo(this.camera.position) : 9999 });
     this.scrape = Math.max(0, this.scrape - dt * 6);
   }
@@ -1096,6 +1122,7 @@ export class RaceScene {
     this.car.group.rotation.set(this.pitch + this.kPitch, rh, this.roll + this.kRoll);
     this.car.group.updateMatrixWorld();
     this.car.update(-s.steer, s.distance);
+    this.car.setAero(this.aeroOpen);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
     this.car.setBraking(this.braking || rainBlink);
     this.car.setBrakeGlow(THREE.MathUtils.smoothstep(this.brakeHeat, 0.25, 1));
@@ -1196,6 +1223,7 @@ export class RaceScene {
         cars: this.bots.map((b) => ({ x: b.group.position.x, z: b.group.position.z, color: b.color })),
         radio: this.simTime < this.radioUntil ? this.radioText : null,
         slipstream: this.slip,
+        aero: this.aeroOpen,
       });
     }
 

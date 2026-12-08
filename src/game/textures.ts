@@ -111,6 +111,22 @@ export function grassTexture() {
   });
 }
 
+/** Areia do deserto: grão fino, marcas de vento onduladas. */
+export function sandTexture() {
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = '#d2a067'; ctx.fillRect(0, 0, w, h);
+    const r = rand(51);
+    for (let i = 0; i < 50; i++) { ctx.fillStyle = `rgba(${r() > 0.5 ? '235,190,130' : '160,110,60'},${0.06 + r() * 0.08})`; ctx.beginPath(); ctx.ellipse(r() * w, r() * h, 60 + r() * 160, 30 + r() * 80, r() * 3, 0, Math.PI * 2); ctx.fill(); }
+    ctx.lineWidth = 2;
+    for (let y = 0; y < h; y += 9) { // ondulações do vento
+      ctx.strokeStyle = `rgba(150,100,55,${0.08 + r() * 0.08})`; ctx.beginPath();
+      for (let x = 0; x <= w; x += 16) ctx.lineTo(x, y + Math.sin(x * 0.02 + y * 0.3) * 4);
+      ctx.stroke();
+    }
+    noise(ctx, w, h, 90000, ['#c8955c', '#dcae78', '#b98650', '#e6bd88'], 1.4, 52);
+  });
+}
+
 /** Caixa de brita de piçarra: cascalho laterítico alaranjado, pedras soltas e sulcos. */
 export function gravelTexture() {
   return canvasTexture(1024, 1024, (ctx, w, h) => {
@@ -306,4 +322,34 @@ export function carbonTextures() {
   for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); t.anisotropy = 8; }
   carbonCache = { map, normal };
   return carbonCache;
+}
+
+/** Aro de magnésio com 10 raios e trava central; versão "borrada" (rodando rápido) em anéis. */
+const rimCache: Partial<Record<'still' | 'blur', THREE.CanvasTexture>> = {};
+export function rimTexture(blur: boolean): THREE.CanvasTexture {
+  const key = blur ? 'blur' : 'still';
+  if (rimCache[key]) return rimCache[key]!;
+  const t = canvasTexture(512, 512, (ctx, w) => {
+    const c = w / 2;
+    ctx.fillStyle = '#0d0e10'; ctx.fillRect(0, 0, w, w);
+    const R = w * 0.5 * (0.236 / 0.37); // raio do aro dentro do pneu (0,236 m de 0,37 m)
+    const g = ctx.createRadialGradient(c, c, R * 0.2, c, c, R);
+    g.addColorStop(0, '#3a3e44'); g.addColorStop(0.8, '#202327'); g.addColorStop(1, '#4a4f56');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.fill();
+    if (!blur) {
+      ctx.fillStyle = '#08090a';
+      for (let k = 0; k < 10; k++) { // vãos entre os raios
+        const a0 = (k / 10) * Math.PI * 2 + 0.11, a1 = ((k + 1) / 10) * Math.PI * 2 - 0.11;
+        ctx.beginPath(); ctx.arc(c, c, R * 0.86, a0, a1); ctx.arc(c, c, R * 0.34, a1 - 0.08, a0 + 0.08, true); ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = '#6b7178'; ctx.lineWidth = 2;
+      for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * R * 0.34, c + Math.sin(a) * R * 0.34); ctx.lineTo(c + Math.cos(a) * R * 0.86, c + Math.sin(a) * R * 0.86); ctx.stroke(); }
+    } else {
+      for (let r = R * 0.34; r < R * 0.86; r += 3) { ctx.strokeStyle = `rgba(${Math.random() > 0.5 ? '70,75,82' : '15,16,18'},0.5)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    ctx.fillStyle = '#ffd700'; ctx.beginPath(); ctx.arc(c, c, R * 0.12, 0, Math.PI * 2); ctx.fill(); // trava central
+    ctx.fillStyle = '#1a1b1e'; ctx.beginPath(); ctx.arc(c, c, R * 0.06, 0, Math.PI * 2); ctx.fill();
+  }, false);
+  t.anisotropy = 4;
+  rimCache[key] = t; return t;
 }

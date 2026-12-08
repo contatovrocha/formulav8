@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { carbonTextures, numberTexture } from './textures';
+import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
@@ -49,6 +49,10 @@ export class CarModel {
   /** Discos de freio de carbono: brilham laranja quando quentes. */
   private readonly discMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.3, roughness: 0.5, emissive: 0xff4a10, emissiveIntensity: 0 });
   readonly materials: THREE.Material[] = [];
+  private rimMat: THREE.MeshStandardMaterial | null = null;
+  private rearFlap: THREE.Object3D | null = null;
+  private frontFlap: THREE.Object3D | null = null;
+  private lastRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
     const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04  }));
@@ -292,18 +296,21 @@ export class CarModel {
       disc: this.discMat, rainlight: this.rainLight,
     };
     const band = this.mat(new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55 }));
+    this.rimMat = this.mat(new THREE.MeshStandardMaterial({ map: rimTexture(false), metalness: 0.6, roughness: 0.35 }));
     const take = (root: THREE.Object3D, wheel = false) => {
       const c = root.clone(true);
       c.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         const name = (o.material as THREE.Material).name;
-        o.material = wheel && name === 'accent' ? band : mats[name] ?? base.dark;
+        o.material = wheel && name === 'accent' ? band : wheel && name === 'rim' ? this.rimMat! : mats[name] ?? base.dark;
         o.castShadow = true; o.receiveShadow = true;
         o.userData.shared = true; // geometria do cache do GLB: não descartar
       });
       return c;
     };
     this.group.add(take(src.body));
+    if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); this.group.add(this.rearFlap); }
+    if (src.flaps.FrontFlap) { this.frontFlap = take(src.flaps.FrontFlap); this.group.add(this.frontFlap); }
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
       const w = src.wheels[k]; const cn = src.corners[k];
       if (!w) continue;
@@ -328,10 +335,24 @@ export class CarModel {
   }
 
   update(steerAngle: number, rollDistance: number): void {
-    for (const p of this.frontPivots) p.rotation.y = steerAngle;
+    // esterço visível: as rodas viram mais que o ângulo cinemático pequeno de alta velocidade
+    const vis = Math.max(-0.42, Math.min(0.42, steerAngle * 1.8));
+    for (const p of this.frontPivots) p.rotation.y = vis;
+    // aro rodando rápido vira borrão de anéis (como na câmera), devagar mostra os raios
+    if (this.rimMat) {
+      const d = Math.abs(rollDistance - this.lastRoll); this.lastRoll = rollDistance;
+      const want = d > 0.22 ? rimTexture(true) : rimTexture(false);
+      if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
+    }
     const rot = rollDistance / TYRE_RADIUS;
     for (const s of this.spinners) s.rotation.x = rot;
     this.steeringSpin.rotation.z = -steerAngle * 6;
+  }
+
+  /** Aerodinâmica ativa: 0 = modo curva (flaps fechados, máxima pressão), 1 = modo reta (abertos). */
+  setAero(open: number): void {
+    if (this.rearFlap) this.rearFlap.rotation.x = -0.5 * open;
+    if (this.frontFlap) this.frontFlap.rotation.x = -0.22 * open;
   }
 
   setCockpit(on: boolean): void {
