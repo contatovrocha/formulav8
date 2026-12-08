@@ -30,13 +30,14 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const raceRef = useRef<RaceScene | null>(null);
-  const [camera, setCamera] = useState<CameraMode>('tcam');
+  const [camera, setCamera] = useState<CameraMode>('onboard');
   const [tel, setTel] = useState<Telemetry | null>(null);
   const [map, setMap] = useState<[number, number][]>([]);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [steerMode, setSteerMode] = useState<'wheel' | 'tilt'>('wheel');
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
-  const cams: CameraMode[] = ['tcam', 'chase', 'tv', 'cockpit'];
+  const cams: CameraMode[] = ['onboard', 'tcam', 'chase', 'tv', 'cockpit'];
   const camRef = useRef(camera);
   camRef.current = camera;
   const bestRef = useRef(bestLap);
@@ -134,6 +135,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
             <div className="race-actions">
               <button className="hud-btn" onClick={() => setCamera(cams[(cams.indexOf(camera) + 1) % cams.length])} aria-label="Câmera"><Video size={18} /></button>
               <button className="hud-btn" onClick={() => setPaused(true)} aria-label="Pausar"><Pause size={18} /></button>
+              {touch && <button className="hud-btn" onClick={() => raceRef.current?.recover()} aria-label="Voltar à pista"><RotateCcw size={18} /></button>}
             </div>
             <div className={`lapbox ${tel && !tel.lapValid ? 'invalid' : ''}`}>
               <span className="tag">{kind === 'race' && tel?.position ? `P${tel.position}` : `VOLTA ${tel?.lap ?? 1}`}</span>
@@ -172,7 +174,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       )}
       {tel?.post && !paused && <button className="btn-red post-next" onClick={next}>CONTINUAR ›</button>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
-      {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA</div>}
+      {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA{touch && (tel.speed ?? 0) < 15 && <button className="offtrack-btn" onClick={() => raceRef.current?.recover()}><RotateCcw size={13} /> VOLTAR À PISTA</button>}</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
@@ -188,8 +190,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       )}
 
       {touch && !inIntro && (
-        <div className="touch">
-          <TouchWheel />
+        <div className={`touch steer-${steerMode}`}>
+          <TouchWheel onMode={setSteerMode} />
           <div className="t-pedals">
             <button className="t-brake" {...hold('brake', 1)} aria-label="Freio" />
             <button className="t-gas" {...hold('throttle', 1)} aria-label="Acelerador" />

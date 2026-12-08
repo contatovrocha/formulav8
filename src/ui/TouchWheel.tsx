@@ -12,8 +12,17 @@ const TILT_LOCK = 32;  // graus de inclinação do celular até o batente
 
 type OrientationCtor = { requestPermission?: () => Promise<'granted' | 'denied'> };
 
-export function TouchWheel() {
-  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(KEY) === 'tilt' ? 'tilt' : 'wheel'));
+// padrão: inclinação onde o navegador libera o sensor sem pedir (Android); senão volante até o jogador ativar
+function initialMode(): Mode {
+  const saved = localStorage.getItem(KEY);
+  if (saved === 'tilt' || saved === 'wheel') return saved;
+  const D = (window as unknown as { DeviceOrientationEvent?: OrientationCtor }).DeviceOrientationEvent;
+  return D && typeof D.requestPermission !== 'function' ? 'tilt' : 'wheel';
+}
+
+export function TouchWheel({ onMode }: { onMode?: (m: Mode) => void }) {
+  const [mode, setMode] = useState<Mode>(initialMode);
+  useEffect(() => { onMode?.(mode); }, [mode, onMode]);
   const [angle, setAngle] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   const drag = useRef<{ cx: number; cy: number; start: number; base: number } | null>(null);
@@ -42,7 +51,9 @@ export function TouchWheel() {
       apply((tilt / TILT_LOCK) * LOCK);
     };
     window.addEventListener('deviceorientation', onOri);
-    return () => window.removeEventListener('deviceorientation', onOri);
+    // aparelho sem sensor (ou que não manda leituras): volta para o volante na tela
+    const t = setTimeout(() => { if (zero.current === null) { setMode('wheel'); setMsg('Sem sensor de inclinação: usando o volante'); } }, 2000);
+    return () => { clearTimeout(t); window.removeEventListener('deviceorientation', onOri); };
   }, [mode]);
 
   const toggle = async () => {
@@ -75,8 +86,9 @@ export function TouchWheel() {
   const up = () => { drag.current = null; apply(0); };
 
   return (
-    <div className="t-wheel-wrap">
-      <div ref={wheelRef} className={`t-wheel ${mode}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+    <div className={`t-wheel-wrap ${mode}`}>
+      {mode === 'tilt' && <div className="t-tilt" aria-label="Inclinação"><i style={{ transform: `translateX(${(angle / LOCK) * 74}px)` }} /></div>}
+      {mode === 'wheel' && <div ref={wheelRef} className={`t-wheel ${mode}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         style={{ transform: `rotate(${angle}deg)` }} aria-label="Volante">
         <svg viewBox="0 0 200 140" width="100%" height="100%">
           <defs>
@@ -90,8 +102,8 @@ export function TouchWheel() {
           <circle cx="62" cy="88" r="6" fill="#ffd700" /><circle cx="138" cy="88" r="6" fill="#26c281" />
           <rect x="96" y="6" width="8" height="14" rx="2" fill="#ffd700" />
         </svg>
-      </div>
-      <button className={`t-mode ${mode}`} onClick={toggle}>{mode === 'tilt' ? 'INCLINAÇÃO ✓' : 'INCLINAR CELULAR'}</button>
+      </div>}
+      <button className={`t-mode ${mode}`} onClick={toggle}>{mode === 'tilt' ? 'USAR VOLANTE' : 'INCLINAR CELULAR'}</button>
       {msg && <div className="t-msg">{msg}</div>}
     </div>
   );

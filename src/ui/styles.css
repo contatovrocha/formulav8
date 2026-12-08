@@ -449,8 +449,9 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
   .hud-left{left:8px;top:8px}
   .tower{transform:scale(.72);transform-origin:top left}
   .tower li:nth-child(n+6){display:none}
-  .speedo{transform:scale(.62);transform-origin:bottom center}
-  .offtrack,.flash{font-size:12px !important;padding:5px 12px !important;top:44px !important}
+  .race-bottom{top:6px;bottom:auto}
+  .speedo{transform:scale(.55);transform-origin:top center}
+  .offtrack,.flash{font-size:12px !important;padding:5px 12px !important;top:64px !important}
   .flash.big{font-size:14px !important}
   .slip-tag{bottom:70px;font-size:9px}
   .radio-msg{max-width:46vw;font-size:10px}
@@ -486,3 +487,15 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 @media (max-height:430px){.t-wheel{width:min(30vw,170px);height:calc(min(30vw,170px)*.7)}}
 .partners .partner-logo{background:#0b1324cc;display:flex;align-items:center;justify-content:center;height:38px;min-width:96px;padding:6px 14px;border-top:2px solid #ffd70066}
 .partners .partner-logo img{max-height:26px;max-width:110px;object-fit:contain}
+.offtrack-btn{display:flex;align-items:center;gap:6px;margin:8px auto 0;pointer-events:auto;background:#fff;color:#111;border:0;border-radius:4px;font:800 11px system-ui;letter-spacing:1px;padding:7px 12px}
+/* modo inclinação: barra fina no centro de baixo e pedais nos cantos (freio à esquerda, acelerador à direita) */
+.t-wheel-wrap.tilt{left:50%;bottom:3vh;top:auto;transform:translateX(-50%);flex-direction:column;gap:6px}
+.t-tilt{width:170px;height:12px;border-radius:8px;background:#000a;border:1px solid #ffffff30;display:flex;align-items:center;justify-content:center;position:relative}
+.t-tilt::before{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#ffffff55}
+.t-tilt i{width:12px;height:12px;border-radius:50%;background:#ff7a00;box-shadow:0 0 8px #ff7a00}
+.t-wheel-wrap.tilt .t-mode{font-size:9px;padding:3px 8px}
+.touch.steer-tilt .t-pedals{left:2.5vw;right:2.5vw;justify-content:space-between}
+.touch.steer-tilt .t-brake{width:96px;height:62px;order:0}
+.touch.steer-tilt .t-gas{width:62px;height:120px;order:1}
+.touch .t-pedals button{opacity:.85}
+@media (max-height:430px){.touch.steer-tilt .t-brake{width:84px;height:54px}.touch.steer-tilt .t-gas{width:54px;height:104px}}

@@ -75,10 +75,10 @@ export class FormulaVehicle implements VehicleModel {
     // Assistência: o ângulo máximo acompanha o limite de aderência (com 8% de margem),
     // então volante cheio faz a curva no limite da aero em vez de arrastar a frente.
     const geomSteer = 0.44 / (1 + absV / 30); // trava maior: grampos e curvas fechadas completas
-    const gripSteer = Math.atan((1.0 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1)); // fica abaixo do limite: carro firme, sem escorregar de frente
+    const gripSteer = Math.atan((1.1 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1)); // até o limite de aderência (a guinada é limitada abaixo, sem rodar)
     const maxSteer = Math.min(geomSteer, gripSteer);
     const target = clamp(input.steering, -1, 1) * maxSteer;
-    const rate = input.steering === 0 ? 3.2 * maxSteer + 0.08 : 2.4 * maxSteer + 0.06; // resposta progressiva, sem chicotear em alta
+    const rate = input.steering === 0 ? 5 * maxSteer + 0.1 : 4.5 * maxSteer + 0.1; // volante responde direto ao comando
     const steer = s.steer + clamp(target - s.steer, -rate * dt, rate * dt);
 
     let yawRate = (v * Math.tan(steer)) / WHEELBASE;

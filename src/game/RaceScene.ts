@@ -21,7 +21,7 @@ import { Fireworks, PodiumStage, WinnerOnCar } from './Celebration';
 
 export { formatLap };
 
-export type CameraMode = 'tcam' | 'chase' | 'cockpit' | 'tv';
+export type CameraMode = 'onboard' | 'tcam' | 'chase' | 'cockpit' | 'tv';
 export type RacePhase = 'intro' | 'grid' | 'lights' | 'racing' | 'finished';
 export type SessionKind = 'practice' | 'quali' | 'race';
 /** Depois da bandeirada: volta de desaceleração → replay → (corrida) vencedor no carro → pódio. */
@@ -206,7 +206,7 @@ export class RaceScene {
   private trackIndex = -1;
   private along = 0;
   private accumulator = 0;
-  private cameraMode: CameraMode = 'tcam';
+  private cameraMode: CameraMode = 'onboard';
   private readonly fixedDt = 1 / 120;
   private simTime = 0;
   private sessionStart = 0;
@@ -516,6 +516,9 @@ export class RaceScene {
     }
   }
 
+  /** Botão de voltar à pista (celular): mesmo efeito da tecla R. */
+  recover(): void { if (!this.paused && this.phase === 'racing') this.resetCar(); }
+
   skipIntro(): void {
     if (this.phase === 'intro') this.phaseTime = INTRO_TIME;
   }
@@ -790,10 +793,10 @@ export class RaceScene {
     this.onGravel = q.sample.corner && absLat > HALF_WIDTH + KERB_WIDTH + GRAVEL_FROM && absLat < HALF_WIDTH + KERB_WIDTH + GRAVEL_TO;
     if (this.onGravel) {
       // brita: o carro afunda nas pedras, perde aderência e é freado forte
-      env.grip = 0.55; env.extraDrag = 4 + 0.006 * this.state.speed ** 2;
+      env.grip = 0.55; env.extraDrag = Math.min(4, Math.abs(this.state.speed) * 0.9) + 0.006 * this.state.speed ** 2; // some no carro parado: dá para sair acelerando
     } else if (this.offTrack) {
       if (runoff) { env.grip = 0.85; env.extraDrag = 0.5; }
-      else { env.grip = 0.5; env.extraDrag = 2.5 + 0.004 * this.state.speed ** 2; }
+      else { env.grip = 0.5; env.extraDrag = Math.min(2.5, Math.abs(this.state.speed) * 0.6) + 0.004 * this.state.speed ** 2; }
     }
 
     let input = this.input.read();
@@ -1404,6 +1407,13 @@ export class RaceScene {
       this.camera.position.set(carPos.x + Math.sin(a) * r, carPos.y + 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
       this.camera.lookAt(carPos.x, carPos.y + 0.6, carPos.z);
       fov = 48;
+    } else if (this.cameraMode === 'onboard') {
+      // onboard alta: logo atrás e acima do capacete, bico e as duas rodas dianteiras no quadro.
+      // Presa ao carro (segue guinada sem atraso) mas sem rolagem/molas: leitura fiel da curva
+      const eye = this.tmpV.set(carPos.x - forward.x * 1.7, carPos.y + 1.62 + this.heave * 0.2, carPos.z - forward.z * 1.7);
+      this.camera.position.copy(eye);
+      this.camera.lookAt(carPos.x + forward.x * 12, carPos.y + 0.05, carPos.z + forward.z * 12);
+      fov = 70 + Math.min(6, Math.abs(s.speed) * 0.05);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
       // estabilizada: segue posição e direção do carro, mas não a rolagem/molas (não "dança")
