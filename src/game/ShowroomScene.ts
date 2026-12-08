@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LOOK, setupRenderer } from './visual';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, type CarLook } from './CarModel';
 import { evoGlb, loadEvoGlb } from './evoGlb';
@@ -24,11 +25,11 @@ export class ShowroomScene {
   constructor(private readonly mount: HTMLElement, look: CarLook, opts: ShowroomOptions = {}) {
     this.view = opts.view ?? 'hero';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    setupRenderer(this.renderer, 0.8); // estúdio: mais baixo para o amarelo do bico não estourar no AgX
     this.renderer.shadowMap.enabled = true;
     this.renderer.setClearColor(0x000000, 0);
+    // mesma gradação do jogo (contraste/saturação do look.json) sem perder o fundo transparente
+    this.renderer.domElement.style.filter = `contrast(${LOOK.render.contrast}) saturate(${LOOK.render.saturation})`;
     mount.appendChild(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);

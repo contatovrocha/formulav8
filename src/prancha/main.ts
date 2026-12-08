@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, EVO } from '../game/CarModel';
 import { makeFigure } from '../game/Figure';
+import { setupRenderer } from '../game/visual';
 import './prancha.css';
 
 /**
@@ -14,8 +15,7 @@ const LOOK = { color: '#172033', accent: '#ffd700', number: 26 };
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(2);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+setupRenderer(renderer, 1.05);
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();

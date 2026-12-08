@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyPbr } from './visual';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
@@ -58,11 +59,13 @@ export class CarModel {
   private lastRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
-    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.22, roughness: 0.28, clearcoat: 0.72, clearcoatRoughness: 0.06 })); // verniz automotivo (pipeline de realismo do Blender)
-    const accent = this.mat(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2', metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
+    // valores PBR de look.json (os mesmos do Blender); a cor é a da equipe
+    const paint = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.color }), 'evo26_navy', { maps: false }));
+    const accent = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2' }), 'evo26_yellow', { maps: false }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
-    const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35), metalness: 0.2, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06 }));
+    const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35) }));
+    applyPbr(carbon as THREE.MeshPhysicalMaterial, 'carbon_dark', { maps: false });
     const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6 }));
     const rubber = this.mat(new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 }));
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
@@ -351,9 +354,11 @@ export class CarModel {
     this.group.add(mesh);
   }
 
-  update(steerAngle: number, rollDistance: number): void {
-    // esterço visível: as rodas viram mais que o ângulo cinemático pequeno de alta velocidade
-    const vis = Math.max(-0.55, Math.min(0.55, steerAngle * 2.4));
+  update(steerAngle: number, rollDistance: number, steerInput = 0): void {
+    // esterço visível: as rodas acompanham o volante (até ~25°) mesmo em alta, quando o ângulo
+    // físico é pequeno; em baixa usa o ângulo real ampliado, se for maior
+    const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
+    const vis = Math.max(-0.55, Math.min(0.55, Math.abs(cmd) > Math.abs(phys) ? cmd : phys));
     for (const p of this.frontPivots) p.rotation.y = vis;
     // aro rodando rápido vira borrão de anéis (como na câmera), devagar mostra os raios
     if (this.rimMat) {
@@ -363,7 +368,7 @@ export class CarModel {
     }
     const rot = rollDistance / TYRE_RADIUS;
     for (const s of this.spinners) s.rotation.x = rot;
-    this.steeringSpin.rotation.z = -steerAngle * 6;
+    this.steeringSpin.rotation.z = -vis * 2.6;
   }
 
   /** Aerodinâmica ativa: 0 = modo curva (flaps fechados, máxima pressão), 1 = modo reta (abertos). */

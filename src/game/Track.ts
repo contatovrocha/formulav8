@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyPbr } from './visual';
 import { BRANDS, boardTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
@@ -273,7 +274,7 @@ export class Track {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.5, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, applyPbr(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'kerb_red', { maps: false }));
     m.receiveShadow = true; m.castShadow = false;
     return m;
   }
@@ -286,6 +287,7 @@ export class Track {
     grassTex.repeat.set(260, 260);
     const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
+    if (look.ground === 'grass') applyPbr(ground.material, 'grass_field', { repeat: 260, bump: false });
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     if (this.hasElevation) { // terreno acompanha o relevo da pista
       ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
@@ -302,6 +304,7 @@ export class Track {
     const asphalt = asphaltTexture(); asphalt.repeat.set(2, 1);
     const asphaltN = normalFromNoise(512, 9, 7, 120); asphaltN.repeat.set(8, 1);
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
+    applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
@@ -310,7 +313,7 @@ export class Track {
     const lineAt = new Map(this.samples.map((q, i) => [q, line[i]] as const));
     this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
 
-    const runoffMat = new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, roughness: 0.95, ...off(1) });
+    const runoffMat = applyPbr(new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, ...off(1) }), 'asphalt_track', { repeat: 3 });
     const runEdge = HALF_WIDTH + KERB_WIDTH;
     // escape: faixa de asfalto colada na zebra e depois caixa de brita de piçarra até o muro
     const gEdge = runEdge + GRAVEL_FROM;
@@ -328,10 +331,10 @@ export class Track {
     this.group.add(this.kerbs(1), this.kerbs(-1));
 
     // guard-rail Armco (aço galvanizado) sobre postes
-    const armco = new THREE.MeshStandardMaterial({ map: armcoTexture(), metalness: 0.75, roughness: 0.35, side: THREE.DoubleSide });
+    const armco = applyPbr(new THREE.MeshStandardMaterial({ map: armcoTexture(), side: THREE.DoubleSide }), 'barrier_steel', { repeat: 2 });
     this.group.add(this.wall((s) => s.wallL, 0.25, 1.0, 1 / 4, armco));
     this.group.add(this.wall((s) => -s.wallR, 0.25, 1.0, -1 / 4, armco));
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x5b6066, metalness: 0.6, roughness: 0.5 });
+    const postMat = applyPbr(new THREE.MeshStandardMaterial(), 'barrier_steel', { color: true, bump: false });
     this.group.add(this.wall((s) => s.wallL + 0.08, 0, 0.25, 1, postMat), this.wall((s) => -s.wallR - 0.08, 0, 0.25, 1, postMat));
     // marbles: borracha solta do lado de fora das curvas
     const marbles = new THREE.MeshStandardMaterial({ map: marblesTexture(), transparent: true, depthWrite: false, roughness: 0.9, ...off(1.6) });

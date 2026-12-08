@@ -12,6 +12,7 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
+import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
@@ -153,6 +154,10 @@ export class RaceScene {
   private heli: Helicopter | null = null;
   private birds: Birds | null = null;
   private readonly tmp = new THREE.Vector3();
+  private readonly tmp2 = new THREE.Vector3();
+  private steerIn = 0;       // comando do volante (-1..1), suavizado para o visual
+  private bodySlip = 0;      // ângulo de deriva visível da carroceria (bico apontando para dentro)
+  private camHeading = 0;    // direção da câmera onboard (segue a guinada com leve atraso)
   private readonly tmpV = new THREE.Vector3();
   // dinâmica para efeitos
   private onKerb = false;
@@ -199,6 +204,7 @@ export class RaceScene {
   private paused = false;
   private throttle = 0;
   private readonly car: CarModel;
+  private readonly postfx: PostFX;
   private readonly sun = new THREE.DirectionalLight(0xffc28a, 3.4);
   private readonly sunDir = new THREE.Vector3();
   private readonly clock = new THREE.Clock();
@@ -237,9 +243,7 @@ export class RaceScene {
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.session.night ? 0.9 : this.wet ? 0.8 : 0.62;
+    setupRenderer(this.renderer, this.session.night ? 0.9 : this.wet ? 0.8 : 0.62);
     mount.appendChild(this.renderer.domElement);
     if (location.search.includes('debug')) { const w = window as unknown as { __fcTrack?: unknown; __fcRace?: unknown }; w.__fcTrack = { bounds: () => this.track.bounds(), samples: this.track.samples }; w.__fcRace = this; }
 
@@ -255,6 +259,8 @@ export class RaceScene {
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite, true);
+    if (this.session.night) this.postfx.setBloom(LOOK.render.bloom.strength * 1.8); // refletores e discos brilham mais no escuro
     if (this.session.kind !== 'practice') this.spawnBots(lite, profile);
     if (this.session.brakeArrows) this.buildArrows(profile, line);
     this.placePlayer();
@@ -548,6 +554,7 @@ export class RaceScene {
     this.scenery?.dispose();
     this.fireworks?.dispose(); this.podium?.dispose(); this.winner?.dispose();
     this.scene.environment?.dispose();
+    this.postfx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -591,7 +598,7 @@ export class RaceScene {
       this.scene.fog = new THREE.Fog(look.fog, look.fogNear, look.fogFar);
       this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, 0.7));
       this.sun.color.setHex(look.sunColor); this.sun.intensity = look.sunIntensity;
-      if (!this.wet) this.renderer.toneMappingExposure = look.exposure;
+      if (!this.wet) setupRenderer(this.renderer, look.exposure);
       if (this.wet) {
         // céu encoberto: sol fraco e difuso, névoa cinza mais perto
         this.scene.fog = new THREE.Fog(0x8f99a3, 90, 820);
@@ -729,7 +736,7 @@ export class RaceScene {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);
       const el = this.renderer.domElement.parentElement;
-      if (el) this.renderer.setSize(el.clientWidth, el.clientHeight);
+      if (el) { this.renderer.setSize(el.clientWidth, el.clientHeight); this.postfx.setSize(el.clientWidth, el.clientHeight); }
     }
   }
 
@@ -804,6 +811,7 @@ export class RaceScene {
     if (this.phase === 'finished') input = this.autopilot(q.index);
     this.braking = input.brake > 0;
     this.throttle = input.throttle;
+    this.steerIn += (input.steering - this.steerIn) * Math.min(1, dt * 14);
     this.updateStartProcedure(dt);
     if (this.wet) env.grip *= 0.84;
     this.aeroWake(env);
@@ -1072,6 +1080,7 @@ export class RaceScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.postfx?.setSize(width, height);
   };
 
   private tower(): TowerRow[] {
@@ -1103,7 +1112,7 @@ export class RaceScene {
     this.prevSpeed = s.speed; this.prevHeading = s.heading;
     const k = 1 - Math.exp(-dt * 8);
     this.pitch += (THREE.MathUtils.clamp(-accel * 0.0006, -0.012, 0.028) - this.pitch) * k;
-    this.roll += (THREE.MathUtils.clamp(lat * 0.0011, -0.03, 0.03) - this.roll) * k;
+    this.roll += (THREE.MathUtils.clamp(lat * 0.0014, -0.045, 0.045) - this.roll) * k;
     const brakingHard = this.braking && s.speed > 8;
     this.brakeHeat += (brakingHard ? (s.speed / 85) * 1.7 * dt : 0) - this.brakeHeat * dt * (0.35 + Math.abs(s.speed) * 0.004);
     this.brakeHeat = THREE.MathUtils.clamp(this.brakeHeat, 0, 1.3);
@@ -1155,7 +1164,8 @@ export class RaceScene {
     if (this.braking && speed > 55) sparkRate += 70;
     if (speed > 72) sparkRate += 30 * (0.5 + 0.5 * Math.sin(this.simTime * 3.1));
     this.emitBurst(this.sparks, sparkRate, dt, () => {
-      const p = local((Math.random() - 0.5) * 0.9, 0.03, -1.2 - Math.random() * 0.6);
+      const f = socket('Socket_Skid_Sparks_Floor', this.tmp2);
+      const p = local(f.x + (Math.random() - 0.5) * 0.9, f.y, f.z - 1.2 - Math.random() * 0.6); // blocos do assoalho, atrás do socket central
       this.tmpV.copy(forward).multiplyScalar(s.speed * (0.45 + Math.random() * 0.25));
       this.tmpV.x += (Math.random() - 0.5) * 6; this.tmpV.z += (Math.random() - 0.5) * 6; this.tmpV.y = 0.6 + Math.random() * 2.6;
       this.sparks.emit(p, this.tmpV, 0.25 + Math.random() * 0.4);
@@ -1194,7 +1204,8 @@ export class RaceScene {
       const sprayFrom = (g: THREE.Object3D, v: number, fw: THREE.Vector3) => {
         if (v < 12) return;
         this.emitBurst(this.spray!, v * 5, dt, () => {
-          const p = g.localToWorld(this.tmp.set((Math.random() < 0.5 ? 1 : -1) * 0.75, 0.3, -2.0));
+          const p = g.localToWorld(socket(Math.random() < 0.5 ? 'Socket_Spray_RearLeft_405mm' : 'Socket_Spray_RearRight_405mm', this.tmp));
+          p.y += 0.05;
           this.tmpV.copy(fw).multiplyScalar(v * (0.35 + Math.random() * 0.2));
           this.tmpV.x += (Math.random() - 0.5) * 3; this.tmpV.z += (Math.random() - 0.5) * 3; this.tmpV.y = 1.5 + Math.random() * 3.5;
           this.spray!.emit(p, this.tmpV, 0.8 + Math.random() * 0.7);
@@ -1342,7 +1353,8 @@ export class RaceScene {
     if (this.post !== null && this.post !== 'flag') {
       if (!this.paused) this.cinematic(frameDt);
       this.adaptResolution(frameDt);
-      this.renderer.render(this.scene, this.camera);
+      this.postfx.setSpeed(0);
+      this.postfx.render();
       return;
     }
     this.accumulator += frameDt;
@@ -1365,10 +1377,13 @@ export class RaceScene {
     const rh = near ? this.prevHeading2 + dh * alpha : s.heading;
     const elv = this.track.elevAt(this.along);
     this.car.group.position.set(rx, elv.y + Math.max(0, this.heave), rz);
-    this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh, this.roll + this.kRoll);
+    // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
+    const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.075 * Math.min(1, Math.abs(s.speed) / 30) : 0;
+    this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
+    this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
-    this.car.update(-s.steer, s.distance);
+    this.car.update(-s.steer, s.distance, -this.steerIn);
     this.car.setAero(this.aeroOpen);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
     this.car.setBraking(this.braking || rainBlink);
@@ -1410,9 +1425,14 @@ export class RaceScene {
     } else if (this.cameraMode === 'onboard') {
       // onboard alta: logo atrás e acima do capacete, bico e as duas rodas dianteiras no quadro.
       // Presa ao carro (segue guinada sem atraso) mas sem rolagem/molas: leitura fiel da curva
-      const eye = this.tmpV.set(carPos.x - forward.x * 1.7, carPos.y + 1.62 + this.heave * 0.2, carPos.z - forward.z * 1.7);
+      // a câmera segue a guinada com ~0,15 s de atraso: o carro gira no quadro e mostra a curva
+      if (!this.camInit) this.camHeading = s.heading;
+      let dch = s.heading - this.camHeading; dch = Math.atan2(Math.sin(dch), Math.cos(dch));
+      this.camHeading += dch * (1 - Math.exp(-frameDt * 6.5));
+      const cf = this.tmp2.set(Math.sin(this.camHeading), 0, Math.cos(this.camHeading));
+      const eye = this.tmpV.set(carPos.x - cf.x * 1.9, carPos.y + 1.85 + this.heave * 0.2, carPos.z - cf.z * 1.9);
       this.camera.position.copy(eye);
-      this.camera.lookAt(carPos.x + forward.x * 12, carPos.y + 0.05, carPos.z + forward.z * 12);
+      this.camera.lookAt(carPos.x + cf.x * 12, carPos.y - 0.25, carPos.z + cf.z * 12);
       fov = 70 + Math.min(6, Math.abs(s.speed) * 0.05);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
@@ -1494,6 +1514,7 @@ export class RaceScene {
     }
 
     this.adaptResolution(frameDt);
-    this.renderer.render(this.scene, this.camera);
+    this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
+    this.postfx.render();
   };
 }

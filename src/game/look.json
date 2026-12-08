@@ -1,0 +1,148 @@
+{
+  "_doc": "Fonte única do visual: lida pelo jogo (src/game/visual.ts) e pelo Blender (tools/blender/refine.py e pipeline.py). Cores PBR em RGB linear, como no Principled BSDF. Sockets no referencial do carro do jogo, em metros: x = esquerda, y = cima, z = frente.",
+  "render": {
+    "view_transform": "AgX",
+    "look": "AgX - Medium High Contrast",
+    "exposure": 0.0,
+    "contrast": 1.24,
+    "saturation": 1.22,
+    "vignette": 0.22,
+    "motion_blur": true,
+    "shutter_angle": 180.0,
+    "bloom": {
+      "strength": 0.4,
+      "radius": 0.35,
+      "threshold": 2.2
+    }
+  },
+  "sun": {
+    "elevation_deg": 48.0,
+    "rotation_deg": 35.0,
+    "energy": 4.5,
+    "angle_deg": 2.0,
+    "sky_strength": 0.45
+  },
+  "camera": {
+    "name": "EVO26_Hero_Cam",
+    "location": [
+      4.2,
+      -5.8,
+      1.15
+    ],
+    "target": [
+      0.0,
+      0.0,
+      0.55
+    ],
+    "lens": 70.0,
+    "fstop": 4.0
+  },
+  "pbr": {
+    "evo26_navy": {
+      "color": [
+        0.015,
+        0.023,
+        0.045
+      ],
+      "roughness": 0.28,
+      "metallic": 0.18,
+      "coat": 0.7,
+      "noise_scale": 700,
+      "bump": 0.06
+    },
+    "evo26_yellow": {
+      "color": [
+        0.94,
+        0.61,
+        0.01
+      ],
+      "roughness": 0.2,
+      "metallic": 0.04,
+      "coat": 0.8,
+      "noise_scale": 400,
+      "bump": 0.03
+    },
+    "carbon_dark": {
+      "color": [
+        0.014,
+        0.016,
+        0.02
+      ],
+      "roughness": 0.32,
+      "metallic": 0.22,
+      "coat": 0.45,
+      "noise_scale": 1400,
+      "bump": 0.14
+    },
+    "asphalt_track": {
+      "color": [
+        0.052,
+        0.055,
+        0.062
+      ],
+      "roughness": 0.68,
+      "metallic": 0.0,
+      "coat": 0.05,
+      "noise_scale": 1600,
+      "bump": 0.38
+    },
+    "kerb_red": {
+      "color": [
+        0.56,
+        0.04,
+        0.04
+      ],
+      "roughness": 0.58,
+      "metallic": 0.0,
+      "coat": 0.02,
+      "noise_scale": 800,
+      "bump": 0.28
+    },
+    "grass_field": {
+      "color": [
+        0.05,
+        0.14,
+        0.035
+      ],
+      "roughness": 0.88,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 600,
+      "bump": 0.42
+    },
+    "barrier_steel": {
+      "color": [
+        0.38,
+        0.4,
+        0.44
+      ],
+      "roughness": 0.38,
+      "metallic": 0.85,
+      "coat": 0.0,
+      "noise_scale": 500,
+      "bump": 0.18
+    }
+  },
+  "sockets": {
+    "Socket_Skid_Sparks_Floor": [
+      0.0,
+      0.03,
+      0.0
+    ],
+    "Socket_Spray_RearLeft_405mm": [
+      0.85,
+      0.25,
+      -1.7
+    ],
+    "Socket_Spray_RearRight_405mm": [
+      -0.85,
+      0.25,
+      -1.7
+    ],
+    "Socket_Exhaust_Flame": [
+      0.0,
+      0.52,
+      -2.4
+    ]
+  }
+}
