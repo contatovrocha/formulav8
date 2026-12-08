@@ -5,9 +5,10 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 
 export type DriverPose = 'Stand' | 'Trophy' | 'Spray' | 'Wave' | 'Car' | 'Arms' | 'Fist';
-export interface DriverLook { suit: string; accent: string; helmet?: string }
+export interface DriverLook { suit: string; accent: string; helmet?: string; sponsor?: BrandId }
 
 interface PeopleGlb { nodes: Record<string, THREE.Object3D> }
 let cache: PeopleGlb | null = null;
@@ -75,5 +76,15 @@ export function makeDriver(look: DriverLook, pose: DriverPose): DriverFigure | n
     m.material = Array.isArray(m.material) ? m.material.map(pick) : pick(m.material);
   });
   group.add(o);
+  // logo do patrocinador no peito do macacão
+  if (look.sponsor) {
+    const asp = BRAND_ASPECT[look.sponsor]; const w = Math.min(0.2, 0.09 * asp);
+    const dm = new THREE.MeshStandardMaterial({ map: brandTexture(look.sponsor), transparent: true, alphaTest: 0.05, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
+    own.push(dm);
+    const chest = new THREE.Mesh(new THREE.PlaneGeometry(w, w / asp), dm);
+    chest.position.set(0, 1.27, 0.128); chest.rotation.x = -0.12; group.add(chest);
+    const geo = chest.geometry;
+    return { group, hands, dispose: () => { own.forEach((m) => m.dispose()); geo.dispose(); } };
+  }
   return { group, hands, dispose: () => own.forEach((m) => m.dispose()) };
 }

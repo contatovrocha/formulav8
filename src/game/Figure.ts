@@ -6,6 +6,7 @@ export interface FigureLook {
   accent: string;
   helmet?: string;   // piloto: capacete; mecânico: boné
   mechanic?: boolean;
+  sponsor?: import('./brands').BrandId;
 }
 
 /**

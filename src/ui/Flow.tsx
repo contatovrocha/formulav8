@@ -84,7 +84,7 @@ export function CarSelect({ team, number, onChange, onNext, onBack }: {
     const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
-  const look = { color: t.color, accent: t.accent, number };
+  const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor };
   const mates = RIVALS.filter((r) => r.team === t.id);
   return (
     <Shell title="SELEÇÃO DE CARRO" step="1/3" onBack={onBack} className="studio" action={<Next onClick={onNext} />}>
@@ -110,7 +110,7 @@ export function DriverSelect({ driver, team, onSave, onBack }: {
   const [name, setName] = useState(driver?.name ?? 'Novo Piloto');
   const [number, setNumber] = useState(driver?.number ?? 27);
   const [helmet, setHelmet] = useState(driver?.color && HELMETS.includes(driver.color) ? driver.color : HELMETS[0]);
-  const figure = { suit: team.color, accent: team.accent, helmet };
+  const figure = { suit: team.color, accent: team.accent, helmet, sponsor: team.sponsor };
   const save = () => onSave({
     name: name.trim() || 'Novo Piloto', nationality: driver?.nationality ?? 'Brasil', number: Math.min(99, Math.max(1, number || 1)),
     category: driver?.category ?? 'F4', color: helmet, reputation: driver?.reputation ?? 10, points: driver?.points ?? 0,
@@ -118,7 +118,7 @@ export function DriverSelect({ driver, team, onSave, onBack }: {
   });
   return (
     <Shell title="SELEÇÃO DE PILOTO" step="2/3" onBack={onBack} className="studio dark" action={<Next onClick={save} />}>
-      <Stage look={{ color: team.color, accent: team.accent, number }} opts={{ view: 'driver', figure }} figure={figure} className="stage-driver" />
+      <Stage look={{ color: team.color, accent: team.accent, number, sponsor: team.sponsor }} opts={{ view: 'driver', figure }} figure={figure} className="stage-driver" />
       <div className="driver-form">
         <span className="big-num">{number}</span>
         <input aria-label="Nome" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />

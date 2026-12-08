@@ -95,7 +95,7 @@ export class ShowroomScene {
     if (this.figure) { this.scene.remove(this.figure.group); this.figure.dispose(); }
     this.figLook = look;
     // piloto do Blender (capacete, HANS, braços cruzados) com as cores da equipe; o boneco antigo só enquanto carrega
-    const d = peopleReady() ? makeDriver({ suit: look.suit, accent: look.accent, helmet: look.helmet ?? look.accent }, 'Arms') : null;
+    const d = peopleReady() ? makeDriver({ suit: look.suit, accent: look.accent, helmet: look.helmet ?? look.accent, sponsor: look.sponsor }, 'Arms') : null;
     this.figure = d ?? makeFigure(look, 'hero');
     this.scene.add(this.figure.group);
     if (!d) void loadPeople().then((g) => { if (g && !this.disposed && this.figLook === look) this.setFigure(look); });

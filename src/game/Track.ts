@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { BRANDS, boardTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import {
-  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, wallTexture, windowTexture,
+  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
@@ -345,6 +346,7 @@ export class Track {
     this.buildStartArea();
     this.buildGrandstands();
     this.buildGantries();
+    this.buildAdBoards();
     if (look.trees) this.buildTrees();
     if (look.hills !== null) this.buildHills(look.hills);
   }
@@ -397,7 +399,7 @@ export class Track {
       const l = new THREE.Mesh(new THREE.CircleGeometry(0.28, 20), lightMat);
       l.position.set(-2.4 + k * 1.2, 7.6, -0.31); l.rotation.y = Math.PI; area.add(l);
     }
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.1), new THREE.MeshStandardMaterial({ map: wallTexture(), roughness: 0.6 }));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.1), new THREE.MeshStandardMaterial({ map: sponsorBanner(), roughness: 0.6, emissive: 0xffffff, emissiveMap: sponsorBanner(), emissiveIntensity: 0.25 }));
     sign.position.set(0, 8.9, -0.31); sign.rotation.y = Math.PI; (sign.material as THREE.MeshStandardMaterial).map!.repeat.set(0.25, 1); area.add(sign);
 
     // arquibancada (lado direito = -x local)
@@ -544,12 +546,34 @@ export class Track {
     });
   }
 
+  /** Placas de LED dos patrocinadores atrás do muro nas retas, alternando as marcas. */
+  private buildAdBoards(): void {
+    const n = this.samples.length;
+    const frame = new THREE.MeshStandardMaterial({ color: 0x1b1f26, metalness: 0.5, roughness: 0.5 });
+    const mats = BRANDS.map((b) => new THREE.MeshStandardMaterial({ map: boardTexture(b), roughness: 0.5, emissive: 0xffffff, emissiveMap: boardTexture(b), emissiveIntensity: 0.3 }));
+    const geo = new THREE.BoxGeometry(6, 1.1, 0.12);
+    let k = 0; let placed = 0;
+    const every = Math.max(1, Math.round(26 / (this.length / n)));
+    for (let i = 0; i < n && placed < (this.lite ? 30 : 90); i += every) {
+      const s = this.samples[i];
+      if (Math.abs(s.curv) > 1 / 300) continue;
+      for (const side of [1, -1]) {
+        const off = side > 0 ? s.wallL + 0.45 : -(s.wallR + 0.45);
+        const m = mats[k++ % mats.length];
+        const b = new THREE.Mesh(geo, [frame, frame, frame, frame, side > 0 ? frame : m, side > 0 ? m : frame]);
+        b.position.set(s.pos.x + s.left.x * off, s.pos.y + 1.55, s.pos.z + s.left.z * off);
+        b.rotation.y = Math.atan2(s.left.x, s.left.z);
+        this.group.add(b); placed++;
+      }
+    }
+  }
+
   /** Pórticos de faixa sobre as retas (como na foto de referência), só com a marca do jogo. */
   private buildGantries(): void {
     const n = this.samples.length;
     const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.6, roughness: 0.4 });
-    const tex = wallTexture(); tex.repeat.set(0.5, 1);
-    const banner = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+    const tex = sponsorBanner();
+    const banner = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 });
     let placed = 0;
     for (const f of [0.18, 0.42, 0.66, 0.85]) {
       if (placed >= (this.lite ? 1 : 3)) break;

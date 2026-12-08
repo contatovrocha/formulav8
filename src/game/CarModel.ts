@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { carbonTextures, numberTexture, rimTexture } from './textures';
+import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
@@ -9,6 +10,8 @@ export interface CarLook {
   color: string;
   accent?: string;
   number: number;
+  /** Logo do patrocinador (public/brands). */
+  sponsor?: BrandId;
 }
 
 export interface WheelDisplay {
@@ -55,7 +58,7 @@ export class CarModel {
   private lastRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
-    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04  }));
+    const paint = this.mat(new THREE.MeshPhysicalMaterial({ color: look.color, metalness: 0.22, roughness: 0.28, clearcoat: 0.72, clearcoatRoughness: 0.06 })); // verniz automotivo (pipeline de realismo do Blender)
     const accent = this.mat(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2', metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
@@ -195,6 +198,20 @@ export class CarModel {
       const side = num.clone();
       side.position.set(sx * 0.265, 0.6, -0.75); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
       this.group.add(side);
+    }
+    // patrocinador: laterais dos sidepods e lados de fora das placas da asa traseira
+    if (look.sponsor) {
+      const tex = brandTexture(look.sponsor); const asp = BRAND_ASPECT[look.sponsor];
+      const decal = this.mat(new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.05, roughness: 0.35, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      const size = (maxW: number, maxH: number) => { const w = Math.min(maxW, maxH * asp); return [w, w / asp] as const; };
+      const [sw, sh] = size(0.62, 0.2);
+      const [ew, eh] = size(0.42, 0.2);
+      for (const sx of [1, -1]) {
+        const pod = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), decal);
+        pod.position.set(sx * 0.688, 0.46, 0.08); pod.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(pod);
+        const ep = new THREE.Mesh(new THREE.PlaneGeometry(ew, eh), decal);
+        ep.position.set(sx * 0.545, 0.74, -2.45); ep.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(ep);
+      }
     }
 
     if (!src) {
@@ -336,7 +353,7 @@ export class CarModel {
 
   update(steerAngle: number, rollDistance: number): void {
     // esterço visível: as rodas viram mais que o ângulo cinemático pequeno de alta velocidade
-    const vis = Math.max(-0.42, Math.min(0.42, steerAngle * 1.8));
+    const vis = Math.max(-0.55, Math.min(0.55, steerAngle * 2.4));
     for (const p of this.frontPivots) p.rotation.y = vis;
     // aro rodando rápido vira borrão de anéis (como na câmera), devagar mostra os raios
     if (this.rimMat) {
@@ -399,7 +416,7 @@ export class CarModel {
 
   dispose(): void {
     this.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
-    for (const m of this.materials) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
+    for (const m of this.materials) { const mp = (m as THREE.MeshStandardMaterial).map; if (mp && !mp.userData.shared) mp.dispose(); m.dispose(); }
     this.screenTex.dispose();
   }
 }
@@ -431,7 +448,7 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: 
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
   for (const o of meshes) { const m = o.material as THREE.Material; if (!order.includes(m)) order.push(m); }
-  const key = (lod ? 'lod' : 'full') + ':' + order.length;
+  const key = (lod ? 'lod' : 'full') + ':' + order.length + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
     geos = order.map((m) => {

@@ -20,11 +20,7 @@ type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' 
 type Modal = null | 'driver' | 'calendar' | 'settings';
 
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
-const PARTNERS = [
-  { n: 'ORBITA', c: '#ffffff', b: '#0d0f12' }, { n: 'KESTREL', c: '#0d1a3a', b: '#e9eef5' }, { n: 'NOVA', c: '#ffd400', b: '#c8102e' },
-  { n: 'AURUM', c: '#141414', b: '#f2b705' }, { n: 'VELTA', c: '#ffffff', b: '#1a3d8f' }, { n: 'CINDER', c: '#e8eaed', b: '#2a2d33' },
-  { n: 'HALCYON', c: '#0a3d2e', b: '#d9efe6' }, { n: 'STRATA', c: '#ffffff', b: '#4d4f55' },
-];
+const PARTNERS = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
 const RACE_LAPS = 3;
 const QUALI_TIME = 180;
 
@@ -53,7 +49,7 @@ export default function App() {
   const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
 
   const teamObj = teamById(team);
-  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27 }), [teamObj, driver]);
+  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor }), [teamObj, driver]);
   const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
   const event = SEASON[eventIdx];
   const night = mode === 'champ' ? event.night : quickNight;
@@ -73,7 +69,7 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number }, pace: botPace(r, settings.difficulty) };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty) };
   });
 
   function quickGrid(): string[] {
@@ -207,7 +203,7 @@ export default function App() {
 
         <div className="hint"><kbd>ENTER</kbd> Jogar</div>
         <footer className="partners">
-          {PARTNERS.map((p) => <span key={p.n} style={{ color: p.c, background: p.b }}>{p.n}</span>)}
+          {PARTNERS.map((p) => <span key={p} className="partner-logo"><img src={`./brands/${p}.png`} alt={p} /></span>)}
         </footer>
       </main>
 

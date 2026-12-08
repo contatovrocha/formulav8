@@ -1,14 +1,18 @@
-"""Render de conferência do EVO-26 (Cycles). blender -b <evo26.blend> -P render.py -- <saida.png> [vista]"""
-import bpy, sys, math
+"""Render de conferência do EVO-26 (Cycles). blender -b <evo26.blend> -P render.py -- <saida.png> [vista] [preset]
+Preset: day | golden_hour | night | wet (materiais e luz de realism.py)."""
+import bpy, sys, math, os
+sys.path.append(os.path.dirname(__file__))
+import realism
 from mathutils import Vector
 
 args = sys.argv[sys.argv.index('--') + 1:]
 out = args[0]
 view = args[1] if len(args) > 1 else 'tq'
+preset = args[2] if len(args) > 2 else 'golden_hour'
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'
 sc.cycles.device = 'CPU'
-sc.cycles.samples = 96
+sc.cycles.samples = int(os.environ.get('SAMPLES', 96))
 sc.cycles.use_denoising = False
 sc.render.resolution_x, sc.render.resolution_y = 1280, 720
 sc.view_settings.view_transform = 'AgX' if 'AgX' in [i.identifier for i in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else 'Filmic'
@@ -41,5 +45,8 @@ d = Vector(look) - Vector(pos)
 cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
 cam.data.lens = 50 if view != 'tcam' else 18
 sc.camera = cam
+realism.apply_car()
+realism.apply_world(preset, fl)
+cam.data.dof.use_dof = view != 'tcam'; cam.data.dof.focus_object = None; cam.data.dof.focus_distance = d.length; cam.data.dof.aperture_fstop = 3.6
 sc.render.filepath = out
 bpy.ops.render.render(write_still=True)

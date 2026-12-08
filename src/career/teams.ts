@@ -1,4 +1,4 @@
-/** Equipes e pilotos 100% fictícios. Os pilotos são bots controlados pelo computador. */
+/** Equipes com as marcas do dono do jogo como patrocinadoras; pilotos fictícios. Os pilotos são bots controlados pelo computador. */
 export interface Team {
   id: string;
   name: string;
@@ -6,6 +6,8 @@ export interface Team {
   color: string;
   accent: string;
   rating: number;   // 0..1, desempenho do carro
+  /** Patrocinador principal (logo em public/brands). */
+  sponsor?: 'falume' | 'v8' | 'million' | 'hallschool' | 'clubedoroi';
 }
 
 export interface Rival {
@@ -18,12 +20,12 @@ export interface Rival {
 }
 
 export const TEAMS: Team[] = [
-  { id: 'vantor', name: 'VANTOR', tag: 'RACING', color: '#c8102e', accent: '#f4f4f2', rating: 0.9 },
-  { id: 'kestrel', name: 'KESTREL', tag: 'GP', color: '#0b2a6f', accent: '#ffd400', rating: 0.95 },
-  { id: 'aurum', name: 'AURUM', tag: 'MOTORSPORT', color: '#f2b705', accent: '#141414', rating: 0.8 },
-  { id: 'halcyon', name: 'HALCYON', tag: 'RACING', color: '#0f8f6f', accent: '#e8eaed', rating: 0.72 },
-  { id: 'cinder', name: 'CINDER', tag: 'WORKS', color: '#2a2d33', accent: '#ff7a00', rating: 0.62 },
-  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', color: '#172033', accent: '#ffd700', rating: 0.8 },
+  { id: 'vantor', name: 'FALUME', tag: 'RACING', color: '#3b2fd9', accent: '#e9ecff', rating: 0.9, sponsor: 'falume' },
+  { id: 'kestrel', name: 'V8', tag: 'RACING TEAM', color: '#e8601c', accent: '#d9dadc', rating: 0.95, sponsor: 'v8' },
+  { id: 'aurum', name: 'E-COMMERCE MILLION', tag: 'MOTORSPORT', color: '#141414', accent: '#c9952c', rating: 0.8, sponsor: 'million' },
+  { id: 'halcyon', name: 'HALL SCHOOL', tag: 'RACING', color: '#0e6f8f', accent: '#c7ced6', rating: 0.72, sponsor: 'hallschool' },
+  { id: 'cinder', name: 'CLUBE DO RØI', tag: 'WORKS', color: '#0b0b0d', accent: '#e3c47c', rating: 0.62, sponsor: 'clubedoroi' },
+  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', color: '#172033', accent: '#ffd700', rating: 0.8, sponsor: 'v8' },
 ];
 
 export const RIVALS: Rival[] = [

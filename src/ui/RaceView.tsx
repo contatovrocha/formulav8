@@ -7,6 +7,7 @@ import { touchInput } from '../game/InputController';
 import { recordLap } from '../career/localSave';
 import type { Settings } from '../settings';
 import { SettingsPanel } from './SettingsPanel';
+import { TouchWheel } from './TouchWheel';
 
 function sectorClass(t: number | null | undefined, best: number | null | undefined): string {
   if (t === null || t === undefined) return '';
@@ -66,7 +67,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       setMap(game.minimap());
       setLoading(false);
     });
-    return () => { alive = false; raceRef.current?.dispose(); raceRef.current = null; Object.assign(touchInput, { throttle: 0, brake: 0, steering: 0 }); };
+    return () => { alive = false; raceRef.current?.dispose(); raceRef.current = null; Object.assign(touchInput, { throttle: 0, brake: 0, steering: 0, analog: false }); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
@@ -94,10 +95,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
     onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput[key] = v; },
     onPointerUp: () => { touchInput[key] = 0; }, onPointerCancel: () => { touchInput[key] = 0; }, onPointerLeave: () => { touchInput[key] = 0; },
   });
-  const steer = (v: number) => ({
-    onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput.steering = v; },
-    onPointerUp: () => { touchInput.steering = 0; }, onPointerCancel: () => { touchInput.steering = 0; }, onPointerLeave: () => { touchInput.steering = 0; },
-  });
+
 
   return (
     <div className={`race ${inIntro ? 'is-intro' : ''}`}>
@@ -191,10 +189,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
 
       {touch && !inIntro && (
         <div className="touch">
-          <div className="t-steer">
-            <button {...steer(-1)} aria-label="Esquerda">◀</button>
-            <button {...steer(1)} aria-label="Direita">▶</button>
-          </div>
+          <TouchWheel />
           <div className="t-pedals">
             <button className="t-brake" {...hold('brake', 1)} aria-label="Freio" />
             <button className="t-gas" {...hold('throttle', 1)} aria-label="Acelerador" />

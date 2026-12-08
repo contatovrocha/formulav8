@@ -3,7 +3,7 @@ import type { DriverInput } from '../simulation/types';
 const CAPTURED = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '];
 
 /** Estado dos controles de toque (pedais e volante na tela), escrito pela UI. */
-export const touchInput = { throttle: 0, brake: 0, steering: 0 };
+export const touchInput = { throttle: 0, brake: 0, steering: 0, analog: false };
 
 export class InputController {
   onKey: ((key: string) => void) | null = null;
@@ -43,10 +43,16 @@ export class InputController {
     // toque: o botão é digital, então o volante vai entrando aos poucos (~0,3 s até o batente)
     // e volta mais rápido — evita esterçar tudo de uma vez e sair de traseira/frente no celular
     const now = performance.now(); const dt = Math.min(0.05, (now - this.lastRead) / 1000); this.lastRead = now;
-    const want = touchInput.steering !== 0 ? touchInput.steering : steering; // teclado também entra aos poucos
-    const rate = (want === 0 || Math.sign(want) !== Math.sign(this.touchSteer) ? 7 : 3.2) * dt;
-    this.touchSteer += Math.max(-rate, Math.min(rate, want - this.touchSteer));
-    steering = Math.abs(this.touchSteer) > 0.001 ? this.touchSteer * 0.92 : 0;
+    if (touchInput.analog) {
+      // volante na tela ou inclinação do celular: valor proporcional, só suavizado (sem rampa)
+      this.touchSteer += (touchInput.steering - this.touchSteer) * Math.min(1, dt * 18);
+      steering = steering !== 0 ? steering : Math.abs(this.touchSteer) > 0.01 ? this.touchSteer : 0;
+    } else {
+      const want = touchInput.steering !== 0 ? touchInput.steering : steering; // teclado também entra aos poucos
+      const rate = (want === 0 || Math.sign(want) !== Math.sign(this.touchSteer) ? 7 : 3.6) * dt;
+      this.touchSteer += Math.max(-rate, Math.min(rate, want - this.touchSteer));
+      steering = Math.abs(this.touchSteer) > 0.001 ? this.touchSteer : 0;
+    }
 
     const pad = navigator.getGamepads?.().find((p) => p && p.connected);
     if (pad) {

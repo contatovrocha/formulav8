@@ -407,7 +407,7 @@ export class RaceScene {
     const win = order[0];
     const wb = this.bots.find((x) => x.car === win);
     const look = win.isPlayer ? this.opts.look : wb!.look;
-    this.winner = new WinnerOnCar({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff' });
+    this.winner = new WinnerOnCar({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff', sponsor: look.sponsor });
     if (!this.winner.ok) { this.winner = null; return false; }
     const spot = this.winnerSpot();
     this.winnerGroup = win.isPlayer ? this.car.group : wb!.group;
@@ -429,7 +429,7 @@ export class RaceScene {
     const entries = order.slice(0, 3).map((c) => {
       const b = this.bots.find((x) => x.car === c);
       const look = c.isPlayer ? this.opts.look : b!.look;
-      return { look: { suit: look.color, accent: look.accent ?? '#ffffff' }, code: c.isPlayer ? this.session.playerCode : b?.code ?? c.id };
+      return { look: { suit: look.color, accent: look.accent ?? '#ffffff', sponsor: look.sponsor }, code: c.isPlayer ? this.session.playerCode : b?.code ?? c.id };
     });
     this.winner?.group.removeFromParent(); this.winner?.dispose(); this.winner = null;
     this.podium = new PodiumStage(this.scene, this.opts.title ?? 'Grande Prêmio', entries);
