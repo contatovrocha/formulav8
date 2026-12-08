@@ -76,7 +76,7 @@ export class GrainPicker {
   readonly fMin: number; readonly fMax: number;
   private pos = -1;
   constructor(private readonly map: PitchMap, private readonly duration: number) {
-    map.f.forEach((f, i) => { if (map.ok[i]) this.good.push(i); });
+    map.ok.forEach((o, i) => { if (o) this.good.push(i); });
     this.good.sort((a, b) => map.f[a] - map.f[b]);
     this.fMin = map.f[this.good[0]]; this.fMax = map.f[this.good[this.good.length - 1]];
   }
