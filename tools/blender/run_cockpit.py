@@ -9,6 +9,8 @@ função principal dele e só depois liga o render ou a exportação.
   blender -b -P tools/blender/run_cockpit.py -- wheel      saida.jpg   (volante modelado em curva,
                                                                         cockpit_sculpt.py, estúdio)
   SCULPT=1 ... game: exporta com o volante modelado
+  WHEEL=board ... wheel|game: volante pela prancha técnica (tools/blender/wheel_board.py);
+  VIEWS=1 ... wheel <pasta>: vistas frontal, 3/4, lateral e traseira
   blender -b -P tools/blender/run_cockpit.py -- game       cockpit.glb (manual montado + estrias do
                                                                         multiplicador -> jogo)
 SAMPLES (padrão 48) e DENOISE (padrão 0: este servidor não tem OpenImageDenoise).
@@ -85,12 +87,17 @@ elif mode == "manual":
 elif mode in ("assembled", "game", "wheel"):
     man = manual(False)
     knurls_onto_manual_wheel()
-    if mode == "wheel" or os.environ.get("SCULPT") == "1":
-        sys.path.insert(0, HERE)
+    sys.path.insert(0, HERE)
+    if os.environ.get("WHEEL") == "board":
+        # volante pela prancha técnica do dono do projeto (300 × 160 mm)
+        import wheel_board
+        wheel_board.build_board_wheel()
+    elif mode == "wheel" or os.environ.get("SCULPT") == "1":
         import cockpit_sculpt
         cockpit_sculpt.sculpt_wheel(man["MANUAL_SPEC"])
-        if mode == "wheel":
-            cockpit_sculpt.wheel_camera()
+    if mode == "wheel":
+        import cockpit_sculpt
+        cockpit_sculpt.wheel_camera()
 else:
     raise SystemExit("modo desconhecido: " + mode)
 
@@ -116,6 +123,22 @@ else:
     sc.render.resolution_percentage = int(os.environ.get("PCT", 100))
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 90
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
-    print(f"[RUN-COCKPIT] render {mode} salvo em {out}")
+    if mode == "wheel" and os.environ.get("VIEWS"):
+        # vistas da prancha do volante: frontal, 3/4, lateral e traseira (out = pasta)
+        from mathutils import Vector
+        os.makedirs(out, exist_ok=True)
+        root = bpy.data.objects["EVO26_SteeringWheel_Root"]
+        R = root.matrix_world.to_3x3()
+        tgt = root.matrix_world.translation
+        cam = sc.camera
+        for name, d in (("frontal", (-1, 0, 0.12)), ("tres_quartos", (-0.72, 0.62, 0.22)),
+                        ("lateral", (-0.05, 1, 0.08)), ("traseira", (1, -0.15, 0.12))):
+            cam.location = tgt + (R @ Vector(d)).normalized() * 0.78
+            cam.rotation_euler = (tgt - cam.location).to_track_quat("-Z", "Y").to_euler()
+            sc.render.filepath = os.path.join(out, name + ".jpg")
+            bpy.ops.render.render(write_still=True)
+            print(f"[RUN-COCKPIT] vista {name}")
+    else:
+        sc.render.filepath = out
+        bpy.ops.render.render(write_still=True)
+        print(f"[RUN-COCKPIT] render {mode} salvo em {out}")

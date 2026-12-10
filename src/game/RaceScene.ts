@@ -171,9 +171,7 @@ export class RaceScene {
   private prevHeading = 0;
   private pitch = 0;
   private roll = 0;
-  // rig do capacete (visão do piloto): g lateral e longitudinal suavizados
-  private latG = 0;
-  private longG = 0;
+  private camShake = 0; // tranco da câmera do piloto (só em pancada grande)
   private excite = 0;
   private lastStand = -1;
   private readonly standCool: number[] = [];
@@ -818,11 +816,12 @@ export class RaceScene {
     this.kerbSide = onKerb ? Math.sign(q.lateral) : 0;
     this.onGravel = q.sample.corner && absLat > HALF_WIDTH + KERB_WIDTH + GRAVEL_FROM && absLat < HALF_WIDTH + KERB_WIDTH + GRAVEL_TO;
     if (this.onGravel) {
-      // brita: o carro afunda nas pedras, perde aderência e é freado forte
-      env.grip = 0.55; env.extraDrag = Math.min(4, Math.abs(this.state.speed) * 0.9) + 0.006 * this.state.speed ** 2; // some no carro parado: dá para sair acelerando
+      // brita: menos aderência e um freio moderado (antes travava o carro: até ~2,5 g)
+      env.grip = 0.68; env.extraDrag = Math.min(1.5, Math.abs(this.state.speed) * 0.4) + 0.0016 * this.state.speed ** 2;
     } else if (this.offTrack) {
-      if (runoff) { env.grip = 0.85; env.extraDrag = 0.5; }
-      else { env.grip = 0.5; env.extraDrag = Math.min(2.5, Math.abs(this.state.speed) * 0.6) + 0.004 * this.state.speed ** 2; }
+      // grama / asfalto da área de escape: perde um pouco de velocidade e de aderência, sem parar
+      if (runoff) { env.grip = 0.9; env.extraDrag = 0.2; }
+      else { env.grip = 0.72; env.extraDrag = Math.min(0.9, Math.abs(this.state.speed) * 0.3) + 0.0009 * this.state.speed ** 2; }
     }
 
     let input = this.input.read();
@@ -1140,9 +1139,6 @@ export class RaceScene {
     const k = 1 - Math.exp(-dt * 8);
     this.pitch += (THREE.MathUtils.clamp(-accel * 0.0006, -0.012, 0.028) - this.pitch) * k;
     this.roll += (THREE.MathUtils.clamp(lat * 0.0014, -0.045, 0.045) - this.roll) * k;
-    const kh = 1 - Math.exp(-dt * 4); // pescoço: responde em ~0,25 s
-    this.latG += (THREE.MathUtils.clamp(lat / 9.81, -6, 6) - this.latG) * kh;
-    this.longG += (THREE.MathUtils.clamp(accel / 9.81, -6, 6) - this.longG) * kh;
     const brakingHard = this.braking && s.speed > 8;
     this.brakeHeat += (brakingHard ? (s.speed / 85) * 1.7 * dt : 0) - this.brakeHeat * dt * (0.35 + Math.abs(s.speed) * 0.004);
     this.brakeHeat = THREE.MathUtils.clamp(this.brakeHeat, 0, 1.3);
@@ -1203,7 +1199,7 @@ export class RaceScene {
     // fumaça de pneu: largada (patinagem leve) e travadas
     const launch = this.phase === 'racing' && this.simTime - this.sessionStart < 1.6 && this.throttle > 0.5 && this.session.kind === 'race';
     const slip = Math.abs(this.state.slip ?? 0);
-    const smokeRate = (launch ? 18 : 0) + (slip > 0.2 && speed > 5 ? 60 * slip : 0) + (this.impactQueued > 0 ? 80 : 0) + (this.onGravel && speed > 4 ? 40 + speed * 2 : 0);
+    const smokeRate = (launch ? 18 : 0) + (slip > 0.35 && speed > 5 ? 50 * slip : 0) + (this.impactQueued > 0 ? 80 : 0) + (this.onGravel && speed > 4 ? 40 + speed * 2 : 0);
     this.emitBurst(this.smoke, smokeRate, dt, () => {
       const p = local((Math.random() < 0.5 ? 1 : -1) * 0.78, 0.25, -1.7);
       this.tmpV.set((Math.random() - 0.5) * 1.5, 0.3 + Math.random() * 0.8, (Math.random() - 0.5) * 1.5).addScaledVector(forward, s.speed * 0.2);
@@ -1218,6 +1214,7 @@ export class RaceScene {
         this.sparks.emit(p, this.tmpV, 0.3 + Math.random() * 0.5);
       }
       this.fx?.impact(a);
+      if (a > 0.35) this.camShake = Math.max(this.camShake, a);
       if (a > 0.35) this.say('contact', 'Contato reportado. Verifica a sensação da asa dianteira e do assoalho.', true, 20);
       this.impactQueued = 0;
     }
@@ -1408,7 +1405,7 @@ export class RaceScene {
     const elv = this.track.elevAt(this.along);
     this.car.group.position.set(rx, elv.y + Math.max(0, this.heave), rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
-    const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.075 * Math.min(1, Math.abs(s.speed) / 30) : 0;
+    const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.025 * Math.min(1, Math.abs(s.speed) / 30) : 0;
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
     this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
@@ -1479,19 +1476,17 @@ export class RaceScene {
       this.camera.lookAt(eye.x + forward.x * 22, eye.y - 3.1, eye.z + forward.z * 22);
       fov = this.hfov(88);
     } else if (this.cameraMode === 'cockpit') {
-      // rig do capacete (script do dono do projeto): rolagem até 24° com o g lateral, arfagem de
-      // ±4° na aceleração/freada e micro-vibração de 1,2° do asfalto que cresce com a velocidade
+      // câmera do piloto estabilizada: presa ao carro, sem balanço contínuo. Só pancada grande
+      // (batida, toque forte) dá um tranco curto que some em ~0,3 s
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);
-      const v01 = Math.min(1, Math.abs(s.speed) / 85);
-      this.camera.position.y += Math.sin(this.simTime * 47) * 0.0015 * v01;
       this.camera.lookAt(this.car.group.localToWorld(this.car.cockpitTarget.clone()));
-      const D = Math.PI / 180;
-      const rollC = THREE.MathUtils.clamp(this.latG / 4.5, -1, 1) * 24 * D;
-      const pitchC = THREE.MathUtils.clamp(this.longG / 4, -1, 1) * 4 * D;
-      const jolt = (Math.sin(this.simTime * 61) * 0.6 + Math.sin(this.simTime * 37.3) * 0.4) * 1.2 * D * v01 * (this.onKerb ? 2.5 : 1);
-      this.camera.rotateX(pitchC + jolt);
-      this.camera.rotateZ(rollC + jolt * 0.5);
+      if (this.camShake > 0.01) {
+        const D = Math.PI / 180, k2 = this.camShake * 3 * D;
+        this.camera.rotateX((Math.random() - 0.5) * k2);
+        this.camera.rotateZ((Math.random() - 0.5) * k2);
+        this.camera.position.y += (Math.random() - 0.5) * 0.02 * this.camShake;
+      }
       fov = this.hfov(CarModel.COCKPIT_HFOV);
     } else {
       const back = this.cameraMode === 'tv' ? 4.6 : 6.2;
@@ -1510,7 +1505,8 @@ export class RaceScene {
       this.camera.updateProjectionMatrix();
     }
 
-    if (this.onKerb && !this.paused) {
+    this.camShake *= Math.exp(-frameDt * 10);
+    if (this.onKerb && !this.paused && this.cameraMode !== 'cockpit') {
       const amp = 0.012 * Math.min(1, Math.abs(s.speed) / 50);
       this.camera.position.y += (Math.random() - 0.5) * amp; this.camera.position.x += (Math.random() - 0.5) * amp * 0.5;
     }
