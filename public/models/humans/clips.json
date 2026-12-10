@@ -7,6 +7,10 @@
   "duration": 4.8,
   "loop": false
  },
+ "climb_out": {
+  "duration": 3.1,
+  "loop": false
+ },
  "celebrate": {
   "duration": 1.6,
   "loop": true

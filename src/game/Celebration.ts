@@ -87,12 +87,21 @@ export class WinnerOnCar {
   /** Piloto humano animado (humans.glb): pula com os punhos para o alto e depois acena. */
   private readonly human: Human | null;
   private waving = false;
+  private climbing = false;
+  private since = 0;
   constructor(look: DriverLook, code = '') {
     this.human = humansReady() ? makeHuman({ suit: look.suit, accent: look.accent, helmet: look.helmet, helmetAccent: look.suit, kind: 'driver', seed: seedOf(code || look.suit) }) : null;
     if (this.human) {
       this.fig = null; this.alt = null;
       this.group.add(this.human.group);
-      this.human.play('celebrate', { fade: 0 });
+      // sai do cockpit (clipe no referencial do carro) e termina de pé no chassi, onde este grupo fica
+      const h = this.human;
+      h.group.position.set(0, -0.56, -0.55);
+      this.climbing = true;
+      h.play('climb_out', { fade: 0, once: true, then: () => {
+        h.group.position.set(0, 0, 0); this.climbing = false; this.since = 0;
+        h.play('celebrate', { fade: 0 });
+      } });
       return;
     }
     this.fig = makeDriver(look, 'Car');
@@ -104,7 +113,8 @@ export class WinnerOnCar {
   /** Pula de alegria e alterna punhos erguidos / aceno para a torcida. */
   update(t: number, dt = 1 / 60): void {
     if (this.human) {
-      const wave = t % 8 > 4.8;
+      this.since += dt;
+      const wave = !this.climbing && this.since % 8 > 4.8;
       if (wave !== this.waving) { this.waving = wave; this.human.play(wave ? 'wave' : 'celebrate', { fade: 0.4 }); }
       this.human.update(dt);
       return;
@@ -230,7 +240,14 @@ export class PodiumStage {
       // troféus sobem e descem (comemorando)
       for (const s of this.stands) if (s.trophy) s.trophy.position.y += Math.sin(t * 6) * 0.004;
     }
-    for (const s of this.stands) s.human?.update(dt);
+    this.stands.forEach((s, i) => {
+      if (!s.human) return;
+      // no espumante cada um mira num lado: o vencedor varre o palco, os outros dois se viram para ele
+      const base = i === 1 ? 0.18 : i === 2 ? -0.18 : 0;
+      const aim = this.stage !== 2 ? base : i === 0 ? Math.sin(t * 1.1) * 0.55 : i === 1 ? 0.85 + Math.sin(t * 1.7) * 0.2 : -0.85 + Math.sin(t * 1.5 + 1) * 0.2;
+      s.root.rotation.y += (aim - s.root.rotation.y) * (1 - Math.exp(-dt * 2.5));
+      s.human.update(dt);
+    });
     if (this.stage === 2) {
       this.stands.forEach((s, i) => {
         if (s.human) {

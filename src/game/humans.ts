@@ -16,7 +16,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export type HumanClip =
-  | 'idle' | 'idle_helmet' | 'talk' | 'helmet_on' | 'helmet_off' | 'climb_in' | 'seated'
+  | 'idle' | 'idle_helmet' | 'talk' | 'helmet_on' | 'helmet_off' | 'climb_in' | 'climb_out' | 'seated'
   | 'celebrate' | 'wave' | 'anthem' | 'trophy' | 'spray' | 'mech_idle' | 'mech_kneel' | 'mech_clap';
 
 export interface HumanLook {
