@@ -32,3 +32,11 @@ Mapa dos sistemas, quem é dono de quê e onde ficam os números. Estrutura do j
 - `tools/blender/cockpit_sculpt.py`: `sculpt_wheel` foi substituído por `wheel_board.py`; segue só
   pela câmera de estúdio (`wheel_camera`).
 - Duas sessões do Claude publicaram no mesmo repositório em paralelo: risco de conflito em `RaceScene.ts`.
+
+## Ciclo do gráfico real (Etapas 2–7)
+
+- `src/game/realAssets.ts`: céus HDRI (`public/hdri`, um por tema + chuva/noite) e texturas PBR fotografadas (`public/textures`), todos CC0 do Poly Haven (ver `public/textures/CREDITOS.md`). Carregam depois da largada e trocam o procedural; o sol direcional é alinhado ao pixel mais forte do HDRI.
+- Árvores: impostores (`public/models/trees.webp`) renderizados de modelos 3D reais.
+- Pista: placas 300/200/100/50 m (`EVO26_BrakeBoard_*`) e marcas de freada antes de cada freada forte.
+- `src/simulation/thermal.ts`: freios e pneus em °C → aderência e eficiência de freio; OLED mostra BRK/TYR.
+- `src/simulation/impacts.ts`: matriz de batidas (energia, impulso, pico de G), integridade do chassi (perde downforce) e som por tipo.

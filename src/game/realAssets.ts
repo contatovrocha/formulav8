@@ -1,0 +1,180 @@
+/**
+ * Assets reais (Poly Haven, CC0): céus HDRI e texturas PBR fotografadas.
+ *
+ * O jogo monta tudo primeiro com o procedural (abre na hora) e troca pelos assets reais quando
+ * eles chegam, sem travar a largada. Céu: o HDRI vira fundo e mapa de ambiente; o sol do HDRI é
+ * achado pelo pixel mais forte e a luz direcional (que dá a sombra) é alinhada com ele. No mapa de
+ * ambiente o disco do sol é cortado, senão a luz dele contaria duas vezes (HDRI + direcional).
+ */
+import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import type { ThemeId } from './Scenery';
+
+const BASE = './';
+
+/** Céu de cada circuito (mesma hora do dia e cor do tema). */
+export const HDRI_FOR: Record<ThemeId | 'wet' | 'night', string> = {
+  vale: 'kloppenheim_06_puresky', // pôr do sol com nuvens
+  costa: 'kloofendal_48d_partly_cloudy_puresky', // meio da tarde, céu aberto
+  serra: 'rustig_koppie_puresky', // manhã com nuvens altas
+  dunas: 'qwantani_sunset_puresky', // sol rente, laranja
+  lago: 'table_mountain_1_puresky', // fim de tarde
+  cidade: 'belfast_sunset_puresky', // entardecer urbano
+  wet: 'kloofendal_overcast_puresky', // encoberto (chuva)
+  night: 'kloppenheim_02_puresky', // noite limpa
+};
+
+export interface HdriSky {
+  texture: THREE.DataTexture;
+  env: THREE.Texture;
+  /** Direção do sol (mundo, normalizada). */
+  sunDir: THREE.Vector3;
+  /** Cor do sol (linear, normalizada pelo brilho). */
+  sunColor: THREE.Color;
+  /** Cor média do horizonte (linear), para a névoa casar com o céu. */
+  horizon: THREE.Color;
+  /** Fator que leva o céu (sem o sol) a brilho médio 1 (já aplicado no env; use no fundo). */
+  norm: number;
+}
+
+const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/** Carrega um HDRI equirretangular e prepara fundo, ambiente (sem o disco do sol) e o sol. */
+export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): Promise<HdriSky> {
+  const loader = new RGBELoader().setDataType(THREE.FloatType);
+  const tex = await loader.loadAsync(`${BASE}hdri/${name}.hdr`);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  const img = tex.image as { data: Float32Array; width: number; height: number };
+  const { data, width: W, height: H } = img;
+  const ch = data.length / (W * H); // 4 canais
+  // sol = pixel mais forte; céu = média do hemisfério de cima sem o sol
+  let best = 0, bi = 0, sum = 0, n = 0;
+  const hz = new THREE.Color(0, 0, 0); let hn = 0;
+  for (let y = 0; y < H / 2; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * ch;
+    const L = lum(data[i], data[i + 1], data[i + 2]);
+    if (L > best) { best = L; bi = y * W + x; }
+    if (y > H * 0.43) { hz.r += data[i]; hz.g += data[i + 1]; hz.b += data[i + 2]; hn++; }
+  }
+  for (let y = 0; y < H / 2; y += 2) for (let x = 0; x < W; x += 2) {
+    const i = (y * W + x) * ch;
+    const L = lum(data[i], data[i + 1], data[i + 2]);
+    if (L < best * 0.02) { sum += L * Math.sin(Math.PI * (y + 0.5) / H); n += Math.sin(Math.PI * (y + 0.5) / H); }
+  }
+  const skyAvg = Math.max(1e-4, sum / Math.max(1, n));
+  const sx = bi % W, sy = Math.floor(bi / W);
+  // equirretangular do three: u = atan2(dir.z, dir.x)/(2π) + 0.5, v = asin(dir.y)/π + 0.5 (flipY)
+  const u = (sx + 0.5) / W, v = 1 - (sy + 0.5) / H;
+  const phi = (u - 0.5) * 2 * Math.PI, el = (v - 0.5) * Math.PI;
+  const sunDir = new THREE.Vector3(Math.cos(el) * Math.cos(phi), Math.sin(el), Math.cos(el) * Math.sin(phi)).normalize();
+  // cor do sol: média dos pixels ao redor do disco (antes de cortar)
+  const sc = new THREE.Color(0, 0, 0);
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const yy = THREE.MathUtils.clamp(sy + dy, 0, H - 1), xx = (sx + dx + W) % W, i = (yy * W + xx) * ch;
+    sc.r += data[i]; sc.g += data[i + 1]; sc.b += data[i + 2];
+  }
+  const sm = Math.max(sc.r, sc.g, sc.b, 1e-6); sc.multiplyScalar(1 / sm);
+  hz.multiplyScalar(1 / Math.max(1, hn));
+
+  // ambiente: corta o disco do sol (o direcional cuida dele) e normaliza o brilho do céu
+  const cap = skyAvg * 14;
+  const norm = 1 / skyAvg;
+  const envData = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i += ch) {
+    const L = lum(data[i], data[i + 1], data[i + 2]);
+    const k = (L > cap ? cap / L : 1) * norm; // ambiente já normalizado (vale para envMap explícito)
+    envData[i] = data[i] * k; envData[i + 1] = data[i + 1] * k; envData[i + 2] = data[i + 2] * k; envData[i + 3] = 1;
+  }
+  // fundo: o disco do sol fica forte (o bloom faz a coroa), mas sem os ~10⁴ da foto, que lavavam a tela
+  const bgCap = skyAvg * 5;
+  for (let i = 0; i < data.length; i += ch) {
+    const L = lum(data[i], data[i + 1], data[i + 2]);
+    if (L > bgCap) { const k = bgCap / L; data[i] *= k; data[i + 1] *= k; data[i + 2] *= k; }
+  }
+  // fundo em meia precisão (metade da memória; o float32 da foto é descartado)
+  const half = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(data[i], 65000));
+  const bg = new THREE.DataTexture(half, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
+  bg.mapping = THREE.EquirectangularReflectionMapping; bg.colorSpace = THREE.LinearSRGBColorSpace;
+  bg.magFilter = THREE.LinearFilter; bg.minFilter = THREE.LinearFilter; bg.flipY = tex.flipY; bg.needsUpdate = true;
+  tex.dispose();
+  const envTex = new THREE.DataTexture(envData, W, H, THREE.RGBAFormat, THREE.FloatType);
+  envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.colorSpace = THREE.LinearSRGBColorSpace;
+  envTex.magFilter = THREE.LinearFilter; envTex.minFilter = THREE.LinearFilter; envTex.flipY = true; envTex.needsUpdate = true;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromEquirectangular(envTex).texture;
+  pmrem.dispose(); envTex.dispose();
+  return { texture: bg, env, sunDir, sunColor: sc, horizon: hz, norm };
+}
+
+// ------------------------------------------------------------------ texturas PBR
+const texCache = new Map<string, Promise<THREE.Texture>>();
+const texLoader = new THREE.TextureLoader();
+
+export function realTexture(file: string, srgb: boolean): Promise<THREE.Texture> {
+  const key = `${file}|${srgb}`;
+  let p = texCache.get(key);
+  if (!p) {
+    p = texLoader.loadAsync(`${BASE}textures/${file}`).then((t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 8;
+      t.userData.shared = true;
+      return t;
+    });
+    texCache.set(key, p);
+  }
+  return p;
+}
+
+export interface RealMatOptions {
+  /** Prefixo dos arquivos em public/textures (ex.: 'asphalt' → asphalt_diff.jpg). */
+  name: string;
+  /** Repetições por unidade de UV da malha. */
+  repeat: [number, number];
+  /** Troca a cor-base (diff). Desligado = só relevo/rugosidade (cor do material fica). */
+  color?: boolean;
+  rough?: boolean;
+  normalScale?: number;
+  /** Quebra a repetição: mistura uma segunda amostra 7× maior (manchas de verdade, sem padrão). */
+  macro?: boolean;
+  /** Multiplica a cor (tingir a grama, escurecer o asfalto). */
+  tint?: THREE.ColorRepresentation;
+}
+
+/** Instala texturas fotografadas num material que já existe (troca quando carregar). */
+export function applyReal<M extends THREE.MeshStandardMaterial>(mat: M, o: RealMatOptions): M {
+  const jobs: Promise<void>[] = [];
+  const set = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(o.repeat[0], o.repeat[1]); c.needsUpdate = true; c.userData.shared = false; return c; };
+  if (o.color !== false) jobs.push(realTexture(`${o.name}_diff.jpg`, true).then((t) => { mat.map = set(t); }));
+  jobs.push(realTexture(`${o.name}_nor.jpg`, false).then((t) => {
+    mat.normalMap = set(t); mat.normalScale.set(o.normalScale ?? 1, o.normalScale ?? 1);
+    mat.bumpMap = null;
+  }));
+  if (o.rough) jobs.push(realTexture(`${o.name}_rough.jpg`, false).then((t) => { mat.roughnessMap = set(t); }));
+  Promise.all(jobs).then(() => {
+    if (o.tint !== undefined) mat.color.set(o.tint);
+    else if (o.color !== false) mat.color.set(0xffffff);
+    if (o.macro) addMacroVariation(mat);
+    mat.needsUpdate = true;
+  }).catch(() => { /* sem rede: fica o procedural */ });
+  return mat;
+}
+
+/** Antirrepetição: a cor é modulada por uma amostra da mesma textura em escala 1/7 e rodada. */
+function addMacroVariation(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', /* glsl */`
+      #include <map_fragment>
+      #ifdef USE_MAP
+        vec2 muv = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.137;
+        vec3 macro = texture2D(map, muv).rgb;
+        float ml = dot(macro, vec3(0.333));
+        float ref = dot(texture2D(map, vMapUv * 0.031 + 0.37).rgb, vec3(0.333));
+        diffuseColor.rgb *= clamp(0.72 + 0.6 * (ml / max(ref, 0.02)) * 0.5, 0.7, 1.25);
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => 'macro';
+}

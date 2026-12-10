@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyReal } from './realAssets';
 import { applyPbr } from './visual';
 import { BRANDS, boardTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
@@ -288,6 +289,8 @@ export class Track {
     const grassN = normalFromNoise(256, 21, 5); grassN.repeat.set(900, 900);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     if (look.ground === 'grass') applyPbr(ground.material, 'grass_field', { repeat: 260, bump: false });
+    // chão fotografado: grama aparada (tingida de verde de gramado) ou areia; placa de 4 m com antirrepetição
+    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : 0x9fd27a });
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     if (this.hasElevation) { // terreno acompanha o relevo da pista
       ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
@@ -305,6 +308,9 @@ export class Track {
     const asphaltN = normalFromNoise(512, 9, 7, 120); asphaltN.repeat.set(8, 1);
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
     applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
+    // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
+    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, tint: this.wet ? 0x5a6068 : 0xc4c4c4 });
+    if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
@@ -314,6 +320,7 @@ export class Track {
     this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
 
     const runoffMat = applyPbr(new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, ...off(1) }), 'asphalt_track', { repeat: 3 });
+    applyReal(runoffMat, { name: 'asphalt', repeat: [3, 5], rough: true, macro: true, tint: 0xe2e4e6 });
     const runEdge = HALF_WIDTH + KERB_WIDTH;
     // escape: faixa de asfalto colada na zebra e depois caixa de brita de piçarra até o muro
     const gEdge = runEdge + GRAVEL_FROM;
@@ -322,6 +329,7 @@ export class Track {
     const gravel = gravelTexture(); gravel.repeat.set(1.2, 1); gravel.anisotropy = 8;
     const gravelN = normalFromNoise(512, 41, 9, 0); gravelN.repeat.set(4, 4);
     const gravelMat = new THREE.MeshStandardMaterial({ map: gravel, normalMap: gravelN, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 1, color: this.wet ? 0x8a6a55 : 0xffffff, ...off(1) });
+    applyReal(gravelMat, { name: 'gravel', repeat: [6, 4], normalScale: 1.4, macro: true, tint: this.wet ? 0x8a7a6a : 0xf2ece4 });
     this.group.add(this.ribbon(() => gEdge, (s) => Math.max(gEdge + 0.5, Math.min(s.wallL - 0.6, runEdge + GRAVEL_TO)), 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallL - 1 > gEdge + 1));
     this.group.add(this.ribbon((s) => -Math.max(gEdge + 0.5, Math.min(s.wallR - 0.6, runEdge + GRAVEL_TO)), () => -gEdge, 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallR - 1 > gEdge + 1));
 
@@ -350,6 +358,7 @@ export class Track {
     this.buildGrandstands();
     this.buildGantries();
     this.buildAdBoards();
+    this.buildBrakeZones();
     if (look.trees) this.buildTrees();
     if (look.hills !== null) this.buildHills(look.hills);
   }
@@ -473,29 +482,56 @@ export class Track {
       if (Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) continue; // área da arquibancada/boxes
       spots.push(new THREE.Vector3(x, this.heightAt(x, z), z));
     }
-    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 3, 6);
-    const crownGeo = new THREE.ConeGeometry(2.6, 8, 8);
-    const roundGeo = new THREE.IcosahedronGeometry(3.2, 1);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3526, roughness: 1 }), spots.length);
-    const half = Math.ceil(spots.length / 2);
-    const cones = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), half);
-    const rounds = new THREE.InstancedMesh(roundGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), spots.length - half);
-    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const c = new THREE.Color();
-    spots.forEach((p, i) => {
-      const scale = 0.8 + r() * 0.9;
-      m.compose(new THREE.Vector3(p.x, p.y + 1.5 * scale, p.z), q, sc.set(scale, scale, scale));
-      trunks.setMatrixAt(i, m);
-      c.setHSL(0.25 + r() * 0.08, 0.45 + r() * 0.2, 0.18 + r() * 0.1);
-      if (i < half) {
-        m.compose(new THREE.Vector3(p.x, p.y + (3 + 4) * scale, p.z), q, sc.set(scale, scale, scale));
-        cones.setMatrixAt(i, m); cones.setColorAt(i, c);
-      } else {
-        m.compose(new THREE.Vector3(p.x, p.y + 5.5 * scale, p.z), q, sc.set(scale, scale * 1.1, scale));
-        rounds.setMatrixAt(i - half, m); rounds.setColorAt(i - half, c);
-      }
+    // árvores de verdade: impostores (dois planos cruzados) renderizados dos modelos 3D do Poly Haven
+    // (island_tree_02 e tree_small_02, ~300 mil polígonos cada) → public/models/trees.webp
+    const atlas = new THREE.TextureLoader().load('./models/trees.webp');
+    atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.28, side: THREE.FrontSide, roughness: 0.92, metalness: 0 });
+    mat.color.setScalar(1.7); // atlas foi assado com luz baixa: devolve o brilho da folhagem ao sol
+    this.sway(mat);
+    // tamanho do quadro de cada modelo (m) e altura real alvo
+    const kinds = [{ col: 0, half: 2.146 }, { col: 1, half: 2.324 }];
+    const lists: number[][] = [[], []];
+    spots.forEach((_, i) => lists[r() < 0.5 ? 0 : 1].push(i));
+    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const c = new THREE.Color(); const up = new THREE.Vector3(0, 1, 0);
+    kinds.forEach((k, ki) => {
+      const geo = this.impostorGeo(k.col, k.half);
+      const mesh = new THREE.InstancedMesh(geo, mat, lists[ki].length);
+      lists[ki].forEach((si, j) => {
+        const p = spots[si];
+        const scale = 2.4 + r() * 1.6; // 9–15 m de altura
+        q.setFromAxisAngle(up, r() * Math.PI * 2);
+        m.compose(new THREE.Vector3(p.x, p.y - 0.1, p.z), q, sc.set(scale, scale * (0.9 + r() * 0.2), scale));
+        mesh.setMatrixAt(j, m);
+        c.setHSL(0.2 + r() * 0.08, 0.18 + r() * 0.18, 0.62 + r() * 0.16); // variação de verde e luz entre árvores
+        mesh.setColorAt(j, c);
+      });
+      mesh.castShadow = false; mesh.receiveShadow = false; mesh.name = 'EVO26_Trees_' + ki;
+      this.group.add(mesh);
     });
-    this.sway(cones.material as THREE.MeshStandardMaterial); this.sway(rounds.material as THREE.MeshStandardMaterial);
-    for (const mesh of [trunks, cones, rounds]) { mesh.castShadow = false; mesh.receiveShadow = true; this.group.add(mesh); }
+  }
+
+  /** Dois planos cruzados com as vistas de frente e de lado do atlas (coluna col). */
+  private impostorGeo(col: number, half: number): THREE.BufferGeometry {
+    const s = half * 2, u0 = col * 0.5, u1 = u0 + 0.5;
+    const pos: number[] = [], uv: number[] = [], nrm: number[] = [], idx: number[] = [];
+    const quad = (ax: number, az: number, v0: number) => {
+      const b = pos.length / 3;
+      for (const [x, y, uu, vv] of [[-half, 0, u0, v0], [half, 0, u1, v0], [half, s, u1, v0 + 0.5], [-half, s, u0, v0 + 0.5]]) {
+        pos.push(x * ax, y, x * az); uv.push(uu, vv); nrm.push(0, 1, 0); // normal para cima: luz igual dos dois lados
+      }
+      // frente e verso como faces próprias: com DoubleSide o three inverte a normal no verso e a
+      // árvore vista de trás ficava preta
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2);
+    };
+    quad(1, 0, 0.5); // vista 0 (linha de cima do atlas)
+    quad(0, 1, 0); // vista 90° (linha de baixo)
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setIndex(idx);
+    return g;
   }
 
   /** Arquibancadas lotadas do lado de fora das curvas mais fechadas (como nos circuitos de serra). */
@@ -569,6 +605,88 @@ export class Track {
         this.group.add(b); placed++;
       }
     }
+  }
+
+  /**
+   * Antes de cada freada forte (fim de reta longa): placas de 300/200/100/50 m do lado de fora da
+   * curva e marcas de borracha das travadas no último trecho, mais escuras perto do ponto de
+   * freada. Dão a referência de distância e a noção de velocidade que a reta pede.
+   */
+  private buildBrakeZones(): void {
+    const n = this.samples.length;
+    const step = this.length / n;
+    const boards = new Map<number, THREE.MeshStandardMaterial>();
+    const boardMat = (d: number) => {
+      let m = boards.get(d);
+      if (!m) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 192;
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#f4f4f2'; g.fillRect(0, 0, 256, 192);
+        g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 182);
+        g.fillStyle = '#111'; g.font = 'bold 120px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(String(d), 128, 100);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55 });
+        boards.set(d, m);
+      }
+      return m;
+    };
+    const back = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.6, metalness: 0.3 });
+    const post = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 });
+    const boardGeo = new THREE.BoxGeometry(1.6, 1.2, 0.08);
+    const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.3, 8);
+    // marcas de pneu: textura com faixas escuras irregulares que somem nas pontas
+    const skidTex = (() => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 512;
+      const g = c.getContext('2d')!;
+      const r = (() => { let q = 7; return () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; })();
+      for (let k = 0; k < 14; k++) {
+        const x = 4 + r() * 56, w = 2 + r() * 6, y0 = r() * 200, y1 = 300 + r() * 212;
+        const grd = g.createLinearGradient(0, y0, 0, y1);
+        grd.addColorStop(0, 'rgba(8,8,8,0)'); grd.addColorStop(0.3, `rgba(8,8,8,${0.35 + r() * 0.4})`); grd.addColorStop(1, 'rgba(8,8,8,0)');
+        g.fillStyle = grd; g.fillRect(x, y0, w, y1 - y0);
+      }
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const skidMat = new THREE.MeshStandardMaterial({ map: skidTex, transparent: true, depthWrite: false, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -10, side: THREE.DoubleSide });
+    let zones = 0;
+    for (let i = 0; i < n; i++) {
+      const s = this.samples[i];
+      const prev = this.samples[(i - 1 + n) % n];
+      if (!s.corner || prev.corner) continue;
+      // curva forte logo adiante (a entrada ainda tem curvatura pequena)
+      let peak = 0;
+      for (let a = 0; a < 40; a++) { const c = this.samples[(i + a) % n].curv; if (Math.abs(c) > Math.abs(peak)) peak = c; }
+      if (Math.abs(peak) < 1 / 160) continue;
+      // reta antes da curva
+      let k = 1; while (k < n && !this.samples[(i - k + n) % n].corner) k++;
+      if (k * step < 330) continue;
+      zones++;
+      const outside = peak > 0 ? -1 : 1; // curva para a esquerda → placas à direita
+      for (const d of [300, 200, 100, 50]) {
+        const j = (i - Math.round(d / step) + n) % n;
+        const q = this.samples[j];
+        const wallSide = outside > 0 ? q.wallL : q.wallR;
+        const lat = Math.min(wallSide - 1.2, HALF_WIDTH + KERB_WIDTH + 2.4) * outside;
+        const g = new THREE.Group(); g.position.copy(q.pos).addScaledVector(q.left, lat);
+        g.rotation.y = Math.atan2(q.tan.x, q.tan.z) + Math.PI; // de frente para quem vem
+        const b = new THREE.Mesh(boardGeo, [back, back, back, back, boardMat(d), back]);
+        b.position.y = 1.55; b.castShadow = true; g.add(b);
+        for (const x of [-0.55, 0.55]) { const p = new THREE.Mesh(postGeo, post); p.position.set(x, 0.65, -0.06); g.add(p); }
+        g.name = `EVO26_BrakeBoard_${d}m`;
+        this.group.add(g);
+      }
+      // marcas de freada: últimos 150 m antes da curva, no meio da pista (traçado de freada)
+      const from = (i - Math.round(150 / step) + n) % n;
+      const inZone = new Set<TrackSample>();
+      for (let t = from; t !== i; t = (t + 1) % n) inZone.add(this.samples[t]);
+      const center = -outside * 1.2; // freia do lado de fora e mira a tangência
+      for (const off of [-0.95, 0.95]) {
+        this.group.add(this.ribbon(() => center + off - 0.35, () => center + off + 0.35, 0.027, 1 / 75, skidMat, (q) => inZone.has(q)));
+      }
+    }
+    if (zones === 0) skidTex.dispose();
   }
 
   /** Pórticos de faixa sobre as retas (como na foto de referência), só com a marca do jogo. */

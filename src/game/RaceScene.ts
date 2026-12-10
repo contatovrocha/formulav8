@@ -16,6 +16,9 @@ import { FxAudio } from './audio/FxAudio';
 import { loadCockpit } from './cockpit';
 import { RearMirrors } from './mirrors';
 import { LOOK, PostFX, setupRenderer, socket } from './visual';
+import { ThermalModel } from '../simulation/thermal';
+import { ChassisIntegrity, impactEvent, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
+import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
@@ -172,6 +175,11 @@ export class RaceScene {
   private scrape = 0;
   private impactQueued = 0;
   private brakeHeat = 0;
+  readonly thermal = new ThermalModel();
+  /** Integridade do chassi e última batida (Etapa 6). */
+  readonly chassis = new ChassisIntegrity();
+  lastImpact: ImpactEvent | null = null;
+  private impactKind: ImpactKind = 'BARRIER_WALL_HIT';
   private prevSpeed = 0;
   private prevHeading = 0;
   private pitch = 0;
@@ -219,6 +227,8 @@ export class RaceScene {
   private readonly postfx: PostFX;
   private readonly sun = new THREE.DirectionalLight(0xffc28a, 3.4);
   private clouds: CloudDome | null = null;
+  private hdri: HdriSky | null = null;
+  private disposed = false;
   private readonly sunDir = new THREE.Vector3();
   private readonly clock = new THREE.Clock();
   private state!: VehicleState;
@@ -580,7 +590,9 @@ export class RaceScene {
     });
     this.scenery?.dispose();
     this.fireworks?.dispose(); this.podium?.dispose(); this.winner?.dispose();
+    this.disposed = true;
     this.scene.environment?.dispose();
+    this.hdri?.texture.dispose();
     this.clouds?.dispose();
     this.postfx.dispose();
     this.renderer.dispose();
@@ -629,8 +641,10 @@ export class RaceScene {
       if (!this.wet) this.scene.add(this.clouds.mesh);
       this.scene.environmentIntensity = 0.9;
       this.scene.fog = new THREE.Fog(look.fog, look.fogNear * 1.5, look.fogFar * 1.8); // ar mais limpo: a névoa lavava a pista
-      this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, 0.7));
+      const hemi = new THREE.HemisphereLight(look.hemiSky, look.hemiGround, 0.7);
+      this.scene.add(hemi);
       this.sun.color.setHex(look.sunColor); this.sun.intensity = look.sunIntensity;
+      this.useHdri(this.wet ? 'wet' : this.track.theme, sky, hemi, look.sunIntensity);
       if (!this.wet) setupRenderer(this.renderer, look.exposure);
       if (this.wet) {
         // céu encoberto: sol fraco e difuso, névoa cinza mais perto
@@ -674,6 +688,55 @@ export class RaceScene {
       this.birds = new Birds(center, span + 200); this.scene.add(this.birds.group);
       if (!lite) { this.leaves = new Leaves(50); this.scene.add(this.leaves.mesh); }
     }
+  }
+
+  /**
+   * Troca o céu procedural pelo HDRI fotografado quando ele carrega: fundo, reflexos e luz
+   * ambiente passam a vir do céu real, o sol direcional vai para onde está o sol da foto e a névoa
+   * pega a cor do horizonte. O brilho é normalizado (céu médio = 1) para todos os circuitos
+   * ficarem na mesma exposição, e o pôr do sol não estourar.
+   */
+  private useHdri(key: keyof typeof HDRI_FOR, sky: THREE.Object3D, hemi: THREE.HemisphereLight, sunIntensity: number): void {
+    loadHdriSky(this.renderer, HDRI_FOR[key]).then((h) => {
+      if (this.disposed) { h.texture.dispose(); h.env.dispose(); return; }
+      this.scene.environment?.dispose();
+      this.scene.environment = h.env;
+      this.scene.background = h.texture;
+      this.hdri = h;
+      const wet = key === 'wet';
+      this.scene.backgroundIntensity = h.norm * (wet ? 0.85 : 1.0);
+      this.scene.environmentIntensity = wet ? 0.75 : 0.62;
+      this.scene.remove(sky);
+      if (this.clouds) { this.scene.remove(this.clouds.mesh); this.clouds.dispose(); this.clouds = null; }
+      hemi.intensity = 0.12;
+      // céu de foto tem uma área grande perto do sol acima do limiar do bloom: com o bloom cheio a
+      // tela inteira ganhava um véu leitoso de frente para o sol (o "claro demais" do pôr do sol)
+      this.postfx.setBloom(LOOK.render.bloom.strength * 0.35);
+      // sol: direção e cor da foto; sol rente perde força (atravessa mais atmosfera)
+      if (!wet && h.sunDir.y > 0.005) {
+        this.sunDir.copy(h.sunDir);
+        const elev = Math.asin(h.sunDir.y);
+        this.sun.color.copy(h.sunColor).lerp(new THREE.Color(1, 1, 1), 0.25);
+        this.sun.intensity = sunIntensity * THREE.MathUtils.clamp(0.55 + elev * 1.6, 0.55, 1.15);
+      }
+      const fog = this.scene.fog as THREE.Fog | null;
+      if (fog) {
+        const c = h.horizon.clone().multiplyScalar(h.norm * 0.72);
+        const m = Math.max(c.r, c.g, c.b); if (m > 1) c.multiplyScalar(1 / m);
+        fog.color.copy(c);
+        if (!wet) { fog.near *= 1.3; fog.far *= 1.3; } // ar limpo de foto: névoa só lá longe
+      }
+      this.car.setEnvironment(this.scene.environment);
+    }).catch(() => { /* sem rede: fica o céu procedural */ });
+  }
+
+  /** Batida com física (energia, impulso, pico de G): soma no chassi e enfileira faísca/som/tranco do tipo. */
+  private registerImpact(e: ImpactEvent, legacy: number): void {
+    this.chassis.add(e);
+    this.lastImpact = e;
+    const strength = Math.max(legacy, e.severity);
+    if (strength >= this.impactQueued) this.impactKind = e.kind;
+    this.impactQueued = Math.max(this.impactQueued, strength);
   }
 
   private label(code: string, color: string): THREE.Sprite {
@@ -859,6 +922,10 @@ export class RaceScene {
     const v0 = this.state.speed;
     env.extraDrag += 9.81 * el.grade * Math.sign(v0 || 1);
     env.grip *= THREE.MathUtils.clamp(1 + (el.vc * v0 * v0) / 9.81 * 0.6, 0.78, 1.18);
+    // termoquímica: pneus fora da janela escorregam mais, disco frio/superaquecido freia menos
+    env.grip *= this.thermal.grip;
+    env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
+    env.brakeMul = this.thermal.brakeMul;
     const next = this.vehicle.step(this.state, input, dt, env);
     // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -890,7 +957,7 @@ export class RaceScene {
       if (Math.abs(before) > 3) this.scrape = 1;
       if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.3; // ricochete no muro
       this.kick(0, Math.min(0.05, loss * 0.004) * Math.sign(-push), loss * 0.002);
-      if (loss > 6) this.impactQueued = Math.max(this.impactQueued, loss / 30);
+      if (loss > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', loss), loss / 30);
     }
 
     // distância contínua do jogador (para posição e voltas)
@@ -1020,7 +1087,7 @@ export class RaceScene {
           b.yawV += -side * -lever * J * 0.5;
           this.kick(0.25, side * J * 0.01, 0);
           this.camShake = Math.max(this.camShake, J / 12); hapticImpact(J / 9); // roda com roda: sente até o toque leve
-          if (J > 3) this.impactQueued = Math.max(this.impactQueued, J / 9);
+          if (J > 3) this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing + J * 0.5), J / 9);
           this.contactCool = 0.18;
         }
         this.state.speed *= 0.993; b.car.speed *= 0.993;
@@ -1049,7 +1116,7 @@ export class RaceScene {
               b.knock += off * closing * 0.1;
               this.kick(0.5 * a, 0, 0.05 * a);
             }
-            this.impactQueued = Math.max(this.impactQueued, closing / 22);
+            this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing), closing / 22);
             this.contactCool = 0.25;
           }
         }
@@ -1160,9 +1227,9 @@ export class RaceScene {
     this.pitch += (THREE.MathUtils.clamp(-accel * 0.0006, -0.012, 0.028) - this.pitch) * k;
     this.roll += (THREE.MathUtils.clamp(lat * 0.0014, -0.045, 0.045) - this.roll) * k;
     this.car.setDriverLoad(lat / 9.81, accel / 9.81);
-    const brakingHard = this.braking && s.speed > 8;
-    this.brakeHeat += (brakingHard ? (s.speed / 85) * 1.7 * dt : 0) - this.brakeHeat * dt * (0.35 + Math.abs(s.speed) * 0.004);
-    this.brakeHeat = THREE.MathUtils.clamp(this.brakeHeat, 0, 1.3);
+    // freios e pneus em °C (Etapa 5): o brilho dos discos e o aviso do rádio vêm da temperatura real
+    this.thermal.step(dt, { speed: s.speed, brakeDecel: this.braking ? Math.max(0, -accel) : 0, driveAccel: Math.max(0, accel), latAcc: lat, slip: s.slip ?? 0 });
+    this.brakeHeat = this.thermal.glow;
     // suspensão: mola + amortecedor da carroceria (~3 Hz, amortecimento 0,35) excitada pela zebra
     const v = Math.abs(s.speed);
     if (this.onKerb && v > 3) {
@@ -1237,7 +1304,7 @@ export class RaceScene {
         this.tmpV.set((Math.random() - 0.5) * 10, 1 + Math.random() * 5, (Math.random() - 0.5) * 10).addScaledVector(forward, s.speed * 0.5);
         this.sparks.emit(p, this.tmpV, 0.3 + Math.random() * 0.5);
       }
-      this.fx?.impact(a);
+      this.fx?.impact(a, this.impactKind);
       this.camShake = Math.max(this.camShake, a > 0.35 ? a : a * 0.6); // toque leve também se sente, batida forte dá o tranco
       hapticImpact(a);
       if (a > 0.35) this.say('contact', 'Contato reportado. Verifica a sensação da asa dianteira e do assoalho.', true, 20);
@@ -1571,6 +1638,7 @@ export class RaceScene {
         gear, speed: Math.abs(s.speed) * 3.6, rpmFrac, rpm: s.rpm, drs: this.aeroOpen > 0.5,
         lap: this.session.kind === 'race' ? `${pad(lapNo)}/${pad(this.session.laps)}` : pad(lapNo),
         lapTime: formatLap(lapTime), delta: `${delta >= 0 ? '+' : '-'}${Math.abs(delta).toFixed(3)}`,
+        brakeC: this.thermal.disc, tyreC: (this.thermal.tyreF + this.thermal.tyreR) / 2,
       });
     }
     this.telemetryTimer += frameDt;

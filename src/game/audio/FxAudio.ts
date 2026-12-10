@@ -132,15 +132,42 @@ export class FxAudio {
   }
 
   /** Batida: estalo de fibra de carbono + baque grave. */
-  impact(strength: number): void {
+  /**
+   * Batida com timbre por cenário: muro = baque grave + zumbido metálico do guard-rail; roda com
+   * roda = estalo seco de carbono; pouso = tranco surdo da suspensão no batente; detrito = tique agudo.
+   */
+  impact(strength: number, kind: string = 'BARRIER_WALL_HIT'): void {
     const t = this.ctx.currentTime; const a = Math.min(1, strength);
-    const n = this.ctx.createBufferSource(); n.buffer = this.white; n.playbackRate.value = 0.7;
-    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + 2500 * a;
-    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.9 * a, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    n.connect(lp).connect(g).connect(this.out); n.start(t, Math.random()); n.stop(t + 0.4);
-    const o = this.ctx.createOscillator(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(35, t + 0.3);
-    const og = this.ctx.createGain(); og.gain.setValueAtTime(1.1 * a, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    o.connect(og).connect(this.out); o.start(t); o.stop(t + 0.45);
+    const noise = (rate: number, type: BiquadFilterType, f: number, q: number, gain: number, dur: number) => {
+      const n = this.ctx.createBufferSource(); n.buffer = this.white; n.playbackRate.value = rate;
+      const fl = this.ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      n.connect(fl).connect(g).connect(this.out); n.start(t, Math.random()); n.stop(t + dur + 0.05);
+    };
+    const thump = (f0: number, f1: number, gain: number, dur: number) => {
+      const o = this.ctx.createOscillator(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.8);
+      const og = this.ctx.createGain(); og.gain.setValueAtTime(gain, t); og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(og).connect(this.out); o.start(t); o.stop(t + dur + 0.05);
+    };
+    switch (kind) {
+      case 'CAR_TO_CAR_CONTACT':
+        noise(1.2, 'highpass', 1800, 0.7, 0.8 * a, 0.12); // estalo de carbono
+        noise(0.8, 'bandpass', 600, 1.2, 0.5 * a, 0.22);
+        thump(120, 60, 0.6 * a, 0.2);
+        break;
+      case 'GRAVITY_AIRBORNE_LANDING':
+        thump(70, 32, 1.2 * a, 0.35);
+        noise(0.5, 'lowpass', 400, 0.7, 0.6 * a, 0.25);
+        break;
+      case 'DEBRIS_WING_STRIKE':
+        noise(1.6, 'bandpass', 3800, 4, 0.5 * a, 0.06);
+        break;
+      default: // BARRIER_WALL_HIT
+        noise(0.7, 'lowpass', 900 + 2500 * a, 0.7, 0.9 * a, 0.35);
+        thump(90, 35, 1.1 * a, 0.4);
+        noise(1, 'bandpass', 1250, 18, 0.35 * a, 0.9); // guard-rail vibrando
+        break;
+    }
   }
 
   private squelch(at: number): void {

@@ -101,7 +101,7 @@ export class FormulaVehicle implements VehicleModel {
       // limitador na 8ª marcha (~342 km/h): mesma velocidade final dos rivais com ou sem asa aberta
       const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
       const drive = throttle * limiter * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
-      const braking = brake * gripAcc * this.brakeEff;
+      const braking = brake * gripAcc * this.brakeEff * (env.brakeMul ?? 1);
       const drag = this.dragK * (env.dragMul ?? 1) * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
       speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);
       if (speed < 0.05 && brake > 0.5 && throttle === 0) speed = -0.06; // engata ré

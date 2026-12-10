@@ -22,6 +22,8 @@ export interface SurfaceEnv {
   /** Aerodinâmica ativa (regulamento 2026): multiplicadores de arrasto e de pressão aerodinâmica. */
   dragMul?: number;
   downMul?: number;
+  /** Eficiência do freio pela temperatura dos discos (1 = janela ideal). */
+  brakeMul?: number;
 }
 
 export interface VehicleModel {

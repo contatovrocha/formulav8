@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyPbr } from './visual';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { applyReal } from './realAssets';
 import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { evoGlb, type EvoGlb } from './evoGlb';
@@ -26,6 +27,9 @@ export interface WheelDisplay {
   /** "01/52" */
   lap?: string;
   drs?: boolean;
+  /** temperatura dos discos dianteiros e média dos pneus (°C) */
+  brakeC?: number;
+  tyreC?: number;
 }
 
 // EVO-26 (cotas conceituais): comprimento 5.630, entre-eixos 3.400, largura 2.000,
@@ -426,11 +430,12 @@ export class CarModel {
   private interiorMats: THREE.MeshStandardMaterial[] = [];
   private envTex: THREE.Texture | null = null;
   setEnvironment(tex: THREE.Texture | null): void {
+    const prev = this.envTex;
     this.envTex = tex;
     for (const m of this.interiorMats) { m.envMap = tex; m.needsUpdate = true; }
     // carroceria também: cada peça com a sua intensidade de reflexo (pintura forte, pneu quase nada)
     for (const m of this.materials) {
-      if (m instanceof THREE.MeshStandardMaterial && !this.interiorMats.includes(m) && !m.envMap) { m.envMap = tex; m.needsUpdate = true; }
+      if (m instanceof THREE.MeshStandardMaterial && !this.interiorMats.includes(m) && (!m.envMap || m.envMap === prev)) { m.envMap = tex; m.needsUpdate = true; }
     }
   }
 
@@ -594,6 +599,10 @@ export class CarModel {
     const glove = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'glove_leather', { color: true, repeat: 10 })); glove.envMapIntensity = 0.25;
     const palm = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'alcantara', { color: true, repeat: 10 })); palm.color.multiplyScalar(1.8); palm.envMapIntensity = 0.08;
     const strap = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'evo26_yellow', { color: true, repeat: 6 })); strap.envMapIntensity = 0.2;
+    // relevo fotografado (Poly Haven, CC0) por cima da cor calibrada: trama do tecido, poros do couro, felpa da camurça
+    applyReal(suit, { name: 'fabric', repeat: [5, 5], color: false, normalScale: 0.7 });
+    applyReal(glove, { name: 'leather', repeat: [3, 3], color: false, rough: true, normalScale: 0.9 });
+    applyReal(palm, { name: 'suede', repeat: [3, 3], color: false, rough: true, normalScale: 0.8 });
     this.interior(suit); this.interior(glove); this.interior(palm); this.interior(strap);
     // tronco reclinado (posição de pilotagem de fórmula: quase deitado) e ombros
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 6, 14), suit);
@@ -713,6 +722,7 @@ export class CarModel {
     const gloss = this.interior(this.mat(new THREE.MeshPhysicalMaterial({ color: 0x6a6f77, ...weave, roughness: 0.38, metalness: 0, clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 0.32 })));
     const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x585c63, ...weave, roughness: 0.62, metalness: 0, envMapIntensity: 0.2 })));
     const alcantara = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 1, envMapIntensity: 0.06 })));
+    applyReal(alcantara, { name: 'suede', repeat: [6, 6], color: false, rough: true, normalScale: 0.9 });
     const screen = this.mat(new THREE.MeshBasicMaterial({ map: this.screenTex, toneMapped: false, side: THREE.DoubleSide }));
     this.screenTex.flipY = false; // UV do glTF
     this.screenTex.needsUpdate = true;
@@ -973,7 +983,14 @@ export class CarModel {
     // rodapé
     c.font = 'bold 22px Arial'; c.fillStyle = '#e8eaed'; c.fillText('E-26 STATUS:', 18, 262);
     c.fillStyle = '#1fd65f'; c.fillText('READY', 168, 262);
-    c.textAlign = 'right'; c.fillStyle = '#e8eaed'; c.fillText('BIAS 54.2%', 494, 262);
+    // temperaturas: pneu (azul frio, verde na janela, vermelho quente) e freio (laranja acima de 900 °C)
+    c.textAlign = 'right';
+    if (d.tyreC !== undefined && d.brakeC !== undefined) {
+      const ty = Math.round(d.tyreC), br = Math.round(d.brakeC);
+      c.font = 'bold 20px Arial';
+      c.fillStyle = ty < 75 ? '#4aa3ff' : ty > 120 ? '#ff3b30' : '#1fd65f'; c.fillText(`TYR ${ty}°`, 494, 262);
+      c.fillStyle = br > 950 ? '#ff3b30' : br > 800 ? '#ff9500' : br < 250 ? '#4aa3ff' : '#e8eaed'; c.fillText(`BRK ${br}°`, 386, 262);
+    } else { c.fillStyle = '#e8eaed'; c.fillText('BIAS 54.2%', 494, 262); }
     this.screenTex.needsUpdate = true;
   }
 
