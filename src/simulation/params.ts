@@ -65,6 +65,11 @@ export const EVO26 = {
     gravel: { grip: 0.68, dragMax: 1.5, dragPerV: 0.4, dragPerV2: 0.0011 },
     wetFactor: 0.84,
   },
+  /**
+   * Física de contato (docs: "Física de batidas, toques, choques e raspadas"). O carro é um corpo
+   * rígido no plano: massa, inércia de guinada e contorno em planta; cada contato é um impulso com
+   * restituição (e) e atrito de Coulomb (mu) no ponto de contato.
+   */
   collision: {
     /** restituição da batida traseira (0 = plástica, 1 = elástica) */
     restitutionRear: 0.3,
@@ -74,6 +79,34 @@ export const EVO26 = {
     /** carro com carro de lado (roda com roda) */
     restitutionSide: 0.35,
     carFriction: 0.3,
+    pitchInertia: 1300,       // kg·m²
+    /** contorno em planta, convexo, no referencial do carro: [esquerda (m), frente (m)] a partir do centro entre-eixos */
+    outline: [[0.99, 2.62], [0.62, 2.94], [-0.62, 2.94], [-0.99, 2.62], [-0.99, -2.08], [-0.5, -2.69], [0.5, -2.69], [0.99, -2.08]],
+    axleFront: 1.7,           // m à frente do centro
+    axleRear: -1.7,
+    wheelTrack: 0.79,         // m do centro ao meio do pneu
+    /** coeficientes por tipo de contato: restituição, atrito, tempo de esmagamento (s) */
+    pairs: {
+      noseToRear: { e: 0.15, mu: 0.3, crush: 0.12 },
+      sideToSide: { e: 0.3, mu: 0.35, crush: 0.1 },
+      tyreToBody: { e: 0.45, mu: 0.6, crush: 0.08 },
+      tyreToTyre: { e: 0.5, mu: 0.9, crush: 0.03 },
+    },
+    /** barreiras: restituição, atrito, recuo da barreira (m) */
+    barriers: {
+      concrete: { e: 0.1, mu: 0.35, give: 0 },
+      armco: { e: 0.2, mu: 0.3, give: 0.6 },
+      tyres: { e: 0.3, mu: 0.5, give: 1.5 },
+      tecpro: { e: 0.15, mu: 0.4, give: 1.3 },
+    },
+    /** deformação do próprio carro (m) conforme onde bate */
+    crushDepth: { nose: 0.7, side: 0.25, rear: 0.4 },
+    /** abaixo desta velocidade contra o muro (m/s) é contato de repouso: desliza, não quica nem trava */
+    restingSpeed: 2,
+    /** roda com roda: atrito pneu-pneu, duração do contato (s), Δv vertical (m/s) que vira voo */
+    tyreLift: { mu: 0.9, contactTime: 0.03, flight: 3.5 },
+    /** prancha: altura estática (m), mola equivalente (N/m), atrito dos patins de titânio, faíscas por joule */
+    plank: { rideHeight: 0.03, spring: 800_000, mu: 0.45, skidStiffness: 600_000, sparksPerJ: 0.0012 },
   },
 } as const;
 

@@ -8,6 +8,8 @@ import { carGlb, evoGlb, type EvoGlb } from './evoGlb';
 import { liveryCarbon, liveryDecals, liveryPaint } from './livery';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGlove, buildHalo } from './cockpitGeo';
+import { BakedDamageLook, GroupDamageLook, partOf, splitDamageParts, type BakedRange, type VisualPart } from './damageVisual';
+import type { CarDamage } from '../simulation/damage';
 import { TyreSkin, patchRimSpin, tyreGeos } from './tyreVisual';
 import type { Compound } from '../simulation/tyres';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
@@ -172,6 +174,10 @@ export class CarModel {
   readonly mirrorGlass: THREE.Mesh[] = [];
   private mirrorFallback: THREE.Material | null = null;
   private rearFlap: THREE.Object3D | null = null;
+  /** Peças danificáveis (asas, retrovisores, rodas) e o aplicador do dano visível. */
+  readonly dmgParts = new Map<VisualPart, THREE.Object3D>();
+  private frontFlapHalves: THREE.Group[] = [];
+  private dmgLook: GroupDamageLook | null = null;
   private frontFlap: THREE.Object3D | null = null;
   private lastRoll = 0;
   /** Retrovisor deste carro (no sidepod ou no Halo, conforme o desenho da equipe). */
@@ -525,10 +531,12 @@ export class CarModel {
         S(zBack + 0.15, 0.086, cy - 0.038, cy + 0.037, { cx: x, n: 3.6 }), S(zBack + 0.07, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4 }),
         S(zBack + 0.004, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4.5 }),
       ], 32), paint);
-      shell.castShadow = true; shell.receiveShadow = true; this.group.add(shell);
+      // grupo do retrovisor (peça danificável, pivô na base da haste): filhos em coordenadas do carro, deslocados no fim
+      const mg = new THREE.Group(); mg.name = 'dmg:' + (sx > 0 ? 'mirrorL' : 'mirrorR'); mg.userData.dmgPart = sx > 0 ? 'mirrorL' : 'mirrorR';
+      shell.castShadow = true; shell.receiveShadow = true; mg.add(shell);
       // moldura escura e lâmina, recuadas 3 mm dentro da carcaça
       const frame = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(w + 0.012, h + 0.012, 0.014)), dark);
-      frame.position.set(x, cy, zBack - 0.0005); frame.rotation.y = Math.PI; this.group.add(frame);
+      frame.position.set(x, cy, zBack - 0.0005); frame.rotation.y = Math.PI; mg.add(frame);
       const g = new THREE.ShapeGeometry(roundRect(w, h, 0.01));
       // uv: u da esquerda para a direita como o piloto vê (o plano olha para trás: x local → −x do carro)
       const pa = g.attributes.position; const uv = new Float32Array(pa.count * 2);
@@ -537,15 +545,17 @@ export class CarModel {
       const glass = new THREE.Mesh(g, this.mirrorFallback);
       glass.position.set(x, cy, zBack - 0.0015); glass.rotation.y = Math.PI;
       glass.userData.side = sx;
-      this.group.add(glass); this.mirrorGlass.push(glass);
+      mg.add(glass); this.mirrorGlass.push(glass);
       // haste: do casco até a base da carcaça, perfil achatado (aerodinâmico)
       const a = mirrorAnchor(body, sx, this.mirrorPos);
       const b = new THREE.Vector3(x - sx * 0.01, cy - 0.025, zBack + 0.1);
       const mid = a.clone().lerp(b, 0.5).add(new THREE.Vector3(0, 0.025, 0));
       const stalk = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 16, 0.012, 10), carbon);
-      stalk.castShadow = true; this.group.add(stalk);
+      stalk.castShadow = true; mg.add(stalk);
       const foot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), carbon);
-      foot.position.copy(a); foot.scale.set(1.2, 0.5, 1.6); this.group.add(foot);
+      foot.position.copy(a); foot.scale.set(1.2, 0.5, 1.6); mg.add(foot);
+      for (const c of mg.children) c.position.sub(a);
+      mg.position.copy(a); this.group.add(mg); this.dmgParts.set(sx > 0 ? 'mirrorL' : 'mirrorR', mg);
     }
   }
 
@@ -611,21 +621,34 @@ export class CarModel {
       liveryCarbon(m, { number: look.number, decals: dec.carbon }); return m;
     };
     const bodyPaint = livPaint(); const bodyCarbon = livCarbon();
+    // antes de dividir as peças de dano: com a raiz ainda solta, matrixWorld = referencial do carro
     const dress = (root: THREE.Object3D) => {
-      this.group.updateMatrixWorld(true);
-      const inv = this.group.matrixWorld.clone().invert();
+      root.updateMatrixWorld(true);
       root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
-        const rel = inv.clone().multiply(o.matrixWorld);
+        const rel = o.matrixWorld.clone();
         const id = rel.equals(new THREE.Matrix4());
         if (o.material === base.paint) o.material = id ? bodyPaint : livPaint(rel);
         else if (o.material === carbon) o.material = id ? bodyCarbon : livCarbon(rel);
       });
     };
-    const bodyRoot = take(src.body); this.group.add(bodyRoot); dress(bodyRoot);
+    const bodyNode = take(src.body); dress(bodyNode);
+    splitDamageParts(bodyNode, this.group, this.dmgParts as Map<VisualPart, THREE.Group>);
+    this.group.add(bodyNode);
     this.buildMirrors(base.paint, carbon, mats.dark ?? base.dark);
-    if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); this.group.add(this.rearFlap); dress(this.rearFlap); }
-    if (src.flaps.FrontFlap) { this.frontFlap = take(src.flaps.FrontFlap); this.group.add(this.frontFlap); dress(this.frontFlap); }
+    // flaps: o traseiro vai junto com a asa traseira; o dianteiro se divide entre as duas metades da asa
+    this.group.updateMatrixWorld(true);
+    if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); dress(this.rearFlap); this.group.add(this.rearFlap); this.rearFlap.updateMatrixWorld(true); (this.dmgParts.get('wingR') ?? this.group).attach(this.rearFlap); }
+    if (src.flaps.FrontFlap) {
+      this.frontFlap = take(src.flaps.FrontFlap); dress(this.frontFlap);
+      const halves = new Map<VisualPart, THREE.Group>();
+      const hinge = this.frontFlap.position.toArray() as [number, number, number];
+      splitDamageParts(this.frontFlap, this.group, halves, (x) => (x > 0 ? 'wingFL' : 'wingFR'), hinge);
+      this.group.updateMatrixWorld(true);
+      // cada metade gira na articulação do flap (aerodinâmica ativa) e vai junto com a sua metade da asa
+      for (const [k, h] of halves) { this.frontFlapHalves.push(h); const w = this.dmgParts.get(k); if (w) w.attach(h); else this.dmgParts.set(k, h); }
+      this.group.add(this.frontFlap);
+    }
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
       const w = src.wheels[k]; const cn = src.corners[k];
       if (!w) continue;
@@ -658,6 +681,7 @@ export class CarModel {
       this.group.add(pivot);
       if (k[0] === 'F') this.spinners.push(spin); else this.rearSpinners.push(spin);
       this.wheelPivots.push(pivot); pivot.userData.y0 = pivot.position.y;
+      pivot.userData.dmgPart = 'wheel' + k; this.dmgParts.set(('wheel' + k) as VisualPart, pivot);
       if (k[0] === 'F') this.frontPivots.push(pivot);
     }
   }
@@ -825,6 +849,15 @@ export class CarModel {
   setAero(open: number): void {
     if (this.rearFlap) this.rearFlap.rotation.x = -0.5 * open;
     if (this.frontFlap) this.frontFlap.rotation.x = -0.22 * open;
+    for (const h of this.frontFlapHalves) h.rotation.x = -0.22 * open;
+  }
+
+  /** Dano visível (asas tortas ou soltas, retrovisor, rodas com cambagem, pneu murcho). */
+  setDamage(d: CarDamage | null, onBreak?: (p: VisualPart, debris: THREE.Object3D) => void): void {
+    if (!this.dmgParts.size) return;
+    this.dmgLook ??= new GroupDamageLook(this.dmgParts);
+    if (!d) { this.dmgLook.reset(); return; }
+    this.dmgLook.apply(d, onBreak);
   }
 
   /**
@@ -1210,26 +1243,27 @@ export class CarModel {
  */
 /** Geometria mesclada por material, igual para todos os rivais (só a pintura muda): montada uma vez por nível. */
 const bakedGeo = new Map<string, THREE.BufferGeometry[]>();
+const bakedRanges = new Map<string, BakedRange[]>();
 
 /**
  * Versão leve para os bots: mesma carroceria, mesclada em ~1 malha por material (sem volante
  * animado). `lod` usa o modelo simplificado (longe da câmera). A geometria é compartilhada
  * entre todos os carros; cada um só cria seus materiais.
  */
-export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Compound = 'mid'): { group: THREE.Group; tyres: TyreSkin; dispose: () => void } {
+export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Compound = 'mid'): { group: THREE.Group; tyres: TyreSkin; dispose: () => void; damage: BakedDamageLook } {
   const full = new CarModel(look, { lod, tyre });
   full.group.updateMatrixWorld(true);
   const skip = new Set<THREE.Object3D>();
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) skip.add(o); });
   const meshes: THREE.Mesh[] = [];
   full.group.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || skip.has(o)) return;
+    if (!(o instanceof THREE.Mesh) || skip.has(o) || o.userData.dmgEmpty) return;
     let p: THREE.Object3D | null = o; let inWheel = false;
     while (p) { if (p.position.z === 0.6 && p.position.y === 0.67) inWheel = true; p = p.parent; } // volante
     if (!inWheel) meshes.push(o);
   });
   // pedaços (geometria, material): malhas com vários materiais (pneu: banda + flanco) viram uma por grupo
-  type Piece = { geo: THREE.BufferGeometry; mat: THREE.Material; m: THREE.Matrix4 };
+  type Piece = { geo: THREE.BufferGeometry; mat: THREE.Material; m: THREE.Matrix4; src: THREE.Object3D };
   const pieces: Piece[] = [];
   for (const o of meshes) {
     if (Array.isArray(o.material)) {
@@ -1240,9 +1274,9 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
           const a = g.attributes[name]; if (!a) continue;
           sub.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(gr.start * a.itemSize, (gr.start + gr.count) * a.itemSize), a.itemSize));
         }
-        pieces.push({ geo: sub, mat: o.material[gr.materialIndex ?? 0], m: o.matrixWorld });
+        pieces.push({ geo: sub, mat: o.material[gr.materialIndex ?? 0], m: o.matrixWorld, src: o });
       }
-    } else pieces.push({ geo: o.geometry, mat: o.material as THREE.Material, m: o.matrixWorld });
+    } else pieces.push({ geo: o.geometry, mat: o.material as THREE.Material, m: o.matrixWorld, src: o });
   }
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
@@ -1250,10 +1284,17 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
   const key = (lod ? 'lod' : 'full') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
-    geos = order.map((m) => {
+    const ranges: BakedRange[] = [];
+    geos = order.map((m, mi) => {
+      let at = 0;
       const list = pieces.filter((p) => p.mat === m).map((p) => {
+        const o = p.src;
         const g = (p.geo.index ? p.geo.toNonIndexed() : p.geo.clone()).applyMatrix4(p.m);
         for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        // faixa de vértices de cada peça danificável dentro da malha mesclada
+        const part = partOf(o, full.group); const n = g.attributes.position.count;
+        if (part) ranges.push({ mesh: mi, part, start: at, count: n });
+        at += n;
         return g;
       });
       const merged = mergeGeometries(list, false) ?? new THREE.BufferGeometry();
@@ -1262,6 +1303,7 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
       return merged;
     });
     bakedGeo.set(key, geos);
+    bakedRanges.set(key, ranges);
   }
   const group = new THREE.Group();
   const cheap: THREE.Material[] = [];
@@ -1273,11 +1315,13 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
     if (m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey) { c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; }
     cheap.push(c); return c;
   };
+  const merged: THREE.Mesh[] = [];
   order.forEach((m0, i) => {
     const mesh = new THREE.Mesh(geos![i], lite(m0));
     mesh.castShadow = shadows; mesh.receiveShadow = false;
-    group.add(mesh);
+    group.add(mesh); merged.push(mesh);
   });
+  const damage = new BakedDamageLook(merged, bakedRanges.get(key) ?? []);
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
-  return { group, tyres: full.tyreSkin, dispose: () => { cheap.forEach((c) => c.dispose()); full.dispose(); } };
+  return { group, damage, tyres: full.tyreSkin, dispose: () => { damage.dispose(); cheap.forEach((c) => c.dispose()); full.dispose(); } };
 }

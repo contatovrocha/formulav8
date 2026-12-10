@@ -290,7 +290,7 @@ export class Track {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     if (look.ground === 'grass') applyPbr(ground.material, 'grass_field', { repeat: 260, bump: false });
     // chão fotografado: grama aparada (tingida de verde de gramado) ou areia; placa de 4 m com antirrepetição
-    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : 0x9fd27a });
+    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : new THREE.Color(0.78, 1.22, 0.42) }); // verde de gramado ao sol (foto de referência)
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     if (this.hasElevation) { // terreno acompanha o relevo da pista
       ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
@@ -309,13 +309,13 @@ export class Track {
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
     applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
     // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
-    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : 0xd2d2d0 });
+    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : new THREE.Color(4.3, 4.15, 3.95) }); // asfalto de dia claro e quente, como na foto (antes escuro e azulado)
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
     const line = racingLine(this.samples.map((q) => q.curv), { ...DEFAULT_LINE, halfWidth: HALF_WIDTH - 1.6 });
-    const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, depthWrite: false, roughness: this.wet ? 0.1 : 0.55, ...off(1.5) });
+    const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, opacity: this.wet ? 1 : 0.55, depthWrite: false, roughness: this.wet ? 0.1 : 0.55, ...off(1.5) });
     const lineAt = new Map(this.samples.map((q, i) => [q, line[i]] as const));
     this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
 

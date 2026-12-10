@@ -145,7 +145,7 @@ export class FormulaVehicle implements VehicleModel {
     const geomSteer = 0.44 / (1 + absV / 30);
     const betaF = absV > 3 ? Math.atan2(vy + A_CG * r, Math.max(vx, 0.1)) : 0;
     let target = clamp(input.steering, -1, 1) * geomSteer;
-    if (absV > 3) target = clamp(target, betaF - 0.9 * PEAK_F, betaF + 0.9 * PEAK_F);
+    if (absV > 3) target = clamp(target, betaF - 0.9 * PEAK_F * (env.steerMul ?? 1), betaF + 0.9 * PEAK_F * (env.steerMul ?? 1)); // asa dianteira quebrada: frente segura menos
     const rate = input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1;
     const steer = clamp(s.steer + clamp(target - s.steer, -rate * dt, rate * dt), -0.5, 0.5);
 
@@ -163,8 +163,11 @@ export class FormulaVehicle implements VehicleModel {
       const u = Math.max(vx, 0.5);
       alphaF = steer - Math.atan2(vy + A_CG * r, u);
       alphaR = -Math.atan2(vy - B_CG * r, u);
-      let fyF = dF * magic(alphaF, TY.front);
-      let fyR = dR * magic(alphaR, TY.rear);
+      // devagar (< ~3 m/s) o carro rola como bicicleta: a deriva calculada com u ≈ 0,5 m/s é ruído
+      // e virava força lateral enorme + corte do controle de tração, que travava o carro parado com o
+      // volante virado (ex.: saindo do muro). As forças laterais entram junto com a dinâmica
+      let fyF = dF * magic(alphaF, TY.front) * dyn;
+      let fyR = dR * magic(alphaR, TY.rear) * dyn;
       // ABS com prioridade lateral (como o piloto modulando o pedal na entrada de curva): o freio
       // dianteiro usa só o que sobra do círculo de atrito depois da força de curva pedida; em linha
       // reta (fyF ≈ 0) freia tudo. Sem isso, freio + volante no teclado = carro reto pela tangente
@@ -174,9 +177,9 @@ export class FormulaVehicle implements VehicleModel {
       const fxRWant = driveWant - rearBrake;
       // controle de tração/ABS: a traseira guarda aderência lateral; se ela começa a escorregar de
       // lado (deriva perto do pico), o torque é cortado antes de o carro rodar
-      const tc = clamp((1.15 - Math.abs(alphaR) / PEAK_R) / 0.45, 0, 1);
+      const tc = clamp((1.15 - Math.abs(alphaR * dyn) / PEAK_R) / 0.45, 0, 1);
       // freio traseiro idem: com a traseira perto do pico de deriva o ABS alivia antes de ela soltar
-      const absR = clamp((1.05 - Math.abs(alphaR) / PEAK_R) / 0.5, 0, 1);
+      const absR = clamp((1.05 - Math.abs(alphaR * dyn) / PEAK_R) / 0.5, 0, 1);
       const fxRCap = lateralLeft(dR, Math.min(Math.abs(fyR), dR * 0.97)) * (fxRWant > 0 ? tc : absR);
       let fxR = clamp(fxRWant, -fxRCap, fxRCap);
       // tração limitada: na largada (devagar) as traseiras patinam de verdade; andando, o controle
@@ -218,7 +221,9 @@ export class FormulaVehicle implements VehicleModel {
       if (Math.abs(r) > rLim) r -= Math.sign(r) * (Math.abs(r) - rLim) * Math.min(1, 10 * dt) * (env.assist ?? 1);
       // devagar: rola como bicicleta (sem deriva), para manobrar parado sem instabilidade
       const rKin = (vx * Math.tan(steer)) / WHEELBASE;
-      r = dyn * r + (1 - dyn) * rKin; vy *= dyn;
+      // vy cinemático = B·r (traseira sem deriva, como bicicleta); zerar vy aqui criava deriva falsa
+      // na traseira em curva fechada e o controle de tração cortava o motor (carro não saía do lugar)
+      r = dyn * r + (1 - dyn) * rKin; vy = dyn * vy + (1 - dyn) * B_CG * rKin;
       if (vx < 0.05 && brake > 0.5 && throttle === 0) vx = -0.06; // engata ré
       slip = Math.max(0, Math.abs(alphaF) / PEAK_F - 1, Math.abs(alphaR) / PEAK_R - 1) * 1.5 + Math.max(0, Math.abs(kappa) - 0.2);
     } else {

@@ -45,6 +45,14 @@ export function impactEvent(kind: ImpactKind, dv: number, mass: number = EVO26.v
   return { kind, dv: v, energyJ, impulseNs, peakG, severity };
 }
 
+/**
+ * Evento a partir do resolvedor de contato (contact.ts): usa a energia realmente dissipada, o
+ * impulso e o pico de G calculados no ponto de contato, em vez de estimar pelo Δv.
+ */
+export function impactFromContact(kind: ImpactKind, dv: number, energyJ: number, impulseNs: number, peakG: number): ImpactEvent {
+  return { kind, dv: Math.abs(dv), energyJ, impulseNs, peakG, severity: Math.min(1, Math.sqrt(Math.max(0, energyJ) / FULL_SCALE[kind])) };
+}
+
 /** Integridade do chassi (1 = novo): cai com a energia das batidas acima do limiar de dano. */
 export class ChassisIntegrity {
   value = 1;
