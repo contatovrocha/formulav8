@@ -6,6 +6,9 @@ função principal dele e só depois liga o render ou a exportação.
   blender -b -P tools/blender/run_cockpit.py -- plan       saida.jpg   (cockpit_plan.py, vista explodida)
   blender -b -P tools/blender/run_cockpit.py -- manual     saida.jpg   (cockpit_manual.py, explodido)
   blender -b -P tools/blender/run_cockpit.py -- assembled  saida.jpg   (manual montado + multiplicador)
+  blender -b -P tools/blender/run_cockpit.py -- wheel      saida.jpg   (volante modelado em curva,
+                                                                        cockpit_sculpt.py, estúdio)
+  SCULPT=1 ... game: exporta com o volante modelado
   blender -b -P tools/blender/run_cockpit.py -- game       cockpit.glb (manual montado + estrias do
                                                                         multiplicador -> jogo)
 SAMPLES (padrão 48) e DENOISE (padrão 0: este servidor não tem OpenImageDenoise).
@@ -79,9 +82,15 @@ elif mode == "plan":
     load("cockpit_plan.py")["run_exploded_cockpit"]()
 elif mode == "manual":
     manual(True)
-elif mode in ("assembled", "game"):
-    manual(False)
+elif mode in ("assembled", "game", "wheel"):
+    man = manual(False)
     knurls_onto_manual_wheel()
+    if mode == "wheel" or os.environ.get("SCULPT") == "1":
+        sys.path.insert(0, HERE)
+        import cockpit_sculpt
+        cockpit_sculpt.sculpt_wheel(man["MANUAL_SPEC"])
+        if mode == "wheel":
+            cockpit_sculpt.wheel_camera()
 else:
     raise SystemExit("modo desconhecido: " + mode)
 

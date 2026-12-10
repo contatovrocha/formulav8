@@ -244,6 +244,7 @@ document.getElementById('sheet')!.innerHTML = `
 // cockpit do Blender (volante OLED, LEDs, cinto de 6 pontos): refaz a vista do piloto com ele
 void loadCockpit().then((g) => {
   if (g) {
+    car.setEnvironment(scene.environment);
     car.attachCockpit(g);
     car.updateDisplay({ gear: '8', speed: 312, rpmFrac: 0.6, rpm: 10800, lap: '01/52', drs: true, lapTime: '1:12.408', delta: '-0.214' });
     const img = document.querySelector<HTMLImageElement>('.cp img');

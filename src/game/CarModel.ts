@@ -50,14 +50,13 @@ export class CarModel {
   readonly group = new THREE.Group();
   /** Olhos do piloto (capacete em z 0,18): à frente da entrada de ar sobre o piloto. */
   /**
-   * Câmera POV dos scripts do cockpit (pov_location (−0,08; 0; 0,67) → alvo (1,45; 0; 0,49), lente
-   * 21 mm) no referencial do carro: mesma altura e mesma direção do olhar. Só o ponto avança 11 cm
-   * (z 0,01 → 0,12) porque ali, no carro do jogo, fica a entrada de ar sobre o piloto.
+   * Câmera do rig de capacete (base (−0,06; 0; 0,68) → alvo (1,60; 0; 0,48), lente 18 mm) no
+   * referencial do carro: mesma altura e mesma direção do olhar. Só o ponto avança (z 0,03 → 0,12)
+   * porque ali, no carro do jogo, fica a entrada de ar sobre o piloto.
    */
-  readonly cockpitEye = new THREE.Vector3(0, 0.83, 0.12);
-  readonly cockpitTarget = new THREE.Vector3(0, 0.83 - 0.18, 0.12 + 1.53);
-  /** Lente de 21 mm em sensor de 36 mm: 81,2° na horizontal. */
-  static readonly COCKPIT_HFOV = 2 * Math.atan(18 / 21) * 180 / Math.PI;
+  readonly cockpitEye = new THREE.Vector3(0, 0.84, 0.12);
+  readonly cockpitTarget = new THREE.Vector3(0, 0.84 - 0.2, 0.12 + 1.66);
+  static readonly COCKPIT_HFOV = 2 * Math.atan(18 / 18) * 180 / Math.PI; // lente de 18 mm do rig de capacete (90°)
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
   private readonly steeringSpin = new THREE.Group();
@@ -211,7 +210,7 @@ export class CarModel {
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     add(new THREE.TubeGeometry(ring, 64, 0.026, 12), paint, [0, 0, 0]);
     const pylon = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.94, 0.46), new THREE.Vector3(0, 0.82, 0.66), new THREE.Vector3(0, 0.64, 0.8)]);
-    add(new THREE.TubeGeometry(pylon, 16, 0.028, 10), paint, [0, 0, 0], [0, 0, 0], [1.6, 1, 1]);
+    add(new THREE.TubeGeometry(pylon, 16, 0.024, 10), paint, [0, 0, 0], [0, 0, 0], [0.42, 1, 1]);
     }
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
@@ -322,6 +321,22 @@ export class CarModel {
     this.updateDisplay({ gear: 'N', speed: 0, rpmFrac: 0, lapTime: '--:--.---', delta: '+0.000' });
   }
 
+  /**
+   * Com só scene.environment o three ignora o envMapIntensity de cada material (usa o da cena, 0,9)
+   * e o cockpit refletia o céu inteiro, todo cinza. Ligando o mapa no próprio material, a
+   * intensidade baixa do interior passa a valer.
+   */
+  private interiorMats: THREE.MeshStandardMaterial[] = [];
+  private envTex: THREE.Texture | null = null;
+  setEnvironment(tex: THREE.Texture | null): void {
+    this.envTex = tex;
+    for (const m of this.interiorMats) { m.envMap = tex; m.needsUpdate = true; }
+  }
+  private interior<T extends THREE.Material>(m: T): T {
+    if (m instanceof THREE.MeshStandardMaterial) { this.interiorMats.push(m); m.envMap = this.envTex; }
+    return m;
+  }
+
   private mat<T extends THREE.Material>(m: T): T {
     this.materials.push(m);
     return m;
@@ -414,9 +429,13 @@ export class CarModel {
    */
   attachCockpit(src: THREE.Object3D): void {
     if (this.cockpitParts) return;
-    const gloss = this.mat(new THREE.MeshPhysicalMaterial({ color: 0x0b0c0f, roughness: 0.42, metalness: 0.15, clearcoat: 0.3, clearcoatRoughness: 0.15, envMapIntensity: 0.12 }));
-    const matte = this.mat(new THREE.MeshPhysicalMaterial({ color: 0x111215, roughness: 0.6, metalness: 0.1, clearcoat: 0.1, envMapIntensity: 0.12 }));
-    const alcantara = this.mat(new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.95, envMapIntensity: 0.12 }));
+    // interior: carbono acetinado (sem verniz espelhado) e alcantara preto. Vistos de lado, quase
+    // rasantes, materiais brilhantes refletiam o céu e deixavam o cockpit todo cinza
+    const ct = carbonTextures();
+    const weave = { map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.45, 0.45) };
+    const gloss = this.interior(this.mat(new THREE.MeshPhysicalMaterial({ color: 0x5c6067, ...weave, roughness: 0.4, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 0.35 })));
+    const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x4c5056, ...weave, roughness: 0.7, metalness: 0, envMapIntensity: 0.18 })));
+    const alcantara = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 1, envMapIntensity: 0.06 })));
     const screen = this.mat(new THREE.MeshBasicMaterial({ map: this.screenTex, toneMapped: false, side: THREE.DoubleSide }));
     this.screenTex.flipY = false; // UV do glTF
     this.screenTex.needsUpdate = true;
@@ -425,6 +444,17 @@ export class CarModel {
       if (!(o instanceof THREE.Mesh)) return;
       const m = o.material as THREE.MeshStandardMaterial;
       const n = m.name;
+      const g = o.geometry as THREE.BufferGeometry;
+      if (!g.attributes.uv && g.attributes.normal) {
+        // uv por projeção em caixa (os scripts não desdobram UV): trama de ~6 mm em qualquer peça
+        const p = g.attributes.position, nr = g.attributes.normal, uv = new Float32Array(p.count * 2);
+        for (let i = 0; i < p.count; i++) {
+          const ax = Math.abs(nr.getX(i)), ay = Math.abs(nr.getY(i)), az = Math.abs(nr.getZ(i));
+          const [a, b] = ax >= ay && ax >= az ? [p.getZ(i), p.getY(i)] : ay >= az ? [p.getX(i), p.getZ(i)] : [p.getX(i), p.getY(i)];
+          uv[i * 2] = a * 1.9; uv[i * 2 + 1] = b * 1.9;
+        }
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      }
       // nomes dos materiais dos scripts (Man_* do manual, Mult_* do multiplicador, Cockpit_* do 1º)
       if (/Carbon_2x2(_Gloss)?$/.test(n)) o.material = gloss;
       else if (n.includes('Carbon_2x2_Matte')) o.material = matte;
@@ -436,7 +466,7 @@ export class CarModel {
         this.cockpitLeds.push({ mat: led, on });
         o.material = led;
       } else {
-        if (!own.has(m)) { const k = this.mat(m.clone()); k.envMapIntensity = 0.3; own.set(m, k); }
+        if (!own.has(m)) { const k = this.interior(this.mat(m.clone())); k.envMapIntensity = 0.25; own.set(m, k); }
         o.material = own.get(m)!;
       }
       o.castShadow = false; o.receiveShadow = true;
@@ -471,7 +501,10 @@ export class CarModel {
     parts.rotation.y = -Math.PI / 2;
     parts.position.set(0, 0.16, 0.09);
     // apoios de cabeça: a carroceria já tem os seus (evita peça duplicada)
-    for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !c.name.startsWith('EVO26_Headrest')) parts.add(c.clone(true));
+    // as paredes laterais do script (EVO26_Cockpit_SideWall_L/R) sobem acima da borda do cockpit e
+    // tampavam a visão: num fórmula a borda fica na altura do ombro, então ficam só nas renders
+    const skip = (n: string) => n.startsWith('EVO26_Headrest') || n.startsWith('EVO26_Cockpit_SideWall');
+    for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !skip(c.name)) parts.add(c.clone(true));
     dress(parts);
     parts.visible = !this.helmet.visible;
     this.group.add(parts);
@@ -498,28 +531,41 @@ export class CarModel {
     const ring: THREE.Vector2[] = []; // (x, z) no sentido horário visto de cima
     for (let i = 0; i <= N; i++) { const z = Z0 + (Z1 - Z0) * (i / N); ring.push(new THREE.Vector2(-halfW(z) * 0.985, z)); }
     for (let i = N; i >= 0; i--) { const z = Z0 + (Z1 - Z0) * (i / N); ring.push(new THREE.Vector2(halfW(z) * 0.985, z)); }
-    const pos: number[] = [];
+    const pos: number[] = []; const uvs: number[] = []; const cols: number[] = [];
+    // oclusão: o fundo do cockpit recebe pouca luz (escuro); a borda de cima, mais
+    const ao = (y: number) => { const t = (y - BOT) / (TOP - BOT); return 0.3 + 0.7 * t * t; };
+    let run = 0;
     const quad = (a: THREE.Vector2, b: THREE.Vector2) => {
+      const ua = run * 1.9, ub = (run + a.distanceTo(b)) * 1.9; run += a.distanceTo(b);
+      const vt = TOP * 1.9, vb = BOT * 1.9;
       pos.push(a.x, TOP, a.y, b.x, TOP, b.y, b.x, BOT, b.y, a.x, TOP, a.y, b.x, BOT, b.y, a.x, BOT, a.y);
+      uvs.push(ua, vt, ub, vt, ub, vb, ua, vt, ub, vb, ua, vb);
+      for (const y of [TOP, TOP, BOT, TOP, BOT, BOT]) { const c = ao(y); cols.push(c, c, c); }
     };
     for (let i = 0; i < ring.length; i++) quad(ring[i], ring[(i + 1) % ring.length]);
     const walls = new THREE.BufferGeometry();
     walls.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    walls.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    walls.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     walls.computeVertexNormals();
-    const wallMat = this.mat((carbon as THREE.MeshPhysicalMaterial).clone());
-    wallMat.side = THREE.DoubleSide;
+    const ct = carbonTextures();
+    const wallMat = this.interior(this.mat(new THREE.MeshStandardMaterial({
+      color: 0x5e6268, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.5, metalness: 0, envMapIntensity: 0.22, vertexColors: true, side: THREE.DoubleSide,
+    })));
+    void carbon;
     const tub = new THREE.Group();
     const wm = new THREE.Mesh(walls, wallMat); wm.receiveShadow = true; tub.add(wm);
     // assoalho
     const floorShape = new THREE.Shape(ring.map((v) => new THREE.Vector2(v.x, -v.y)));
-    const floor = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), wallMat);
+    const floor = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.9, envMapIntensity: 0 }))));
     floor.rotation.x = -Math.PI / 2; floor.position.y = BOT; tub.add(floor);
     // coaming: borda acolchoada em volta da abertura
     const lip = new THREE.CatmullRomCurve3(ring.map((v) => new THREE.Vector3(v.x * 1.02, TOP, v.y)), true);
     tub.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 120, 0.016, 8, true), pad));
     // coluna de direção: do cubo do volante até a antepara dianteira
     const a = new THREE.Vector3(0, 0.64, 0.47), b = new THREE.Vector3(0, 0.55, 0.72);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, a.distanceTo(b), 12), carbon);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, a.distanceTo(b), 12), pad);
     col.position.copy(a).add(b).multiplyScalar(0.5);
     col.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     tub.add(col);

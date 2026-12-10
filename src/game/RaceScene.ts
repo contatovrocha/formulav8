@@ -169,6 +169,9 @@ export class RaceScene {
   private prevHeading = 0;
   private pitch = 0;
   private roll = 0;
+  // rig do capacete (visão do piloto): g lateral e longitudinal suavizados
+  private latG = 0;
+  private longG = 0;
   private excite = 0;
   private lastStand = -1;
   private readonly standCool: number[] = [];
@@ -263,6 +266,7 @@ export class RaceScene {
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
+    this.car.setEnvironment(this.scene.environment);
     // celular: sem pós-processamento (bloom/gradação custam vários passes de tela cheia e derrubavam o fps,
     // o que engasgava aceleração e som); só o tone mapping AgX, que é de graça
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite && !mobile, true);
@@ -290,6 +294,8 @@ export class RaceScene {
   setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
     this.car.setCockpit(mode === 'cockpit' && this.phase !== 'intro');
+    this.engine?.setInterior(mode === 'cockpit' && this.phase !== 'intro');
+    this.botAudio?.setInterior(mode === 'cockpit' && this.phase !== 'intro');
     this.camInit = false;
   }
 
@@ -1065,6 +1071,8 @@ export class RaceScene {
       this.say('grid', 'Grid pronto. Embreagem no ponto de mordida, larga limpo nas luzes.', true);
       this.scene.remove(this.mechanics);
       this.car.setCockpit(this.cameraMode === 'cockpit');
+      this.engine?.setInterior(this.cameraMode === 'cockpit');
+      this.botAudio?.setInterior(this.cameraMode === 'cockpit');
     }
     if (this.phase === 'grid' && this.phaseTime > 1.5) {
       this.phase = 'lights'; this.phaseTime = 0;
@@ -1125,6 +1133,9 @@ export class RaceScene {
     const k = 1 - Math.exp(-dt * 8);
     this.pitch += (THREE.MathUtils.clamp(-accel * 0.0006, -0.012, 0.028) - this.pitch) * k;
     this.roll += (THREE.MathUtils.clamp(lat * 0.0014, -0.045, 0.045) - this.roll) * k;
+    const kh = 1 - Math.exp(-dt * 4); // pescoço: responde em ~0,25 s
+    this.latG += (THREE.MathUtils.clamp(lat / 9.81, -6, 6) - this.latG) * kh;
+    this.longG += (THREE.MathUtils.clamp(accel / 9.81, -6, 6) - this.longG) * kh;
     const brakingHard = this.braking && s.speed > 8;
     this.brakeHeat += (brakingHard ? (s.speed / 85) * 1.7 * dt : 0) - this.brakeHeat * dt * (0.35 + Math.abs(s.speed) * 0.004);
     this.brakeHeat = THREE.MathUtils.clamp(this.brakeHeat, 0, 1.3);
@@ -1461,10 +1472,19 @@ export class RaceScene {
       this.camera.lookAt(eye.x + forward.x * 22, eye.y - 3.1, eye.z + forward.z * 22);
       fov = this.hfov(88);
     } else if (this.cameraMode === 'cockpit') {
+      // rig do capacete (script do dono do projeto): rolagem até 24° com o g lateral, arfagem de
+      // ±4° na aceleração/freada e micro-vibração de 1,2° do asfalto que cresce com a velocidade
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);
-      this.camera.position.y += Math.sin(this.simTime * 47) * 0.0015 * Math.min(1, Math.abs(s.speed) / 60);
+      const v01 = Math.min(1, Math.abs(s.speed) / 85);
+      this.camera.position.y += Math.sin(this.simTime * 47) * 0.0015 * v01;
       this.camera.lookAt(this.car.group.localToWorld(this.car.cockpitTarget.clone()));
+      const D = Math.PI / 180;
+      const rollC = THREE.MathUtils.clamp(this.latG / 4.5, -1, 1) * 24 * D;
+      const pitchC = THREE.MathUtils.clamp(this.longG / 4, -1, 1) * 4 * D;
+      const jolt = (Math.sin(this.simTime * 61) * 0.6 + Math.sin(this.simTime * 37.3) * 0.4) * 1.2 * D * v01 * (this.onKerb ? 2.5 : 1);
+      this.camera.rotateX(pitchC + jolt);
+      this.camera.rotateZ(rollC + jolt * 0.5);
       fov = this.hfov(CarModel.COCKPIT_HFOV);
     } else {
       const back = this.cameraMode === 'tv' ? 4.6 : 6.2;

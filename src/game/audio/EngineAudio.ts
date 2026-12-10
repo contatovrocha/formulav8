@@ -180,6 +180,12 @@ export class EngineAudio {
   private loaded = false;
   private disposed = false;
   private lastRpm = 0;
+  // som de dentro do cockpit (capacete + protetor auricular + monocoque vibrando)
+  private interior = false;
+  private readonly cabinLow: BiquadFilterNode;
+  private readonly cabinLp: BiquadFilterNode;
+  private readonly rumble: GainNode;
+  private readonly rumbleOsc: OscillatorNode;
   private lastThrottle = 0;
   private nextPop = 0;
   private nextLimiter = 0;
@@ -213,8 +219,16 @@ export class EngineAudio {
     this.tone = ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.7; this.tone.frequency.value = 3000;
     this.engineBus = ctx.createGain(); this.engineBus.gain.value = 0.5;
     this.cut.connect(pre).connect(sat).connect(low).connect(mid).connect(hiss).connect(this.tone).connect(this.engineBus);
-    this.engineBus.connect(this.master);
-    this.engineBus.connect(verb).connect(wet).connect(this.master);
+    // cabine: fora fica neutra (filtro aberto, sem reforço); dentro o capacete corta os agudos,
+    // o monocoque reforça os graves e o filtro abre conforme o pé e o giro sobem
+    this.cabinLow = ctx.createBiquadFilter(); this.cabinLow.type = 'lowshelf'; this.cabinLow.frequency.value = 140; this.cabinLow.gain.value = 0;
+    this.cabinLp = ctx.createBiquadFilter(); this.cabinLp.type = 'lowpass'; this.cabinLp.Q.value = 0.5; this.cabinLp.frequency.value = 20000;
+    this.engineBus.connect(this.cabinLow).connect(this.cabinLp).connect(this.master);
+    this.cabinLp.connect(verb).connect(wet).connect(this.master);
+    // vibração do chassi: senoide em ¼ do tom de ignição, só dentro do cockpit
+    this.rumble = ctx.createGain(); this.rumble.gain.value = 0;
+    this.rumbleOsc = ctx.createOscillator(); this.rumbleOsc.type = 'sine'; this.rumbleOsc.frequency.value = 60;
+    this.rumbleOsc.connect(this.rumble).connect(this.master); this.rumbleOsc.start(); this.sources.push(this.rumbleOsc);
 
     // gravação: dois fluxos de grãos independentes, abertos no estéreo
     for (const side of [-0.45, 0.45]) {
@@ -370,9 +384,27 @@ export class EngineAudio {
     }
     this.lastRpm = rawRpm; this.lastThrottle = throttle;
 
-    this.windGain.gain.setTargetAtTime(Math.min(0.3, (speed / 90) ** 2 * 0.3), t, 0.2);
+    // dentro: filtro do capacete abre com acelerador e giro (1,6 kHz em lenta → ~6 kHz no pé no fundo em alta)
+    if (this.interior) {
+      this.cabinLp.frequency.setTargetAtTime(on ? 1800 + 2600 * throttle + 1800 * rpmN : 1300 + 600 * rpmN, t, 0.05);
+      this.rumbleOsc.frequency.setTargetAtTime(freq * 0.25, t, 0.012);
+      this.rumble.gain.setTargetAtTime((on ? 0.05 + 0.07 * throttle : 0.03) * (0.6 + 0.6 * rpmN), t, 0.05);
+    }
+    // vento: dentro do cockpit é o turbilhão no capacete (mais alto e mais grave que fora)
+    this.windGain.gain.setTargetAtTime(Math.min(this.interior ? 0.42 : 0.3, (speed / 90) ** 2 * (this.interior ? 0.42 : 0.3)), t, 0.2);
     this.tyreGain.gain.setTargetAtTime(slip * 0.35, t, 0.05);
   }
+
+  /** Troca entre o som de fora (câmeras externas) e o de dentro do cockpit (visão do piloto). */
+  setInterior(on: boolean): void {
+    if (this.disposed || on === this.interior) return;
+    this.interior = on;
+    const t = this.ctx.currentTime;
+    this.cabinLow.gain.setTargetAtTime(on ? 7 : 0, t, 0.15);
+    if (!on) { this.cabinLp.frequency.setTargetAtTime(20000, t, 0.15); this.rumble.gain.setTargetAtTime(0, t, 0.1); }
+  }
+
+  get isInterior(): boolean { return this.interior; }
 
   setVolume(v: number): void {
     this.master.gain.setTargetAtTime(v * MASTER, this.ctx.currentTime, 0.1);
@@ -404,10 +436,17 @@ export class BotAudio {
   private readonly voices: BotVoice[] = [];
   private disposed = false;
   private readonly base = BANDS[1].base;
+  private readonly helmet: BiquadFilterNode;
+
+  setInterior(on: boolean): void {
+    this.helmet.frequency.setTargetAtTime(on ? 1500 : 20000, this.ctx.currentTime, 0.15);
+  }
 
   constructor(private readonly ctx: AudioContext, volume: number, count: number) {
     this.out = ctx.createGain(); this.out.gain.value = volume * 0.8;
-    this.out.connect(ctx.destination);
+    // dentro do cockpit os rivais chegam abafados pelo capacete
+    this.helmet = ctx.createBiquadFilter(); this.helmet.type = 'lowpass'; this.helmet.frequency.value = 20000; this.helmet.Q.value = 0.5;
+    this.out.connect(this.helmet).connect(ctx.destination);
     void loadBuffer(ctx, 'mid').then((buf) => {
       if (this.disposed || !buf) return;
       for (let i = 0; i < count; i++) {

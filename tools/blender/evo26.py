@@ -409,7 +409,12 @@ parts.append(plate('rain_light', lambda u, v: ((u - 0.5) * 0.12, 0.26 + v * 0.05
 
 # ------------------------------------------------------------------ [06] halo (seção achatada) com pilar central
 parts.append(tube('halo', [(-0.31, 0.6, -0.16), (-0.31, 0.83, 0.1), (-0.22, 0.92, 0.36), (0, 0.94, 0.46), (0.22, 0.92, 0.36), (0.31, 0.83, 0.1), (0.31, 0.6, -0.16)], 0.027, 'paint', flat=1.0, res=16))
-parts.append(tube('halo_pillar', [(0, 0.94, 0.46), (0, 0.82, 0.66), (0, 0.64, 0.8)], 0.03, 'paint', res=12))
+# pilar central fino (seção de lâmina: ~20 mm de largura × 48 mm no sentido do vento) para não
+# cortar a visão do piloto ao meio
+_pil = tube('halo_pillar', [(0, 0.94, 0.46), (0, 0.82, 0.66), (0, 0.64, 0.8)], 0.024, 'paint', res=12)
+for _v in _pil.data.vertices:
+    _v.co.x *= 0.42
+parts.append(_pil)
 
 # ------------------------------------------------------------------ [10]/[11] suspensão (braços com seção de aerofólio)
 for z, width, track in ((FRONT_Z, W_F, TRACK_F), (REAR_Z, W_R, TRACK_R)):
