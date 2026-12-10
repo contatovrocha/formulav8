@@ -979,7 +979,7 @@ export class RaceScene {
       next.heading += this.knockYaw * dt;
       const grip = 11 * env.grip * dt;
       this.knockLat -= Math.sign(this.knockLat) * Math.min(Math.abs(this.knockLat), grip);
-      this.knockYaw *= Math.exp(-dt * 2.6);
+      this.knockYaw *= Math.exp(-dt * 4); // pneus amortecem a guinada da pancada (e o piloto contraesterça)
     }
     this.contactCool = Math.max(0, this.contactCool - dt);
 
@@ -1291,7 +1291,14 @@ export class RaceScene {
       let dS: number, dK: number;
       if (Math.abs(det) > 0.35) { dS = (r.dvA.x * left.z - r.dvA.z * left.x) / det; dK = (f.x * r.dvA.z - f.z * r.dvA.x) / det; }
       else { dS = dot(r.dvA, f); dK = dot(r.dvA, left) - dS * dot(f, left); }
-      next.speed += dS; this.knockLat += dK; this.knockYaw += r.dwA;
+      next.speed += dS; this.knockLat += dK; this.knockYaw = THREE.MathUtils.clamp(this.knockYaw + r.dwA, -2.5, 2.5);
+      // batida de verdade (> 4 m/s contra o muro): o carro endireita junto ao muro, senão sem volante
+      // ele atravessa a pista. Encostado e saindo do muro (traseira raspando ao virar) NÃO mexe no
+      // rumo nem tira velocidade: o impulso só existe enquanto o ponto se aproxima do muro
+      if (r.closing > 4) {
+        const th = Math.atan2(s.tan.x, s.tan.z); const fwdDir = Math.cos(next.heading - th) >= 0 ? th : th + Math.PI;
+        next.heading += Math.atan2(Math.sin(fwdDir - next.heading), Math.cos(fwdDir - next.heading)) * 0.25;
+      }
       const loss = Math.hypot(r.dvA.x, r.dvA.z);
       this.kick(0, Math.min(0.05, loss * 0.004) * -side, loss * 0.002);
       if (r.closing > 1.2) {
@@ -1403,7 +1410,7 @@ export class RaceScene {
    * Batidas montadas para conferência (só com ?debug): coloca o primeiro rival junto do jogador
    * com as velocidades do exemplo. Tipos: traseira, quina, lateral, roda, muro.
    */
-  stageCrash(kind: 'traseira' | 'quina' | 'lateral' | 'roda' | 'muro' | 'levou' | 'rivais', botIndex = 0): void {
+  stageCrash(kind: 'traseira' | 'quina' | 'lateral' | 'roda' | 'muro' | 'levou' | 'rivais' | 'saida', botIndex = 0): void {
     const b = this.bots[botIndex]; if (!b) return;
     const v = 55;
     // conserto para a próxima batida montada
@@ -1432,6 +1439,13 @@ export class RaceScene {
       setPlayer(lat0, v);
       setBot(20, lat0 - 0.5, v + 25);
       o.car.dist = this.player.dist + 29.5; o.car.lateral = lat0 - 0.5 + 0.7; o.car.speed = v; o.knock = 0; o.yaw = 0; o.yawV = 0; o.pDist = o.car.dist; o.pLat = o.car.lateral;
+    }
+    else if (kind === 'saida') {
+      // encostado no muro esquerdo, devagar, para conferir que acelera virando de volta para a pista
+      setPlayer(0, 0);
+      const s = this.track.samples[this.trackIndex];
+      setPlayer(s.wallL - 1.0, 15, 6 * Math.PI / 180);
+      setBot(-60, 0, v);
     }
     else if (kind === 'muro') {
       setPlayer(0, 0);

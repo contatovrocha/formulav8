@@ -129,6 +129,21 @@ describe('muro e barreira', () => {
   });
 });
 
+describe('saindo do muro', () => {
+  it('encostado no muro e virando para a pista, a traseira raspando quase não tira velocidade (< 2%)', () => {
+    // carro paralelo ao muro (à esquerda), a 100 km/h, virando 8° para a direita: a traseira esquerda
+    // encosta no muro com ~0,6 m/s de aproximação
+    const v = 100 / 3.6; const a = -8 * Math.PI / 180;
+    const A = car(0, 0, a, v * Math.sin(a), v * Math.cos(a), -0.4);
+    const n = { x: 1, z: 0 };
+    const p = { x: 0.99 * Math.cos(a) - 2.08 * Math.sin(a), z: 0 };
+    const r = wallImpulse(A, { x: A.x + 0.99 * Math.cos(a) + (-2.08) * Math.sin(a), z: A.z - 0.99 * Math.sin(a) + (-2.08) * Math.cos(a) }, n);
+    void p;
+    const after = r ? Math.hypot(A.vx + r.dvA.x, A.vz + r.dvA.z) : v;
+    expect(after / v).toBeGreaterThan(0.98);
+  });
+});
+
 describe('raspadas', () => {
   it('a prancha não encosta parada e raspa em alta com ondulação; faíscas proporcionais a μ·N·v', () => {
     expect(plankScrape(0).N).toBe(0);
