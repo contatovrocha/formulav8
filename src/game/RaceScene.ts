@@ -670,6 +670,7 @@ export class RaceScene {
         this.scene.add(new THREE.HemisphereLight(0xc9d2dc, 0x3a4048, 1.1));
       }
     }
+    if (night) this.track.setDusk(1);
     if (night && this.wet) this.scene.fog = new THREE.Fog(0x070a10, 70, 520);
     this.sun.castShadow = true;
     const shadowSize = lite || this.mobile ? 1024 : 2048;
@@ -722,6 +723,8 @@ export class RaceScene {
       const wet = key === 'wet';
       this.scene.backgroundIntensity = h.norm * (wet ? 0.85 : 1.0);
       this.scene.environmentIntensity = wet ? 0.75 : 0.62;
+      // dia de foto: um pouco mais de exposição (a referência onboard é clara e neutra, sem estourar)
+      if (!wet) this.renderer.toneMappingExposure *= 1.12;
       this.scene.remove(sky);
       if (this.clouds) { this.scene.remove(this.clouds.mesh); this.clouds.dispose(); this.clouds = null; }
       hemi.intensity = 0.12;
@@ -800,6 +803,7 @@ export class RaceScene {
     if (fog) fog.color.copy(g.fogDay).lerp(g.fogGold, k);
     // fim de tarde: menos luz de céu nas sombras (contraluz como na foto)
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.4, k);
+    this.track.setDusk(k);
     const swap = k > 0.5;
     if (swap !== g.swapped) {
       g.swapped = swap;
