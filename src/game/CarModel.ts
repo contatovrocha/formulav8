@@ -772,8 +772,20 @@ export class CarModel {
     else { this.wheelMount.position.set(0, 0.66, 0.45); this.wheelMount.rotation.x = -16 * Math.PI / 180; }
   }
 
+  /** Piloto dentro do carro (capacete, tronco e braços): some enquanto o humano animado está fora. */
+  setDriverVisible(on: boolean): void {
+    this.driverHidden = !on;
+    this.helmet.visible = on && !this.cockpitOn;
+    for (const b of this.body) b.o.visible = on;
+    for (const a of this.driverArms) { a.upper.visible = on; a.fore.visible = on; }
+  }
+
+  private driverHidden = false;
+  private cockpitOn = false;
+
   setCockpit(on: boolean): void {
-    this.helmet.visible = !on;
+    this.cockpitOn = on;
+    this.helmet.visible = !on && !this.driverHidden;
     // paredes laterais, banco, painel, cinto e footbox dos scripts: só na visão do piloto (as paredes
     // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
     if (this.cockpitParts) this.cockpitParts.visible = on;
