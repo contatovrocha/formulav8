@@ -69,12 +69,12 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty) };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty), spread: t.spread };
   });
 
   function quickGrid(): string[] {
     const ops = opponents().sort((a, b) => b.pace - a.pace + (Math.random() - 0.5) * 0.02).map((o) => o.id);
-    ops.splice(6, 0, 'player');
+    ops.splice(Math.floor(ops.length / 2), 0, 'player'); // larga no meio do grid
     return ops;
   }
 
@@ -115,7 +115,7 @@ export default function App() {
   } : null;
 
   if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { setMode(m); setStep('car'); }} />;
-  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => setStep('driver')} />;
+  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => setStep('driver')} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
   if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {

@@ -48,6 +48,8 @@ export interface Opponent {
   code: string;
   look: CarLook;
   pace: number;
+  /** Constância (± por volta); padrão 0,01. */
+  spread?: number;
 }
 
 export interface SessionConfig {
@@ -775,7 +777,7 @@ export class RaceScene {
       } else {
         dist = -L + 120 + i * ((L - 260) / Math.max(1, ops.length)); lateral = 0;
       }
-      const car = makeCar(op.id, false, dist, lateral, op.pace);
+      const car = makeCar(op.id, false, dist, lateral, op.pace, op.spread);
       if (this.session.kind !== 'race') car.speed = profile[this.field.sampleAt(dist)] * op.pace;
       this.field.cars.push(car);
       // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)

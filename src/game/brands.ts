@@ -5,8 +5,10 @@
  */
 import * as THREE from 'three';
 
-export type BrandId = 'falume' | 'v8' | 'million' | 'hallschool' | 'clubedoroi';
-export const BRANDS: BrandId[] = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
+/** Marcas do dono do jogo (placas da pista) + logos das equipes fictícias (tools/brands/originais.py, só carros/cartões). */
+export type BrandId = 'falume' | 'v8' | 'million' | 'hallschool' | 'clubedoroi' | 'ignis' | 'nordlys' | 'solaris' | 'atlas' | 'korven';
+export const BRANDS: BrandId[] = // só as do dono vão para as placas
+  ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
 
 const imgs = new Map<BrandId, Promise<HTMLImageElement>>();
 function image(id: BrandId): Promise<HTMLImageElement> {
@@ -29,7 +31,7 @@ export function brandTexture(id: BrandId): THREE.Texture {
 }
 
 /** Proporção largura/altura de cada logo (para o decalque não esticar). */
-export const BRAND_ASPECT: Record<BrandId, number> = { falume: 3.6, v8: 2.3, million: 0.78, hallschool: 3.6, clubedoroi: 1.75 };
+export const BRAND_ASPECT: Record<BrandId, number> = { falume: 3.6, v8: 2.3, million: 0.78, hallschool: 3.6, clubedoroi: 1.75, ignis: 3.19, nordlys: 6.74, solaris: 3.58, atlas: 3.44, korven: 3.92 };
 
 function fitDraw(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
   const s = Math.min(w / img.width, h / img.height);

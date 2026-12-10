@@ -14,8 +14,8 @@ describe('fim de semana', () => {
     expect(c.round).toBe(1);
   });
 
-  it('jogador ocupa uma vaga: 11 rivais', () => {
-    expect(rivalsFor('kestrel')).toHaveLength(11);
+  it('jogador ocupa uma vaga: 21 rivais', () => {
+    expect(rivalsFor('kestrel')).toHaveLength(21);
     expect(codeOf('Ana Souza')).toBe('SOU');
   });
 
