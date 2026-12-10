@@ -114,6 +114,8 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
     c = pow(max(c, 0.0), vec3(${G.gamma.toFixed(4)}));
     vec3 s = c * c * (3.0 - 2.0 * c);
     c = mix(c, s, ${G.scurve.toFixed(4)});
+    // ponto de preto: sombras e pneus pretos de verdade (antes ficavam cinza-chumbo)
+    c = max(c - ${(G.toe ?? 0).toFixed(4)}, 0.0) / (1.0 - ${(G.toe ?? 0).toFixed(4)});
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     // saturação + vibrance (tons pouco saturados ganham mais: pintura e céu com cor, sem estourar a pele/branco)
     float sat = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 1e-4);

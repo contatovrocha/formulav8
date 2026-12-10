@@ -203,16 +203,16 @@ export class CarModel {
     // pintura automotiva: base com reflexo nítido sob verniz espelhado (rugosidade alta espalhava o
     // céu numa névoa cinza e o carro parecia "projetado" na pista)
     // verniz suave: com verniz total e espelhado o carro parecia de brinquedo
-    paint.roughness = 0.36; paint.metalness = 0.06; paint.clearcoat = 0.45; paint.clearcoatRoughness = 0.12;
+    paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 0.7; paint.clearcoatRoughness = 0.07;
     // reflexo do céu na medida: com 0,55 o azul-marinho virava prata contra o sol baixo
-    paint.envMapIntensity = 0.2;
+    paint.envMapIntensity = 0.3; // verniz vivo: o céu desenha a forma da carroceria (0,55 prateava)
     this.paintMat = paint;
     // cor viva de pintura de corrida: o AgX tira saturação, então a base ganha ~18%; cores vivas
     // recebem flocos metálicos leves que tingem o reflexo com a própria cor (tinta de equipe sob
     // verniz). Pretos e o azul-marinho do EVO-26 ficam sólidos, com verniz profundo
     const hsl = { h: 0, s: 0, l: 0 }; paint.color.getHSL(hsl);
     paint.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.18), hsl.l);
-    if (hsl.s > 0.5 && hsl.l > 0.2) { paint.metalness = 0.2; paint.roughness = 0.3; paint.envMapIntensity = 0.28; }
+    if (hsl.s > 0.5 && hsl.l > 0.2) { paint.metalness = 0.2; paint.roughness = 0.24; paint.clearcoat = 0.9; paint.clearcoatRoughness = 0.05; paint.envMapIntensity = 0.42; }
     else if (hsl.l < 0.22) paint.roughness = 0.28;
     const accent = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2' }), 'evo26_yellow', { maps: false }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
@@ -220,9 +220,9 @@ export class CarModel {
     const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35) }));
     applyPbr(carbon as THREE.MeshPhysicalMaterial, 'carbon_dark', { maps: false });
     (carbon as THREE.MeshPhysicalMaterial).color.multiplyScalar(0.6); // pretos mais pretos (sem véu cinza)
-    { const cb = carbon as THREE.MeshPhysicalMaterial; cb.roughness = Math.max(cb.roughness, 0.55); cb.clearcoat = Math.min(cb.clearcoat, 0.15); cb.clearcoatRoughness = 0.45; } // preto fosco
-    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.75, envMapIntensity: 0.1 }));
-    const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false })); rubber.envMapIntensity = 0.12;
+    { const cb = carbon as THREE.MeshPhysicalMaterial; cb.roughness = Math.max(cb.roughness, 0.42); cb.clearcoat = 0.3; cb.clearcoatRoughness = 0.22; cb.envMapIntensity = 0.35; } // carbono acetinado: a trama aparece no reflexo, sem virar espelho
+    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.55, envMapIntensity: 0.18 }));
+    const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false })); rubber.envMapIntensity = 0.2; // borracha com o brilho fosco de pneu usado
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
     const titanium = this.mat(new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.7, roughness: 0.35 }));
     this.rainLight = this.mat(new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a10, emissiveIntensity: 3 })) as THREE.MeshStandardMaterial;

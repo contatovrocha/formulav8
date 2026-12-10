@@ -25,7 +25,11 @@ export class ShowroomScene {
   private figLook: FigureLook | null = null;
   private readonly view: 'hero' | 'side' | 'driver' | 'card';
   /** Cartão da seleção: carro novo entra deslizando (de -1 = esquerda, 1 = direita). */
-  private slide = { from: 0, t0: 0 };
+  private slide = { from: 0, t0: -99 };
+  /** Direção da entrada que espera a carroceria da equipe terminar de baixar. */
+  private pendingDir = 0;
+  /** Chamado quando o carro começa a entrar (para tocar o ronco junto). */
+  onEnter: ((dir: number) => void) | null = null;
 
   constructor(private readonly mount: HTMLElement, look: CarLook, opts: ShowroomOptions = {}) {
     this.view = opts.view ?? 'hero';
@@ -77,6 +81,7 @@ export class ShowroomScene {
 
     this.car = new CarModel(look);
     this.look = look;
+    if (this.view === 'card') { this.pendingDir = 1; this.car.group.visible = false; } // 1ª vez: entra pela direita
     this.ensureModel(look);
     // tela de escolha: baixa os carros das outras equipes em segundo plano (troca instantânea no swipe)
     if (this.view === 'card') setTimeout(() => { for (const m of TEAM_MODELS) void loadTeamGlb(m, 'full'); }, 1200);
@@ -101,7 +106,7 @@ export class ShowroomScene {
 
   setLook(look: CarLook, dir = 0): void {
     this.look = look;
-    if (dir) this.slide = { from: dir, t0: this.clock.getElapsedTime() };
+    if (dir) this.pendingDir = dir;
     this.scene.remove(this.car.group);
     const rot = this.car.group.rotation.y;
     this.car.dispose();
@@ -111,9 +116,23 @@ export class ShowroomScene {
     this.ensureModel(look);
   }
 
-  /** Carrega a carroceria da equipe (e o EVO-26 por baixo) e remonta o carro quando chegar. */
+  private ready(look: CarLook): boolean {
+    return !!(look.model ? carGlb('full', look.model) : evoGlb('full'));
+  }
+
+  /** Carrega a carroceria da equipe (e o EVO-26 por baixo) e remonta o carro quando chegar.
+   * Na tela de escolha o carro só aparece e desliza quando a carroceria certa já está pronta
+   * (antes ele surgia parado no lugar depois do download, sem a entrada pela lateral). */
   private ensureModel(look: CarLook): void {
-    if (look.model ? carGlb('full', look.model) : evoGlb('full')) return;
+    if (this.ready(look)) {
+      this.car.group.visible = true;
+      if (this.view === 'card' && this.pendingDir) {
+        this.slide = { from: this.pendingDir, t0: Infinity }; // o relógio começa depois do 1º quadro (compilação)
+        this.pendingDir = 0;
+      }
+      return;
+    }
+    if (this.view === 'card' && this.pendingDir) this.car.group.visible = false;
     const p = look.model ? loadTeamGlb(look.model, 'full') : loadEvoGlb('full');
     void p.then((g) => { if (g && !this.disposed && this.look === look) this.setLook(look); });
   }
@@ -182,7 +201,11 @@ export class ShowroomScene {
     if (this.view === 'hero') this.car.group.rotation.y = Math.sin(t * 0.3) * 0.16;
     else if (this.view === 'side') this.car.group.rotation.y = Math.sin(t * 0.25) * 0.08;
     else if (this.view === 'card') {
-      const k = Math.min(1, (t - this.slide.t0) / 0.55);
+      // o 1º quadro do carro novo compila os shaders (pode levar meio segundo no celular):
+      // ele é desenhado já fora da tela e só então a entrada começa a contar
+      if (this.slide.t0 === Infinity) this.slide.t0 = -1;
+      else if (this.slide.t0 === -1) { this.slide.t0 = t; this.onEnter?.(this.slide.from); } // ronco junto com o movimento
+      const k = this.slide.t0 < 0 ? 0 : Math.min(1, (t - this.slide.t0) / 0.8);
       const e = 1 - Math.pow(1 - k, 3);
       // tela: direita = -z (câmera em +x olhando para -x)
       this.car.group.position.z = this.slide.from ? -this.slide.from * 9 * (1 - e) : 0;
