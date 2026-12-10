@@ -32,8 +32,8 @@ import { Fireworks, PodiumStage, WinnerOnCar } from './Celebration';
 export { formatLap };
 
 /** Volante na visão do piloto: no lugar do volante da foto de referência (a ~0,47 m do olho, de frente). */
-const PHOTO_WHEEL = new THREE.Vector3(0, 0.701, 0.501);
-const PHOTO_WHEEL_TILT = -24 * Math.PI / 180;
+const PHOTO_WHEEL = CarModel.PHOTO_WHEEL;
+const PHOTO_WHEEL_TILT = CarModel.PHOTO_WHEEL_TILT;
 /** Brilho da foto depois do tone mapping AgX (1 = valor da foto dividido pela exposição). */
 const PHOTO_GAIN = 1.9;
 

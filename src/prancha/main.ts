@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, EVO } from '../game/CarModel';
 import { makeFigure } from '../game/Figure';
-import { loadCockpit } from '../game/cockpit';
+import { loadCockpit, loadPhotoCockpit } from '../game/cockpit';
 import { setupRenderer } from '../game/visual';
 import './prancha.css';
 
@@ -110,7 +110,7 @@ const driverImg = shot(310, 500, dCam);
 scene.remove(driver.group);
 
 // cockpit (visão do piloto)
-scene.add(car.group); car.setCockpit(true);
+scene.add(car.group); car.setCockpit(true); car.setPhotoWheel(true, CarModel.PHOTO_WHEEL, CarModel.PHOTO_WHEEL_TILT);
 const eye = car.group.localToWorld(car.cockpitEye.clone());
 const cpCam = new THREE.PerspectiveCamera(2 * Math.atan(Math.tan(CarModel.COCKPIT_HFOV * Math.PI / 360) / 1.6) * 180 / Math.PI, 1.6, 0.02, 50);
 cpCam.position.copy(eye); cpCam.lookAt(car.group.localToWorld(car.cockpitTarget.clone()));
@@ -238,16 +238,24 @@ document.getElementById('sheet')!.innerHTML = `
     <figure><img src="./prancha/cockpit-manual.jpg"/><figcaption><b>MANUAL 100%</b> · vista explodida: Halo e roll hoop, volante, monocoque/cinto, retrovisores/suspensão, pedais e footbox</figcaption></figure>
     <figure><img src="./prancha/cockpit-plan.jpg"/><figcaption><b>PLANO DE PEÇAS</b> · subcoleções 01–04 afastadas</figcaption></figure>
     <figure><img src="./prancha/cockpit-assembled.jpg"/><figcaption><b>MONTADO + MULTIPLICADOR</b> · 90 estrias nos seletores e 48 rebites no chassi</figcaption></figure>
+    <figure class="wide"><img src="./prancha/cockpit-foto-3d.jpg"/><figcaption><b>COCKPIT DA FOTO EM 3D</b> (tools/blender/cockpit_photo.py) · foto de referência × jogo: borda e paredes de carbono, apoios de cabeça, banco com cinto de 6 pontos e fivela de titânio, painel de chaves e hastes dos retrovisores · câmera do piloto calibrada pela foto (olho 910 mm, 19° para baixo, FOV 94°)</figcaption></figure>
   </div>
 </section>
 <section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
 <section class="p revb"><h2>REVISÃO B · ESPECIFICAÇÃO ATUALIZADA (CÓDIGO)</h2><pre>${REV_B.replace(/</g, '&lt;')}</pre></section>
 <footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
 // cockpit do Blender (volante OLED, LEDs, cinto de 6 pontos): refaz a vista do piloto com ele
-void loadCockpit().then((g) => {
+void Promise.all([loadCockpit(), loadPhotoCockpit()]).then(([g, p]) => {
   if (g) {
     car.setEnvironment(scene.environment);
-    car.attachCockpit(g);
+    car.attachCockpit(g, p);
+    // render 3/4 de novo: borda de carbono, banco e cinto do cockpit da foto aparecem por fora
+    car.setCockpit(false); car.setPhotoWheel(false);
+    scene.add(ground);
+    const heroEl = document.querySelector<HTMLImageElement>('.hero img');
+    if (heroEl) heroEl.src = shot(1200, 640, hero);
+    scene.remove(ground);
+    car.setCockpit(true); car.setPhotoWheel(true, CarModel.PHOTO_WHEEL, CarModel.PHOTO_WHEEL_TILT);
     car.updateDisplay({ gear: '8', speed: 312, rpmFrac: 0.6, rpm: 10800, lap: '01/52', drs: true, lapTime: '1:12.408', delta: '-0.214' });
     const img = document.querySelector<HTMLImageElement>('.cp img');
     if (img) img.src = shot(640, 400, cpCam, '#cfd5dc');

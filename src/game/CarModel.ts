@@ -140,6 +140,9 @@ export class CarModel {
    */
   readonly cockpitEye = new THREE.Vector3(0, 0.91, 0.08);
   readonly cockpitTarget = new THREE.Vector3(0, 0.91 - 0.5405, 0.08 + 1.5696); // 19° para baixo
+  /** Volante na visão do piloto: posição e inclinação do volante da foto de referência. */
+  static readonly PHOTO_WHEEL = new THREE.Vector3(0, 0.701, 0.501);
+  static readonly PHOTO_WHEEL_TILT = -24 * Math.PI / 180;
   static readonly COCKPIT_HFOV = 94; // câmera calibrada pela foto de referência do cockpit (halo, pneus e espelhos batem)
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
@@ -150,6 +153,8 @@ export class CarModel {
   private cockpitParts: THREE.Group | null = null;
   /** Peças da foto (cockpit_photo.glb) e a banheira simples que elas substituem na visão do piloto. */
   private photoParts: THREE.Group | null = null;
+  /** Peças da foto só da visão do piloto: tampa, apoios de cabeça e hastes (mudariam a silhueta vista de fora). */
+  private photoInside: THREE.Group | null = null;
   private tub: THREE.Group | null = null;
   private paintMat: THREE.Material | null = null;
   private readonly helmet = new THREE.Group();
@@ -751,10 +756,10 @@ export class CarModel {
     // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
     if (this.cockpitParts) this.cockpitParts.visible = on;
     if (this.photoParts) {
-      // cockpit da foto: borda, paredes e banco próprios (a banheira simples ficaria por dentro
-      // das paredes) e o banco vazio com o cinto, como na foto: sem tronco e ombros do piloto
-      this.photoParts.visible = on;
-      if (this.tub) this.tub.visible = !on;
+      // cockpit da foto: borda, paredes, banco, cinto e painel em todas as câmeras (a banheira simples
+      // ficaria por dentro das paredes). Na do piloto entram também tampa, apoios e hastes, e o
+      // banco fica vazio como na foto: sem tronco e ombros do piloto
+      if (this.photoInside) this.photoInside.visible = on;
       for (const b of this.body) b.o.visible = !on;
     }
   }
@@ -895,10 +900,18 @@ export class CarModel {
         // de estúdio, com banco e cinto legíveis: só a tampa externa recebe sombra (do halo)
         o.receiveShadow = n === 'Photo_BodyNavy';
       }
-      mergeByMaterial(pp);
-      pp.visible = on;
+      const inside = new THREE.Group();
+      const outside = new THREE.Group();
+      const onlyInside = /^Photo_(Deck|Headrest|MirrorStalk)/;
+      for (const o of orig.keys()) (onlyInside.test(o.name) ? inside : outside).attach(o);
+      mergeByMaterial(inside);
+      mergeByMaterial(outside);
+      pp.clear();
+      pp.add(outside, inside);
       this.group.add(pp);
       this.photoParts = pp;
+      this.photoInside = inside;
+      if (this.tub) this.tub.visible = false;
       this.setCockpit(on);
     }
   }
