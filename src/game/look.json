@@ -16,15 +16,17 @@
     },
     "game_motion_blur": false,
     "grade": {
-      "_doc": "gradação de foto sobre o AgX (CustomToneMapping em visual.ts), calibrada pela referência onboard de dia",
+      "_doc": "gradação de foto sobre o AgX (CustomToneMapping em visual.ts), calibrada pela referência onboard de dia e pela foto onboard de fim de tarde do Victor (céu sem estourar, cor viva)",
       "white": [
-        1.04,
+        1.06,
         1.0,
-        0.93
+        0.9
       ],
-      "gamma": 0.8,
-      "scurve": 0.25,
-      "saturation": 1.15
+      "gamma": 1.0,
+      "scurve": 0.45,
+      "saturation": 1.42,
+      "vibrance": 0.35,
+      "shoulder": 0.9
     }
   },
   "sun": {
