@@ -17,6 +17,7 @@ import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
+import { EVO26, surfaceDrag } from '../simulation/params';
 import { hapticImpact, hapticPulse } from './haptics';
 import type { Quality } from '../settings';
 import { formatLap } from './format';
@@ -117,8 +118,8 @@ export interface RaceSceneOptions {
 }
 
 const INTRO_TIME = 5.5;
-const CAR_LEN = 4.6;
-const CAR_WID = 1.9;
+const CAR_LEN = EVO26.geometry.collisionLength;
+const CAR_WID = EVO26.geometry.collisionWidth;
 
 interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number }
 
@@ -809,17 +810,18 @@ export class RaceScene {
     const onKerb = q.sample.corner && absLat > HALF_WIDTH && absLat < HALF_WIDTH + KERB_WIDTH;
     const runoff = q.sample.corner && absLat < HALF_WIDTH + KERB_WIDTH + 9;
     this.offTrack = absLat > HALF_WIDTH + (q.sample.corner ? KERB_WIDTH : 0.3) + 0.6;
-    if (onKerb) env.grip = 0.93;
+    const SF = EVO26.surfaces;
+    if (onKerb) env.grip = SF.kerb.grip;
     this.onKerb = onKerb;
     this.kerbSide = onKerb ? Math.sign(q.lateral) : 0;
     this.onGravel = q.sample.corner && absLat > HALF_WIDTH + KERB_WIDTH + GRAVEL_FROM && absLat < HALF_WIDTH + KERB_WIDTH + GRAVEL_TO;
     if (this.onGravel) {
       // brita: menos aderência e um freio moderado (antes travava o carro: até ~2,5 g)
-      env.grip = 0.68; env.extraDrag = Math.min(1.5, Math.abs(this.state.speed) * 0.4) + 0.0016 * this.state.speed ** 2;
+      env.grip = SF.gravel.grip; env.extraDrag = surfaceDrag(SF.gravel, this.state.speed);
     } else if (this.offTrack) {
       // grama / asfalto da área de escape: perde um pouco de velocidade e de aderência, sem parar
-      if (runoff) { env.grip = 0.9; env.extraDrag = 0.2; }
-      else { env.grip = 0.72; env.extraDrag = Math.min(0.9, Math.abs(this.state.speed) * 0.3) + 0.0009 * this.state.speed ** 2; }
+      if (runoff) { env.grip = SF.runoff.grip; env.extraDrag = SF.runoff.extraDrag; }
+      else { env.grip = SF.grass.grip; env.extraDrag = surfaceDrag(SF.grass, this.state.speed); }
     }
 
     let input = this.input.read();
@@ -829,7 +831,7 @@ export class RaceScene {
     this.throttle = input.throttle;
     this.steerIn += (input.steering - this.steerIn) * Math.min(1, dt * 14);
     this.updateStartProcedure(dt);
-    if (this.wet) env.grip *= 0.84;
+    if (this.wet) env.grip *= SF.wetFactor;
     this.aeroWake(env);
     this.activeAero(input, env, q.sample.corner, dt);
     // relevo: a gravidade freia na subida e empurra na descida; no fundo do vale a compressão
@@ -976,7 +978,7 @@ export class RaceScene {
     const L = this.track.length;
     const wrap = this.session.kind !== 'race';
     const s = this.track.samples[index];
-    const E = 0.3;
+    const E = EVO26.collision.restitutionRear;
     for (const b of this.bots) {
       let dd = b.car.dist - this.player.dist;
       if (wrap) dd -= Math.round(dd / L) * L;
