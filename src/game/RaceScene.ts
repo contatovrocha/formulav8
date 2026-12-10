@@ -17,6 +17,7 @@ import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
+import { hapticImpact, hapticPulse } from './haptics';
 import type { Quality } from '../settings';
 import { formatLap } from './format';
 import { Fireworks, PodiumStage, WinnerOnCar } from './Celebration';
@@ -169,7 +170,10 @@ export class RaceScene {
   private prevHeading = 0;
   private pitch = 0;
   private roll = 0;
-  private camShake = 0; // tranco da câmera do piloto (só em pancada grande)
+  private camShake = 0;
+  /** "Tum" de cada degrau da zebra na câmera (0..1), some em ~60 ms. */
+  private kerbBump = 0;
+  private kerbBumpSign = 1; // tranco da câmera do piloto (só em pancada grande)
   private excite = 0;
   private lastStand = -1;
   private readonly standCool: number[] = [];
@@ -994,6 +998,7 @@ export class RaceScene {
           this.knockYaw += side * lever * J * 0.12;
           b.yawV += -side * -lever * J * 0.5;
           this.kick(0.25, side * J * 0.01, 0);
+          this.camShake = Math.max(this.camShake, J / 12); hapticImpact(J / 9); // roda com roda: sente até o toque leve
           if (J > 3) this.impactQueued = Math.max(this.impactQueued, J / 9);
           this.contactCool = 0.18;
         }
@@ -1145,6 +1150,8 @@ export class RaceScene {
       if (this.kerbPhase >= 1) {
         this.kerbPhase -= Math.floor(this.kerbPhase);
         const a = Math.min(1, v / 50);
+        this.kerbBump = 0.5 + 0.5 * a; this.kerbBumpSign = -this.kerbBumpSign;
+        hapticPulse(0.35 + 0.65 * a);
         this.heaveV += (0.08 + Math.random() * 0.06) * a;
         this.kRollV += this.kerbSide * (0.2 + Math.random() * 0.12) * a;
         this.kPitchV += (Math.random() - 0.5) * 0.25 * a;
@@ -1152,6 +1159,7 @@ export class RaceScene {
     }
     if (this.onGravel && v > 2) { // pedras: trepidação contínua
       const a = Math.min(1, v / 30) * dt * 60;
+      if (Math.random() < 0.3) hapticPulse(0.25 * Math.min(1, v / 30));
       this.heaveV += (Math.random() - 0.4) * 0.05 * a; this.kRollV += (Math.random() - 0.5) * 0.2 * a; this.kPitchV += (Math.random() - 0.5) * 0.12 * a;
     }
     const spring = (x: number, xv: number, w: number, z: number, target = 0): [number, number] => {
@@ -1209,11 +1217,13 @@ export class RaceScene {
         this.sparks.emit(p, this.tmpV, 0.3 + Math.random() * 0.5);
       }
       this.fx?.impact(a);
-      if (a > 0.35) this.camShake = Math.max(this.camShake, a);
+      this.camShake = Math.max(this.camShake, a > 0.35 ? a : a * 0.6); // toque leve também se sente, batida forte dá o tranco
+      hapticImpact(a);
       if (a > 0.35) this.say('contact', 'Contato reportado. Verifica a sensação da asa dianteira e do assoalho.', true, 20);
       this.impactQueued = 0;
     }
     if (this.scrape > 0.4 && speed > 8) {
+      hapticPulse(0.4); // raspando no muro
       this.emitBurst(this.sparks, 300, dt, () => {
         const p = local((Math.random() < 0.5 ? 1 : -1) * 1.0, 0.15, (Math.random() - 0.5) * 3);
         this.tmpV.copy(forward).multiplyScalar(s.speed * 0.6); this.tmpV.y = 1 + Math.random() * 2;
@@ -1476,6 +1486,13 @@ export class RaceScene {
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);
       this.camera.lookAt(this.car.group.localToWorld(this.car.cockpitTarget.clone()));
+      if (this.kerbBump > 0.01) {
+        // zebra: cada degrau é um "tum" seco na cabeça do piloto (sobe e inclina para o lado da zebra)
+        const D = Math.PI / 180, b = this.kerbBump;
+        this.camera.position.y += 0.012 * b;
+        this.camera.rotateX(-0.5 * D * b);
+        this.camera.rotateZ((this.kerbSide * 0.6 + this.kerbBumpSign * 0.35) * D * b);
+      }
       if (this.camShake > 0.01) {
         const D = Math.PI / 180, k2 = this.camShake * 3 * D;
         this.camera.rotateX((Math.random() - 0.5) * k2);
@@ -1503,6 +1520,7 @@ export class RaceScene {
     }
 
     this.camShake *= Math.exp(-frameDt * 10);
+    this.kerbBump *= Math.exp(-frameDt * 40);
     if (this.onKerb && !this.paused && this.cameraMode !== 'cockpit') {
       const amp = 0.004 * Math.min(1, Math.abs(s.speed) / 50); // tremor leve na zebra: câmera estável
       this.camera.position.y += (Math.random() - 0.5) * amp; this.camera.position.x += (Math.random() - 0.5) * amp * 0.5;
