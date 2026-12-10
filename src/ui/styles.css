@@ -499,3 +499,62 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .touch.steer-tilt .t-gas{width:62px;height:120px;order:1}
 .touch .t-pedals button{opacity:.85}
 @media (max-height:430px){.touch.steer-tilt .t-brake{width:84px;height:54px}.touch.steer-tilt .t-gas{width:54px;height:104px}}
+
+/* ---------- seleção de carro: um cartão por equipe, estilo jogo ---------- */
+.carsel{background:radial-gradient(ellipse at 50% 40%,#202736,#07080b 75%)}
+.carsel:before{opacity:.18}
+.cs-card,.cs-stage{position:absolute;top:0;bottom:36px;left:clamp(56px,7vw,110px);right:clamp(56px,7vw,110px);border-radius:24px}
+.cs-card{z-index:1;overflow:hidden;color:var(--fg);background:radial-gradient(ellipse at 50% 62%,#ffffff26,transparent 60%),linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 30px 70px #000a,inset 0 0 0 1px #ffffff22;user-select:none}
+.cs-card:after{content:"";position:absolute;inset:auto 0 0 0;height:34%;background:linear-gradient(transparent,#0003);pointer-events:none}
+.cs-card.in-r{animation:csInR .45s cubic-bezier(.2,.8,.2,1)}
+.cs-card.in-l{animation:csInL .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes csInR{from{transform:translateX(60px) scale(.97);opacity:.3}}
+@keyframes csInL{from{transform:translateX(-60px) scale(.97);opacity:.3}}
+.cs-stage{z-index:2;touch-action:pan-y;cursor:grab}
+.cs-logo{position:absolute;left:0;right:0;top:14%;bottom:30%;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.cs-logo img{max-width:min(58%,640px);max-height:100%;object-fit:contain;opacity:.92;filter:drop-shadow(0 10px 30px #0004)}
+.cs-logo img.white{filter:brightness(0) invert(1) drop-shadow(0 10px 30px #0003);opacity:.88}
+.cs-evo{font:italic 900 min(46vh,30vw)/.8 'Barlow Condensed',sans-serif;color:transparent;-webkit-text-stroke:3px var(--ac);opacity:.55;letter-spacing:-4px}
+.cs-title{position:absolute;left:clamp(18px,2.4vw,34px);top:clamp(14px,2.4vw,28px);z-index:1}
+.cs-title h2{margin:0;font:800 clamp(20px,3vw,40px)/1.05 Poppins,sans-serif;letter-spacing:-.5px}
+.cs-title p{margin:4px 0 0;font:600 clamp(11px,1.2vw,16px) Poppins,sans-serif;opacity:.85}
+.cs-drivers{position:absolute;right:clamp(14px,2.2vw,30px);top:clamp(12px,2.2vw,26px);display:flex;gap:10px;z-index:1}
+.cs-drivers figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:5px}
+.cs-av{width:clamp(44px,5.4vw,70px);aspect-ratio:1;border-radius:50%;border:3px solid #fff;background:radial-gradient(circle at 40% 30%,#ffffff55,#0000002e);display:grid;place-items:center;overflow:hidden;box-shadow:0 6px 16px #0004}
+.cs-drivers .me .cs-av{border-color:var(--ac)}
+.helmet{width:82%;height:82%}
+.cs-drivers figcaption{font:700 clamp(9px,.9vw,12px) Poppins;white-space:nowrap}
+.cs-info{position:absolute;z-index:3;left:calc(clamp(56px,7vw,110px) + clamp(18px,2.4vw,34px));bottom:58px;width:clamp(150px,20vw,260px);display:flex;flex-direction:column;gap:6px;color:var(--fg);pointer-events:none}
+.cs-stat{display:grid;grid-template-columns:44px 1fr 26px;align-items:center;gap:8px}
+.cs-stat label{font:8px Michroma;letter-spacing:1px;opacity:.85}
+.cs-stat i{height:6px;border-radius:3px;background:#0003;overflow:hidden}
+.cs-stat em{display:block;height:100%;background:currentColor;border-radius:3px}
+.cs-stat b{font:800 12px Poppins;text-align:right}
+.cs-peek{position:absolute;top:8%;bottom:calc(36px + 8%);width:clamp(30px,4vw,62px);border:0;border-radius:18px;opacity:.55;z-index:0;display:grid;place-items:center;color:#fff;transition:opacity .2s}
+.cs-peek:hover{opacity:.9}
+.cs-peek.left{left:clamp(14px,1.6vw,30px);border-radius:0 18px 18px 0;left:0}
+.cs-peek.right{right:0;border-radius:18px 0 0 18px}
+.cs-peek span{writing-mode:vertical-rl;font:10px Michroma;letter-spacing:3px;text-shadow:0 1px 4px #0008}
+.cs-peek.left span{transform:rotate(180deg)}
+.cs-dots{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;z-index:3}
+.cs-dots button{width:12px;height:12px;border-radius:50%;border:2px solid #ffffff55;padding:0;opacity:.6}
+.cs-dots button.on{opacity:1;width:30px;border-radius:6px;border-color:#fff}
+.cs-dots span{font:9px Michroma;color:#aab1ba;margin-left:6px}
+@media(max-width:900px),(max-height:520px){
+  .cs-card,.cs-stage{bottom:26px;border-radius:16px}
+  .cs-info{bottom:38px;width:clamp(120px,24vw,200px);gap:3px}
+  .cs-stat{grid-template-columns:46px 1fr 22px}
+  .cs-dots{bottom:2px}
+  .carsel .flow-head{padding:10px 14px}
+  .carsel .flow-foot{padding:8px 14px 10px}
+  .carsel .btn-next{height:42px}
+}
+@media(max-height:520px){
+  .cs-info{bottom:auto;top:74px;width:150px}
+}
+@media(max-width:600px){
+  .cs-card,.cs-stage{left:12px;right:12px}
+  .cs-peek{display:none}
+  .cs-info{left:28px}
+  .cs-drivers{top:auto;bottom:60px}
+}

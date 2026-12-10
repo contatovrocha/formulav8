@@ -1,5 +1,5 @@
 import { LAYOUTS, type LayoutId } from '../game/Track';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent as RPE } from 'react';
 import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun, CloudRain } from 'lucide-react';
 import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
 import type { CarLook } from '../game/CarModel';
@@ -74,31 +74,120 @@ export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => vo
 }
 
 // --------------------------------------------------------------------- carro
-export function CarSelect({ team, number, onChange, onNext, onBack }: {
-  team: string; number: number; onChange: (t: string) => void; onNext: () => void; onBack: () => void;
+/** Capacete de perfil (avatar do piloto no cartão): cores da equipe, sem rosto. */
+export function Helmet({ color, accent, number }: { color: string; accent: string; number?: number }) {
+  return (
+    <svg viewBox="0 0 64 64" className="helmet" aria-hidden>
+      <path d="M10 40c0-16 11-27 26-27 11 0 19 7 20 18l1 9c0 3-2 5-5 5H40l-4 6H17c-4 0-7-3-7-6z" fill={color} stroke="#0006" strokeWidth="1.2" />
+      <path d="M13 33c4-11 13-17 25-17" fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round" />
+      <path d="M34 26h17c3 0 5 2 5 5v4H38c-3 0-5-2-5-5z" fill="#141821" />
+      <path d="M38 28h14" stroke="#ffffff55" strokeWidth="1.6" strokeLinecap="round" />
+      {number !== undefined && <text x="22" y="41" textAnchor="middle" fontSize="11" fontWeight="800" fill={accent} fontFamily="Poppins, sans-serif">{number}</text>}
+    </svg>
+  );
+}
+
+const ink = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return l > 0.62 ? '#111' : '#fff';
+};
+
+export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
+  team: string; number: number; driver?: DriverProfile | null; onChange: (t: string) => void; onNext: () => void; onBack: () => void;
 }) {
   const t = teamById(team);
   const i = TEAMS.indexOf(t);
-  const go = (d: number) => onChange(TEAMS[(i + d + TEAMS.length) % TEAMS.length].id);
+  const [dir, setDir] = useState(0);
+  const go = (d: number) => { setDir(d); onChange(TEAMS[(i + d + TEAMS.length) % TEAMS.length].id); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
+  // swipe / arrastar com o mouse
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const onDown = (e: RPE) => { drag.current = { x: e.clientX, y: e.clientY }; };
+  const onUp = (e: RPE) => {
+    const d = drag.current; drag.current = null;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - d.y)) go(dx < 0 ? 1 : -1);
+  };
   const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor };
   const mates = RIVALS.filter((r) => r.team === t.id);
+  const lead = mates[0];
+  const fg = ink(t.card[0]);
+  const prev = TEAMS[(i - 1 + TEAMS.length) % TEAMS.length];
+  const next = TEAMS[(i + 1) % TEAMS.length];
+  const stat = (label: string, v: number) => (
+    <div className="cs-stat"><label>{label}</label><i><em style={{ width: `${v}%` }} /></i><b>{v}</b></div>
+  );
   return (
-    <Shell title="SELEÇÃO DE CARRO" step="1/3" onBack={onBack} className="studio" action={<Next onClick={onNext} />}>
-      <Stage look={look} opts={{ view: 'side' }} className="stage-side" />
-      <button className="arrow left" onClick={() => go(-1)} aria-label="Anterior"><ChevronLeft size={34} /></button>
-      <button className="arrow right" onClick={() => go(1)} aria-label="Próximo"><ChevronRight size={34} /></button>
-      <div className="team-banner" style={{ ['--tc' as string]: t.color, ['--ta' as string]: t.accent }}>
-        <b>{t.name}</b><span>{t.tag}</span>
-        <div className="bars"><label>CARRO</label><i><em style={{ width: `${t.rating * 100}%` }} /></i></div>
-        <small>Companheiro: {mates[0]?.name}</small>
+    <Shell title="ESCOLHA SEU CARRO" step="1/3" onBack={onBack} className="carsel"
+      action={<Next onClick={onNext} label="ESCOLHER" />}>
+      <button className="cs-peek left" style={{ background: `linear-gradient(135deg, ${prev.card[0]}, ${prev.card[1]})` }} onClick={() => go(-1)} aria-label={`Anterior: ${prev.name}`}>
+        <span>{prev.model}</span>
+      </button>
+      <button className="cs-peek right" style={{ background: `linear-gradient(135deg, ${next.card[0]}, ${next.card[1]})` }} onClick={() => go(1)} aria-label={`Próximo: ${next.name}`}>
+        <span>{next.model}</span>
+      </button>
+      <div key={t.id} className={`cs-card ${dir > 0 ? 'in-r' : dir < 0 ? 'in-l' : ''}`} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}
+        style={{ ['--c1' as string]: t.card[0], ['--c2' as string]: t.card[1], ['--fg' as string]: fg, ['--ac' as string]: t.id === 'fc' ? t.color : t.accent }}>
+        <div className="cs-logo">
+          {t.id === 'fc'
+            ? <span className="cs-evo">26</span>
+            : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'white' ? 'white' : ''} draggable={false} />}
+        </div>
+        <header className="cs-title">
+          <h2>{t.name}</h2>
+          <p>{t.model}{t.id === 'fc' ? ' · CARRO OFICIAL' : ` · ${t.tag}`}</p>
+        </header>
+        <div className="cs-drivers">
+          <figure>
+            <span className="cs-av" style={{ ['--h' as string]: lead?.helmet ?? t.accent }}><Helmet color={lead?.helmet ?? t.accent} accent={t.color} number={lead?.number} /></span>
+            <figcaption>{lead?.flag} {lead?.name.split(' ').slice(-1)[0]}</figcaption>
+          </figure>
+          <figure className="me">
+            <span className="cs-av"><Helmet color={driver?.color ?? '#f4f4f2'} accent={t.color} number={number} /></span>
+            <figcaption>VOCÊ</figcaption>
+          </figure>
+        </div>
       </div>
-      <div className="dots">{TEAMS.map((x) => <i key={x.id} className={x.id === t.id ? 'on' : ''} style={{ background: x.color }} />)}</div>
+      {/* o 3D fica fora do cartão animado: o canvas não é recriado a cada troca */}
+      <div className="cs-stage" onPointerDown={onDown} onPointerUp={onUp}>
+        <CardStage look={look} dir={dir} />
+      </div>
+      <div className="cs-info" style={{ ['--fg' as string]: fg }}>
+        {stat('MOTOR', t.stats.motor)}
+        {stat('AERO', t.stats.aero)}
+        {stat('FREIO', t.stats.freio)}
+      </div>
+      <div className="cs-dots">
+        {TEAMS.map((x, k) => <button key={x.id} className={x.id === t.id ? 'on' : ''} style={{ background: x.card[0] }} onClick={() => go(k - i)} aria-label={x.name} />)}
+        <span>{i + 1}/{TEAMS.length}</span>
+      </div>
     </Shell>
   );
+}
+
+function CardStage({ look, dir }: { look: CarLook; dir: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scene = useRef<ShowroomScene | null>(null);
+  const init = useRef(look);
+  const first = useRef(true);
+  useEffect(() => {
+    let alive = true;
+    void import('../game/ShowroomScene').then(({ ShowroomScene: S }) => {
+      if (!alive || !ref.current) return;
+      scene.current = new S(ref.current, init.current, { view: 'card' });
+    });
+    return () => { alive = false; scene.current?.dispose(); scene.current = null; };
+  }, []);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    scene.current?.setLook(look, dir);
+  }, [look.color, look.accent, look.number, look.sponsor]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="stage3d" ref={ref} />;
 }
 
 // --------------------------------------------------------------------- piloto

@@ -6,7 +6,7 @@ import { evoGlb, loadEvoGlb } from './evoGlb';
 import { makeFigure, type FigureLook } from './Figure';
 import { loadPeople, makeDriver, peopleReady } from './people';
 
-export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver'; figure?: FigureLook }
+export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver' | 'card'; figure?: FigureLook }
 
 /** Estúdio do menu (carro em destaque), da seleção de carro (vista lateral) e da seleção de piloto. */
 export class ShowroomScene {
@@ -20,7 +20,9 @@ export class ShowroomScene {
   private readonly ro: ResizeObserver;
   private figure: { group: THREE.Group; dispose: () => void } | null = null;
   private figLook: FigureLook | null = null;
-  private readonly view: 'hero' | 'side' | 'driver';
+  private readonly view: 'hero' | 'side' | 'driver' | 'card';
+  /** Cartão da seleção: carro novo entra deslizando (de -1 = esquerda, 1 = direita). */
+  private slide = { from: 0, t0: 0 };
 
   constructor(private readonly mount: HTMLElement, look: CarLook, opts: ShowroomOptions = {}) {
     this.view = opts.view ?? 'hero';
@@ -60,6 +62,15 @@ export class ShowroomScene {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(5, 64), new THREE.MeshStandardMaterial({ map: floorTex, transparent: true, roughness: 0.35, metalness: 0.6 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     this.scene.add(floor);
+    if (this.view === 'card') {
+      // cartão colorido: sem disco de estúdio nem luz vermelha, só a sombra no "chão" do cartão
+      floor.visible = false; front.visible = false;
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(14, 6), new THREE.ShadowMaterial({ opacity: 0.38 }));
+      shadow.rotation.x = -Math.PI / 2; shadow.receiveShadow = true;
+      this.scene.add(shadow);
+      key.position.set(1.5, 9, 0.5); key.angle = 0.7; key.intensity = 80;
+      this.scene.traverse((o) => { if (o instanceof THREE.SpotLight && o !== key) o.color.set(0xffffff); });
+    }
 
     this.car = new CarModel(look);
     this.look = look;
@@ -70,6 +81,7 @@ export class ShowroomScene {
     this.camera.position.set(0, 2.3, 8.2);
     this.camera.lookAt(0, 0.45, 0);
     if (this.view === 'side') { this.camera.position.set(7.6, 1.5, 0.6); this.camera.lookAt(0, 0.4, 0.15); }
+    if (this.view === 'card') this.camera.fov = 22; // perfil puro; distância ajustada em resize()
     if (this.view === 'driver') {
       this.car.group.visible = false;
       this.setFigure(opts.figure ?? { suit: look.color, accent: look.accent ?? '#fff' });
@@ -82,8 +94,9 @@ export class ShowroomScene {
     this.renderer.setAnimationLoop(this.render);
   }
 
-  setLook(look: CarLook): void {
+  setLook(look: CarLook, dir = 0): void {
     this.look = look;
+    if (dir) this.slide = { from: dir, t0: this.clock.getElapsedTime() };
     this.scene.remove(this.car.group);
     const rot = this.car.group.rotation.y;
     this.car.dispose();
@@ -116,6 +129,12 @@ export class ShowroomScene {
   private readonly resize = () => {
     const w = Math.max(1, this.mount.clientWidth); const h = Math.max(1, this.mount.clientHeight);
     this.camera.aspect = w / h;
+    if (this.view === 'card') {
+      // o carro (~5,6 m) ocupa ~78% da largura, ou a altura se o cartão for largo demais
+      const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const d = Math.max(3.3 / (t * this.camera.aspect), 1.5 / t);
+      this.camera.position.set(d, 0.55 + d * 0.035, 0.15); this.camera.lookAt(0, 0.62, 0.15);
+    }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   };
@@ -124,6 +143,12 @@ export class ShowroomScene {
     const t = this.clock.getElapsedTime();
     if (this.view === 'hero') this.car.group.rotation.y = Math.sin(t * 0.3) * 0.16;
     else if (this.view === 'side') this.car.group.rotation.y = Math.sin(t * 0.25) * 0.08;
+    else if (this.view === 'card') {
+      const k = Math.min(1, (t - this.slide.t0) / 0.55);
+      const e = 1 - Math.pow(1 - k, 3);
+      // tela: direita = -z (câmera em +x olhando para -x)
+      this.car.group.position.z = this.slide.from ? -this.slide.from * 9 * (1 - e) : 0;
+    }
     if (this.figure) this.figure.group.rotation.y = Math.sin(t * 0.4) * 0.25;
     this.renderer.render(this.scene, this.camera);
   };
