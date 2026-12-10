@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { applyReal } from './realAssets';
 import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
-import { evoGlb, type EvoGlb } from './evoGlb';
+import { carGlb, evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGlove, buildHalo } from './cockpitGeo';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
@@ -15,6 +15,8 @@ export interface CarLook {
   number: number;
   /** Logo do patrocinador (public/brands). */
   sponsor?: BrandId;
+  /** Carro da equipe (id do time em career/teams.ts): carroceria própria em public/models/teams. */
+  model?: string;
 }
 
 export interface WheelDisplay {
@@ -109,17 +111,18 @@ export const MIRROR = { cx: 0.5, cy: 0.756, w: 0.15, h: 0.058, zBack: 0.63 };
 
 /** Ponto de fixação da haste no casco, achado por raio (calculado uma vez por modelo). */
 const mirrorAnchors = new Map<THREE.Object3D, THREE.Vector3[]>();
-function mirrorAnchor(body: THREE.Object3D, sx: number): THREE.Vector3 {
+function mirrorAnchor(body: THREE.Object3D, sx: number, M: typeof MIRROR = MIRROR): THREE.Vector3 {
   let list = mirrorAnchors.get(body);
   if (!list) {
+    const zr = M.zBack + 0.1;
     body.updateMatrixWorld(true);
     const ray = new THREE.Raycaster();
     list = [1, -1].map((s) => {
-      const from = new THREE.Vector3(s * (MIRROR.cx - 0.04), MIRROR.cy - 0.028, 0.73);
+      const from = new THREE.Vector3(s * (M.cx - 0.04), M.cy - 0.028, zr);
       const dir = new THREE.Vector3(-s, -0.42, 0).normalize(); // quase na horizontal: prende no ombro do chassi
       ray.set(from, dir); ray.far = 0.6;
       const hit = ray.intersectObject(body, true).find((h) => h.distance > 0.02);
-      return hit ? hit.point.clone().addScaledVector(dir, 0.022) : new THREE.Vector3(s * 0.3, 0.6, 0.72);
+      return hit ? hit.point.clone().addScaledVector(dir, 0.022) : new THREE.Vector3(s * 0.3, 0.6, zr);
     });
     mirrorAnchors.set(body, list);
   }
@@ -160,6 +163,10 @@ export class CarModel {
   private rearFlap: THREE.Object3D | null = null;
   private frontFlap: THREE.Object3D | null = null;
   private lastRoll = 0;
+  /** Retrovisor deste carro (no sidepod ou no Halo, conforme o desenho da equipe). */
+  mirrorPos = { ...MIRROR };
+  /** Qual carroceria foi usada (id da equipe ou 'evo'): chave da geometria mesclada dos rivais. */
+  glbKey = 'evo';
   private visRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
@@ -202,7 +209,13 @@ export class CarModel {
     const smooth = (g: THREE.BufferGeometry, m: THREE.Material) => add(g, m, [0, 0, 0]);
     const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
 
-    const src = evoGlb(opts.lod ? 'lod' : 'full');
+    const kind = opts.lod ? 'lod' : 'full';
+    // carro da equipe; enquanto ele não carrega (ou sem desenho próprio), o EVO-26
+    const team = carGlb(kind, look.model);
+    const src = team ?? evoGlb(kind);
+    this.glbKey = team && team.anchors ? look.model! : 'evo';
+    const an = src?.anchors;
+    if (an) this.mirrorPos = { ...MIRROR, cx: an.mirror[0], cy: an.mirror[1], zBack: an.mirror[2] };
     if (!src) {
     // [02] bico 1.320 × 260 mm, de 2,929 m (ponta) até 1,609 m: largo e achatado (perfil "colher"),
     // descendo até o plano principal da asa; só a ponta (B-02) em amarelo sólido
@@ -312,10 +325,10 @@ export class CarModel {
     }
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
-    num.position.set(0, 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
+    num.position.set(0, an ? an.noseNumber[1] + 0.006 : 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
     for (const sx of [1, -1]) {
       const side = num.clone();
-      side.position.set(sx * 0.265, 0.6, -0.75); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
+      side.position.set(sx * (an ? an.sideNumber[0] + 0.005 : 0.265), 0.6, -0.75); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);
       this.group.add(side);
     }
     // patrocinador: laterais dos sidepods e lados de fora das placas da asa traseira
@@ -327,9 +340,9 @@ export class CarModel {
       const [ew, eh] = size(0.42, 0.2);
       for (const sx of [1, -1]) {
         const pod = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), decal);
-        pod.position.set(sx * 0.688, 0.46, 0.08); pod.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(pod);
+        pod.position.set(sx * (an ? an.podDecal[0] + 0.005 : 0.688), an ? an.podDecal[1] : 0.46, 0.08); pod.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(pod);
         const ep = new THREE.Mesh(new THREE.PlaneGeometry(ew, eh), decal);
-        ep.position.set(sx * 0.545, 0.74, -2.45); ep.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(ep);
+        ep.position.set(sx * (an ? an.wingDecal[0] + 0.005 : 0.545), 0.74, -2.45); ep.rotation.set(0, sx * Math.PI / 2, 0); this.group.add(ep);
       }
     }
 
@@ -477,12 +490,12 @@ export class CarModel {
     const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
     const body = this.group.children[this.group.children.length - 1];
     this.mirrorFallback = this.mat(new THREE.MeshStandardMaterial({ color: 0x8796a6, metalness: 1, roughness: 0.04, envMapIntensity: 1.2 }));
-    const { cx, cy, w, h, zBack } = MIRROR;
+    const { cx, cy, w, h, zBack } = this.mirrorPos;
     for (const sx of [1, -1]) {
       const x = sx * cx;
       const shell = new THREE.Mesh(loft([
-        S(0.885, 0.012, cy - 0.004, cy + 0.006, { cx: x }), S(0.845, 0.07, cy - 0.032, cy + 0.03, { cx: x, n: 3 }),
-        S(0.78, 0.086, cy - 0.038, cy + 0.037, { cx: x, n: 3.6 }), S(0.7, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4 }),
+        S(zBack + 0.255, 0.012, cy - 0.004, cy + 0.006, { cx: x }), S(zBack + 0.215, 0.07, cy - 0.032, cy + 0.03, { cx: x, n: 3 }),
+        S(zBack + 0.15, 0.086, cy - 0.038, cy + 0.037, { cx: x, n: 3.6 }), S(zBack + 0.07, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4 }),
         S(zBack + 0.004, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4.5 }),
       ], 32), paint);
       shell.castShadow = true; shell.receiveShadow = true; this.group.add(shell);
@@ -499,8 +512,8 @@ export class CarModel {
       glass.userData.side = sx;
       this.group.add(glass); this.mirrorGlass.push(glass);
       // haste: do casco até a base da carcaça, perfil achatado (aerodinâmico)
-      const a = mirrorAnchor(body, sx);
-      const b = new THREE.Vector3(x - sx * 0.01, cy - 0.025, 0.73);
+      const a = mirrorAnchor(body, sx, this.mirrorPos);
+      const b = new THREE.Vector3(x - sx * 0.01, cy - 0.025, zBack + 0.1);
       const mid = a.clone().lerp(b, 0.5).add(new THREE.Vector3(0, 0.025, 0));
       const stalk = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 16, 0.012, 10), carbon);
       stalk.castShadow = true; this.group.add(stalk);
@@ -1056,7 +1069,7 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: 
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
   for (const o of meshes) { const m = o.material as THREE.Material; if (!order.includes(m)) order.push(m); }
-  const key = (lod ? 'lod' : 'full') + ':' + order.length + ':' + (look.sponsor ?? '');
+  const key = (lod ? 'lod' : 'full') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
     geos = order.map((m) => {
