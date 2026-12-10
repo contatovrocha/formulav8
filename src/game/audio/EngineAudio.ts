@@ -139,6 +139,9 @@ export class EngineAudio {
   private readonly rumble: GainNode;
   private readonly rumbleOsc: OscillatorNode;
   private lastThrottle = 0;
+  /** Motor ligado parado: loop da gravação real (V10 em giro baixo constante, 1,95–3,85 s). */
+  private readonly idleGain: GainNode;
+  private idleSrc: AudioBufferSourceNode | null = null;
   private nextPop = 0;
   private nextLimiter = 0;
   /** Mantido por compatibilidade: a síntese não depende de arquivo, então já nasce pronta. */
@@ -208,6 +211,19 @@ export class EngineAudio {
     this.airFilter = ctx.createBiquadFilter(); this.airFilter.type = 'bandpass'; this.airFilter.Q.value = 2.5; this.airFilter.frequency.value = 600;
     this.air = ctx.createGain(); this.air.gain.value = 0;
     { const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.connect(this.airFilter).connect(this.air).connect(this.cut); src.start(); this.sources.push(src); }
+    // motor ligado parado (grid, box, pausa, abertura da pista): a gravação real em giro baixo,
+    // com grave reforçado e leve saturação para o ronco "estrondoso"; a síntese entra quando o pé
+    // ou a velocidade sobem (cross-fade em update)
+    this.idleGain = ctx.createGain(); this.idleGain.gain.value = 0;
+    const idleBass = ctx.createBiquadFilter(); idleBass.type = 'lowshelf'; idleBass.frequency.value = 160; idleBass.gain.value = 6;
+    const idleSat = ctx.createWaveShaper(); idleSat.curve = saturationCurve(1.2) as Float32Array<ArrayBuffer>; idleSat.oversample = '2x';
+    this.idleGain.connect(idleBass).connect(idleSat).connect(this.cabinLow);
+    void loadBuffer(ctx, 'idle').then((buf) => {
+      if (!buf || this.disposed) return;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      src.connect(this.idleGain); src.start(ctx.currentTime, Math.random() * buf.duration);
+      this.idleSrc = src; this.sources.push(src);
+    });
     this.windGain = this.noise('lowpass', 900, 0.7);
     this.tyreGain = this.noise('bandpass', 2300, 8);
 
@@ -278,7 +294,11 @@ export class EngineAudio {
     // potência cresce com o acelerador e com o giro (o som "estica" conforme a velocidade sobe)
     // curva agressiva: com o pé no fundo o volume e o brilho crescem forte com o giro em cada marcha
     // (rpmN² dá o "grito" no fim da marcha); sem pé cai para o ronco de desaceleração
-    this.engineBus.gain.setTargetAtTime((on ? 0.45 + 0.55 * throttle : 0.2) * (0.55 + 0.35 * rpmN + 0.45 * rpmN * rpmN + 0.25 * spd), t, 0.04);
+    // ligado parado: o loop real domina; com pé (giro sobe) ou andando, a síntese assume
+    const idleMix = Math.max(0, Math.min(1, 1 - (rawRpm - 4000) / 2500)) * Math.max(0, Math.min(1, 1 - speed / 15));
+    this.idleGain.gain.setTargetAtTime(0.75 * idleMix, t, 0.08);
+    if (this.idleSrc) this.idleSrc.playbackRate.setTargetAtTime(Math.min(1.5, Math.max(1, rawRpm / 4000)), t, 0.05);
+    this.engineBus.gain.setTargetAtTime((1 - 0.92 * idleMix) * (on ? 0.45 + 0.55 * throttle : 0.2) * (0.55 + 0.35 * rpmN + 0.45 * rpmN * rpmN + 0.25 * spd), t, 0.04);
     // corte de giro: no limitador o motor "engasga" em pulsos rápidos com papocos
     if (on && rawRpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
       this.cut.gain.cancelScheduledValues(t);
