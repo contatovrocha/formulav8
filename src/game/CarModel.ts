@@ -49,7 +49,15 @@ const DARK_LED = new THREE.Color(0x15181d);
 export class CarModel {
   readonly group = new THREE.Group();
   /** Olhos do piloto (capacete em z 0,18): à frente da entrada de ar sobre o piloto. */
-  readonly cockpitEye = new THREE.Vector3(0, 0.8, 0.16);
+  /**
+   * Câmera POV dos scripts do cockpit (pov_location (−0,08; 0; 0,67) → alvo (1,45; 0; 0,49), lente
+   * 21 mm) no referencial do carro: mesma altura e mesma direção do olhar. Só o ponto avança 11 cm
+   * (z 0,01 → 0,12) porque ali, no carro do jogo, fica a entrada de ar sobre o piloto.
+   */
+  readonly cockpitEye = new THREE.Vector3(0, 0.83, 0.12);
+  readonly cockpitTarget = new THREE.Vector3(0, 0.83 - 0.18, 0.12 + 1.53);
+  /** Lente de 21 mm em sensor de 36 mm: 81,2° na horizontal. */
+  static readonly COCKPIT_HFOV = 2 * Math.atan(18 / 21) * 180 / Math.PI;
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
   private readonly steeringSpin = new THREE.Group();
@@ -286,7 +294,8 @@ export class CarModel {
     // baixo, dentro do cockpit (borda em y ≈ 0,66, abertura até z 0,53): o topo do volante
     // fica na altura da borda e a pista à frente fica livre; na câmera aparece só a parte de cima
     wheel.position.set(0, 0.66, 0.45);
-    wheel.rotation.x = 0.42;
+    // inclinação dos scripts do cockpit (sw_tilt_deg −16°: topo do volante para o piloto)
+    wheel.rotation.x = -16 * Math.PI / 180;
     wheel.add(this.steeringSpin);
     this.group.add(wheel);
     this.steeringSpin.add(this.basicWheel);
@@ -393,6 +402,9 @@ export class CarModel {
 
   setCockpit(on: boolean): void {
     this.helmet.visible = !on;
+    // paredes laterais, banco, painel, cinto e footbox dos scripts: só na visão do piloto (as paredes
+    // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
+    if (this.cockpitParts) this.cockpitParts.visible = on;
   }
 
   /**
@@ -413,11 +425,12 @@ export class CarModel {
       if (!(o instanceof THREE.Mesh)) return;
       const m = o.material as THREE.MeshStandardMaterial;
       const n = m.name;
-      if (n.startsWith('Cockpit_Carbon_2x2_Gloss')) o.material = gloss;
-      else if (n.startsWith('Cockpit_Carbon_2x2_Matte')) o.material = matte;
-      else if (n.startsWith('Cockpit_Alcantara')) o.material = alcantara;
-      else if (n.startsWith('Cockpit_Steering_OLED')) o.material = screen;
-      else if (n.startsWith('Cockpit_LED_')) {
+      // nomes dos materiais dos scripts (Man_* do manual, Mult_* do multiplicador, Cockpit_* do 1º)
+      if (/Carbon_2x2(_Gloss)?$/.test(n)) o.material = gloss;
+      else if (n.includes('Carbon_2x2_Matte')) o.material = matte;
+      else if (n.includes('Alcantara')) o.material = alcantara;
+      else if (n.includes('OLED')) o.material = screen;
+      else if (/_LED_/.test(n)) {
         const on = m.emissive.clone().multiplyScalar(1.6);
         const led = this.mat(new THREE.MeshBasicMaterial({ color: 0x15181d, toneMapped: false }));
         this.cockpitLeds.push({ mat: led, on });
@@ -438,7 +451,7 @@ export class CarModel {
       for (const c of kids) face.add(c.clone(true));
       dress(face);
       // número 26 amarelo (itálico) sobre o emblema de carbono, entre os seletores
-      const badge = face.getObjectByName('EVO26_SW_Badge26') as THREE.Mesh | undefined;
+      const badge = (face.getObjectByName('EVO26_SW_Badge_26') ?? face.getObjectByName('EVO26_SW_Badge26')) as THREE.Mesh | undefined;
       if (badge) {
         badge.material = gloss;
         const cv = document.createElement('canvas'); cv.width = 128; cv.height = 68;
@@ -460,6 +473,7 @@ export class CarModel {
     // apoios de cabeça: a carroceria já tem os seus (evita peça duplicada)
     for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !c.name.startsWith('EVO26_Headrest')) parts.add(c.clone(true));
     dress(parts);
+    parts.visible = !this.helmet.visible;
     this.group.add(parts);
     this.cockpitParts = parts;
     this.buildCockpitTub(gloss, alcantara);

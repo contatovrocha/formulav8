@@ -1464,8 +1464,8 @@ export class RaceScene {
       const eye = this.car.group.localToWorld(this.car.cockpitEye.clone());
       this.camera.position.copy(eye);
       this.camera.position.y += Math.sin(this.simTime * 47) * 0.0015 * Math.min(1, Math.abs(s.speed) / 60);
-      this.camera.lookAt(eye.clone().addScaledVector(forward, 20).add(new THREE.Vector3(0, -0.45, 0)));
-      fov = this.hfov(92);
+      this.camera.lookAt(this.car.group.localToWorld(this.car.cockpitTarget.clone()));
+      fov = this.hfov(CarModel.COCKPIT_HFOV);
     } else {
       const back = this.cameraMode === 'tv' ? 4.6 : 6.2;
       const up = this.cameraMode === 'tv' ? 0.95 : 1.75;

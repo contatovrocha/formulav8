@@ -180,7 +180,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
       {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}
 
-      {!inIntro && (
+      {/* na visão do piloto o volante já mostra velocidade, marcha e rpm (o HUD tampava a tela dele) */}
+      {!inIntro && camera !== 'cockpit' && (
         <div className="race-bottom">
           <div className="speedo">
             <div className="leds">{Array.from({ length: leds }, (_, i) => <i key={i} className={(tel?.rpmFrac ?? 0) * leds > i ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''} />)}</div>
