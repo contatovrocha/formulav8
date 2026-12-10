@@ -1014,7 +1014,7 @@ export class RaceScene {
     const el = this.track.elevAt(this.along);
     const v0 = this.state.speed;
     env.extraDrag += 9.81 * el.grade * Math.sign(v0 || 1);
-    env.grip *= THREE.MathUtils.clamp(1 + (el.vc * v0 * v0) / 9.81 * 0.6, 0.78, 1.18);
+    env.grip *= THREE.MathUtils.clamp(1 + (el.vc * v0 * v0) / 9.81 * 0.6, 0.9, 1.18);
     // termoquímica: pneus fora da janela escorregam mais, disco frio/superaquecido freia menos
     env.grip *= this.thermal.grip;
     env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
@@ -1628,7 +1628,7 @@ export class RaceScene {
     const elv = this.track.elevAt(this.along);
     this.car.group.position.set(rx, elv.y + Math.max(0, this.heave), rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
-    const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.025 * Math.min(1, Math.abs(s.speed) / 30) : 0;
+    const slipTarget = 0; // a deriva real (vy) já vem da física; o giro visual extra fazia o carro parecer derrapar
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
     this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;

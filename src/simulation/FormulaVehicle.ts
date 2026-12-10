@@ -141,22 +141,27 @@ export class FormulaVehicle implements VehicleModel {
       alphaR = -Math.atan2(vy - B_CG * r, u);
       let fyF = dF * magic(alphaF, TY.front);
       let fyR = dR * magic(alphaR, TY.rear);
+      // ABS com prioridade lateral (como o piloto modulando o pedal na entrada de curva): o freio
+      // dianteiro usa só o que sobra do círculo de atrito depois da força de curva pedida; em linha
+      // reta (fyF ≈ 0) freia tudo. Sem isso, freio + volante no teclado = carro reto pela tangente
+      fxF = -Math.min(-fxF, lateralLeft(dF, Math.min(Math.abs(fyF), dF * 0.85)));
       // círculo de atrito: frear/acelerar tira força lateral
       const rearBrake = brakeWant * (1 - this.bias);
       const fxRWant = driveWant - rearBrake;
       // controle de tração/ABS: a traseira guarda aderência lateral; se ela começa a escorregar de
       // lado (deriva perto do pico), o torque é cortado antes de o carro rodar
       const tc = clamp((1.15 - Math.abs(alphaR) / PEAK_R) / 0.45, 0, 1);
-      const fxRCap = lateralLeft(dR, Math.min(Math.abs(fyR), dR * 0.9)) * (fxRWant > 0 ? tc : 1);
+      // freio traseiro idem: com a traseira perto do pico de deriva o ABS alivia antes de ela soltar
+      const absR = clamp((1.05 - Math.abs(alphaR) / PEAK_R) / 0.5, 0, 1);
+      const fxRCap = lateralLeft(dR, Math.min(Math.abs(fyR), dR * 0.97)) * (fxRWant > 0 ? tc : absR);
       const fxR = clamp(fxRWant, -fxRCap, fxRCap);
       // tração limitada: na largada (devagar) as traseiras patinam de verdade; andando, o controle
       // de tração segura o escorregamento perto do pico (κ ≈ 0,12)
       kappa = fxRWant > fxRCap ? (absV < 12 ? Math.min(0.6, TY.peakSlipRatio * (1 + 3 * (fxRWant - fxRCap) / Math.max(fxRCap, 1))) : 0.12)
-        : fxRWant < -fxRCap ? -Math.min(1, TY.peakSlipRatio * (1 + 4 * (-fxRWant - fxRCap) / Math.max(fxRCap, 1)))
+        : fxRWant < -fxRCap ? -Math.min(0.15, TY.peakSlipRatio * (1 + 4 * (-fxRWant - fxRCap) / Math.max(fxRCap, 1)))
         : TY.peakSlipRatio * fxR / Math.max(dR, 1);
       fyF = Math.sign(fyF) * Math.min(Math.abs(fyF), lateralLeft(dF, fxF));
       fyR = Math.sign(fyR) * Math.min(Math.abs(fyR), lateralLeft(dR, fxR));
-      if (brakeWant * this.bias > dF * 0.98) fxF = -dF * 0.98;
       const drag = MASS * (this.dragK * (env.dragMul ?? 1) * vx * vx + (vx > 0.1 ? ROLLING + env.extraDrag : 0));
       const cs = Math.cos(steer); const sn = Math.sin(steer);
       const fLat = fyF * cs + fxF * sn;
