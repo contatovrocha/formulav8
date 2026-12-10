@@ -20,12 +20,12 @@ export interface Rival {
 }
 
 export const TEAMS: Team[] = [
-  { id: 'vantor', name: 'FALUME', tag: 'RACING', color: '#3b2fd9', accent: '#e9ecff', rating: 0.9, sponsor: 'falume' },
-  { id: 'kestrel', name: 'V8', tag: 'RACING TEAM', color: '#e8601c', accent: '#d9dadc', rating: 0.95, sponsor: 'v8' },
-  { id: 'aurum', name: 'E-COMMERCE MILLION', tag: 'MOTORSPORT', color: '#141414', accent: '#c9952c', rating: 0.8, sponsor: 'million' },
-  { id: 'halcyon', name: 'HALL SCHOOL', tag: 'RACING', color: '#0e6f8f', accent: '#c7ced6', rating: 0.72, sponsor: 'hallschool' },
-  { id: 'cinder', name: 'CLUBE DO RØI', tag: 'WORKS', color: '#0b0b0d', accent: '#e3c47c', rating: 0.62, sponsor: 'clubedoroi' },
-  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', color: '#172033', accent: '#ffd700', rating: 0.8, sponsor: 'v8' },
+  { id: 'vantor', name: 'FALUME', tag: 'RACING', color: '#2338ff', accent: '#f2f4ff', rating: 0.9, sponsor: 'falume' },
+  { id: 'kestrel', name: 'V8', tag: 'RACING TEAM', color: '#ff6a00', accent: '#e4e6e9', rating: 0.95, sponsor: 'v8' },
+  { id: 'aurum', name: 'E-COMMERCE MILLION', tag: 'MOTORSPORT', color: '#0c0c0f', accent: '#e3a92f', rating: 0.8, sponsor: 'million' },
+  { id: 'halcyon', name: 'HALL SCHOOL', tag: 'RACING', color: '#0099cc', accent: '#eef2f6', rating: 0.72, sponsor: 'hallschool' },
+  { id: 'cinder', name: 'CLUBE DO RØI', tag: 'WORKS', color: '#16161a', accent: '#f2c14e', rating: 0.62, sponsor: 'clubedoroi' },
+  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', color: '#1e293b', accent: '#ffd700', rating: 0.8, sponsor: 'v8' },
 ];
 
 export const RIVALS: Rival[] = [

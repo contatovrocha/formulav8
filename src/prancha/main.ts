@@ -11,7 +11,9 @@ import './prancha.css';
  * Tudo aqui é conceitual: nenhuma cota foi validada em CAD/CFD.
  */
 const SPEC = EVO;
-const LOOK = { color: '#172033', accent: '#ffd700', number: 26 };
+// ?cor=ff6a00&acc=e4e6e9 mostra a pintura de outra equipe (conferência de cores)
+const Q = new URLSearchParams(location.search);
+const LOOK = { color: Q.get('cor') ? '#' + Q.get('cor') : '#1e293b', accent: Q.get('acc') ? '#' + Q.get('acc') : '#ffd700', number: 26 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(2);

@@ -170,6 +170,13 @@ export class CarModel {
     paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03;
     // reflexo do céu na medida: com 0,55 o azul-marinho virava prata contra o sol baixo
     paint.envMapIntensity = 0.2;
+    // cor viva de pintura de corrida: o AgX tira saturação, então a base ganha ~18%; cores vivas
+    // recebem flocos metálicos leves que tingem o reflexo com a própria cor (tinta de equipe sob
+    // verniz). Pretos e o azul-marinho do EVO-26 ficam sólidos, com verniz profundo
+    const hsl = { h: 0, s: 0, l: 0 }; paint.color.getHSL(hsl);
+    paint.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.18), hsl.l);
+    if (hsl.s > 0.5 && hsl.l > 0.2) { paint.metalness = 0.2; paint.roughness = 0.3; paint.envMapIntensity = 0.28; }
+    else if (hsl.l < 0.22) paint.roughness = 0.28;
     const accent = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2' }), 'evo26_yellow', { maps: false }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
