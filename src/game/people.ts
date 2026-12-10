@@ -82,7 +82,7 @@ export function makeDriver(look: DriverLook, pose: DriverPose): DriverFigure | n
     const dm = new THREE.MeshStandardMaterial({ map: brandTexture(look.sponsor), transparent: true, alphaTest: 0.05, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
     own.push(dm);
     const chest = new THREE.Mesh(new THREE.PlaneGeometry(w, w / asp), dm);
-    chest.position.set(0, 1.27, 0.128); chest.rotation.x = -0.12; group.add(chest);
+    chest.position.set(0, 1.27, 0.14); chest.rotation.x = -0.12; group.add(chest);
     const geo = chest.geometry;
     return { group, hands, dispose: () => { own.forEach((m) => m.dispose()); geo.dispose(); } };
   }
