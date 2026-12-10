@@ -34,6 +34,7 @@ import type { TyreSkin } from './tyreVisual';
 import { SkyBlend, rotY } from './goldenHour';
 import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
+import { collapseMaterialGroups } from './drawCalls';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
 import { EVO26, surfaceDrag } from '../simulation/params';
@@ -322,7 +323,8 @@ export class RaceScene {
     // ficava serrilhada, com cara de jogo antigo
     this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, 2);
     this.minPixelRatio = lite ? 1 : Math.min(this.maxPixelRatio, 1.25);
-    this.pixelRatio = this.maxPixelRatio;
+    // celular começa em 1,5× e sobe sozinho até 2× se sobrar folga (começar no máximo engasgava a largada)
+    this.pixelRatio = mobile ? Math.min(this.maxPixelRatio, 1.5) : this.maxPixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
@@ -346,6 +348,7 @@ export class RaceScene {
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
+    collapseMaterialGroups(this.scene);
     this.car.setEnvironment(this.scene.environment);
     this.car.addContactShadow();
     // celular: sem pós-processamento (bloom/gradação custam vários passes de tela cheia e derrubavam o fps,
@@ -979,7 +982,7 @@ export class RaceScene {
     const near = [...this.bots].sort((a, b) => Math.abs(a.car.dist - this.player.dist) - Math.abs(b.car.dist - this.player.dist));
     const stress = location.search.includes('gridfull');
     this.crew = new GridCrew(this.car.group, { suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff', helmetAccent: look.color, code: this.session.playerCode },
-      near.map((b) => ({ group: b.group, look: { suit: b.look.color, accent: b.look.accent ?? '#ffffff', helmet: b.look.accent ?? '#ffffff' } })), stress);
+      near.map((b) => ({ group: b.group, look: { suit: b.look.color, accent: b.look.accent ?? '#ffffff', helmet: b.look.accent ?? '#ffffff' } })), stress, this.mobile ? 3 : 7); // celular: mecânicos só nos 3 carros vizinhos
     if (!this.crew.ok) { this.crew.dispose(); this.crew = null; this.buildMechanics(); return; }
     this.introTime = GRID_INTRO_TIME;
     this.car.setDriverVisible(false);
@@ -2073,7 +2076,7 @@ export class RaceScene {
       b.group.rotation.x = -Math.atan(be.grade);
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
-      b.group.visible = d2 < 900 * 900;
+      b.group.visible = d2 < (this.mobile ? 420 * 420 : 900 * 900); // celular: rival muito longe (pontinho na névoa) não é desenhado
       const nearG = b.group.userData.near as THREE.Group | null;
       if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
       const sh = b.shadow && d2 < 70 * 70; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
