@@ -34,6 +34,29 @@ export const EVO26 = {
     gearTop: [0, 22, 32, 42, 52, 62, 72, 83, 95], // m/s no corte de cada marcha (8 marchas)
     redline: 12000,           // rpm
   },
+  /**
+   * Chassi para o modelo bicicleta dinâmico (velocidade para a frente, de lado e giro próprio).
+   * a/b: distância do centro de massa aos eixos; Iz ≈ m·(C² + L²)/12 com C 5,63 m e L 1,9 m.
+   */
+  chassis: {
+    frontWeight: 0.45,        // fração do peso no eixo dianteiro (parado)
+    cgHeight: 0.3,            // m, altura do centro de massa
+    yawInertia: 2350,         // kg·m²
+    aeroBalance: 0.42,        // fração da pressão aerodinâmica no eixo dianteiro
+    track: 1.6,               // m, bitola (transferência lateral)
+  },
+  /**
+   * Pneu: Fórmula Mágica de Pacejka, Fy = D·sin(C·atan(B·α − E·(B·α − atan(B·α)))), D = μ·Fz.
+   * Com B 10 / C 1,9 o pico vem com α ≈ 6°; a traseira é um pouco mais firme (carro sai de frente).
+   */
+  tyre: {
+    front: { B: 10, C: 1.9, E: 0.3 },
+    rear: { B: 11, C: 1.9, E: 0.3, grip: 1.04 },
+    loadSensitivity: 0.1,     // μ = μ0·(1 − k·(Fz/Fz0 − 1)) na transferência de carga
+    peakSlipRatio: 0.1,       // κ = (ω·r − v)/v no pico de tração/frenagem
+  },
+  /** zebra: concreto pintado com degraus; aderência oscila com a carga a f = v / passo */
+  kerb: { pitch: 0.9, bumpGripLoss: 0.14 },
   /** aderência (multiplicador do mu) e arrasto extra (m/s²) por superfície */
   surfaces: {
     kerb: { grip: 0.93 },
@@ -45,6 +68,12 @@ export const EVO26 = {
   collision: {
     /** restituição da batida traseira (0 = plástica, 1 = elástica) */
     restitutionRear: 0.3,
+    /** muro (barreira): restituição e atrito da raspada */
+    restitutionWall: 0.22,
+    wallFriction: 0.4,
+    /** carro com carro de lado (roda com roda) */
+    restitutionSide: 0.35,
+    carFriction: 0.3,
   },
 } as const;
 

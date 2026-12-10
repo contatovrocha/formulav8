@@ -309,7 +309,7 @@ export class Track {
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
     applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
     // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
-    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, tint: this.wet ? 0x5a6068 : 0xc4c4c4 });
+    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : 0xc4c4c4 });
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));

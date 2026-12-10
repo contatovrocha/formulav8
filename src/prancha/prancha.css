@@ -57,3 +57,15 @@ figure{margin:0}figcaption{font:10px Michroma;letter-spacing:2px;text-align:cent
 @media (max-width:1100px){#sheet>*{grid-column:1/-1!important}.matrix{grid-template-columns:1fr 1fr}}
 
 .revb{grid-column:1/13}.revb pre{font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--ink);margin:0;white-space:pre-wrap}
+
+/* física do EVO-26 */
+.fis{grid-column:1/13}
+.fis .fgrid{display:grid;grid-template-columns:1.55fr 1fr;gap:22px}
+.fis h3{margin:10px 0 6px;font-size:13px;letter-spacing:.08em;color:var(--hi)}
+.ftab{width:100%;border-collapse:collapse;font-size:13px}
+.ftab th{text-align:left;color:var(--hi);border-bottom:1px solid #2c477c;padding:5px 4px;font-size:12px;letter-spacing:.06em}
+.ftab td{border-bottom:1px solid #22385f;padding:6px 4px;vertical-align:top}
+.ftab td:first-child{font-weight:700;white-space:nowrap}
+.ftab code{font:12px/1.4 ui-monospace,Menlo,monospace;color:#ffd700}
+.ftab.sm td,.ftab.sm th{font-size:13px;padding:4px}
+.fsvg{width:100%;background:#0b1630;border:1px solid #22385f}
