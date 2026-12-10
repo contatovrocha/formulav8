@@ -49,7 +49,7 @@ export default function App() {
   const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
 
   const teamObj = teamById(team);
-  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor }), [teamObj, driver]);
+  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id }), [teamObj, driver]);
   const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
   const event = SEASON[eventIdx];
   const night = mode === 'champ' ? event.night : quickNight;
@@ -69,7 +69,7 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty), spread: t.spread };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread };
   });
 
   function quickGrid(): string[] {

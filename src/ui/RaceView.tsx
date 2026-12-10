@@ -50,7 +50,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   useEffect(() => {
     let alive = true;
     // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
-    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo()), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople())]).then(([{ RaceScene: Scene }]) => {
+    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))])), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople())]).then(([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
         look, bestLap, session, quality: settings.quality, audio, volume: settings.volume, title,

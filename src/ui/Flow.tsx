@@ -113,7 +113,7 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
     const dx = e.clientX - d.x;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - d.y)) go(dx < 0 ? 1 : -1);
   };
-  const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor };
+  const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor, model: t.id };
   const mates = RIVALS.filter((r) => r.team === t.id);
   const lead = mates[0];
   const fg = ink(t.card[0]);

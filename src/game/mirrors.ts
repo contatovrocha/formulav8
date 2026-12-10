@@ -42,9 +42,10 @@ export class RearMirrors {
     const g = this.car.group;
     g.updateMatrixWorld();
     const cam = this.cams.get(sx)!;
-    cam.position.copy(g.localToWorld(this.tmp.set(sx * MIRROR.cx, MIRROR.cy, MIRROR.zBack - 0.04)));
+    const M = this.car.mirrorPos;
+    cam.position.copy(g.localToWorld(this.tmp.set(sx * M.cx, M.cy, M.zBack - 0.04)));
     cam.up.set(0, 1, 0);
-    cam.lookAt(g.localToWorld(this.tmp.set(sx * (MIRROR.cx + 1.1), MIRROR.cy - 0.55, -9)));
+    cam.lookAt(g.localToWorld(this.tmp.set(sx * (M.cx + 1.1), M.cy - 0.55, -9)));
     const prev = renderer.getRenderTarget();
     const shadows = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;

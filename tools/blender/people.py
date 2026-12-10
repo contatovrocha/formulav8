@@ -92,7 +92,9 @@ def driver(name, arm_l, arm_r, x_off=0.0, grip=(0.0, 0.0), bend=(0, -1, 0.35), h
     grip = fechamento dos dedos de cada mão (0 relaxado, 1 punho fechado em volta de um objeto)."""
     J = []; E = []; R = []; TAG = []
     tag = ['body']
+    BULK = {'body': (1.08, 1.12), 'leg': (1.2, 1.18), 'arm': (1.16, 1.16), 'hand': (1.0, 1.0), 'foot': (1.08, 1.15)}
     def add(p, r, parent=None):
+        k = BULK[tag[0]]; r = (r[0] * k[0], r[1] * k[1])  # macacão de corrida folgado (Nomex), não colado no corpo
         J.append(tuple(p)); R.append(r); TAG.append(tag[0])
         if parent is not None: E.append((parent, len(J) - 1))
         return len(J) - 1
@@ -123,7 +125,7 @@ def driver(name, arm_l, arm_r, x_off=0.0, grip=(0.0, 0.0), bend=(0, -1, 0.35), h
     bends = bend if isinstance(bend[0], (tuple, list)) else (bend, bend)
     for s, (lat, fr, el), g, bd in ((1, arm_l, grip[0], bends[0]), (-1, arm_r, grip[1], bends[1])):
         tag[0] = 'arm'
-        sh = add((s * 0.19, 0.005, 1.425), (0.062, 0.062), yoke)
+        sh = add((s * 0.2, 0.005, 1.425), (0.066, 0.066), yoke)
         la, fa, ea = math.radians(lat), math.radians(fr), math.radians(el)
         up = Vector((s * math.sin(la) * math.cos(fa), -math.sin(fa), -math.cos(la) * math.cos(fa))).normalized()
         o = Vector(J[sh])
@@ -177,16 +179,24 @@ def driver(name, arm_l, arm_r, x_off=0.0, grip=(0.0, 0.0), bend=(0, -1, 0.35), h
         elif t == 'foot' or (t == 'leg' and c.z < 0.12): idx = 2
         elif t in ('leg', 'body') and 0.16 < c.z < 1.4 and abs(nrm.x) > 0.85 and nrm.x * c.x > 0 and abs(c.x) > 0.07: idx = 3
         elif 1.49 < c.z < 1.56 and t == 'body': idx = 3
+        elif 1.0 < c.z < 1.05 and t == 'body': idx = 3   # cinta da cintura do macacão
         f.material_index = idx
     parts = [body]
     # cabeça
     hz = 1.69
     if helmet:
-        parts.append(sphere('helmet', (0, 0.01, hz + 0.01), 0.142, M['cap'], (0.9, 1.0, 1.0), 32))
-        parts.append(sphere('chinbar', (0, -0.04, hz - 0.075), 0.1, M['cap'], (0.95, 0.9, 0.62), 24))
-        parts.append(sphere('visor', (0, -0.05, hz + 0.02), 0.128, M['visor'], (0.88, 0.85, 0.42), 32))
+        # casco de capacete fechado: perfil girado (topo arredondado, base mais estreita na nuca),
+        # queixeira saliente, viseira em faixa com moldura e aerofólio traseiro
+        shell = lathe('helmet', [(0.0, hz + 0.155), (0.06, hz + 0.148), (0.105, hz + 0.122), (0.135, hz + 0.075), (0.146, hz + 0.02),
+                                 (0.144, hz - 0.035), (0.134, hz - 0.085), (0.118, hz - 0.12), (0.105, hz - 0.135), (0.0, hz - 0.135)], M['cap'], 40, (0, 0.012, 0))
+        shell.scale = (0.9, 1.04, 1.0); parts.append(shell)
+        parts.append(sphere('chinbar', (0, -0.075, hz - 0.075), 0.085, M['cap'], (1.05, 0.75, 0.62), 28))
+        visor = sphere('visor', (0, -0.064, hz + 0.02), 0.124, M['visor'], (1.0, 0.82, 0.48), 36)
+        parts.append(visor)
+        parts.append(sphere('visor_rim', (0, -0.06, hz + 0.066), 0.12, M['hans'], (1.0, 0.8, 0.07), 32))
+        parts.append(sphere('helmet_spoiler', (0, 0.115, hz + 0.105), 0.07, M['cap'], (1.1, 0.45, 0.16), 20))
         # colar HANS sobre os ombros (carbono) e cinta do pescoço
-        hans = lathe('hans', [(0.08, 1.45), (0.125, 1.46), (0.13, 1.49), (0.09, 1.53), (0.068, 1.545)], M['hans'], 32)
+        hans = lathe('hans', [(0.08, 1.45), (0.135, 1.46), (0.142, 1.49), (0.095, 1.535), (0.07, 1.55)], M['hans'], 32)
         hans.scale = (1.0, 0.8, 1.0); parts.append(hans)
         parts.append(sphere('helmet_stripe', (0, 0.0, hz + 0.075), 0.12, M['trim'], (0.36, 1.12, 0.62), 24))
     else:
