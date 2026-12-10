@@ -18,7 +18,14 @@ import { RearMirrors } from './mirrors';
 import { PhotoCockpit } from './photoCockpit';
 import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
-import { ChassisIntegrity, impactEvent, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
+import { ChassisIntegrity, impactEvent, impactFromContact, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
+import {
+  carContact, collisionImpulse, damagedOutline, dot, scaleImpulse, type Contact, forwardOf, leftOf, pairMaterial, peakG, plankScrape, separation, toLocal, tyreLaunch, wallContact, wallImpulse,
+  wheelInterlock, zoneAt, type Body2D, type ImpulseResult, type Vec2, type Zone,
+} from '../simulation/contact';
+import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
+import type { BakedDamageLook, VisualPart } from './damageVisual';
+import { Debris } from './debris';
 import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
@@ -133,9 +140,13 @@ export interface RaceSceneOptions {
 
 const INTRO_TIME = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
-const CAR_WID = EVO26.geometry.collisionWidth;
 
-interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number }
+interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number }
+/** Carro no resolvedor de contato: corpo rígido + base para devolver a velocidade (frente/lado). */
+interface CarRef { body: Body2D; fwd: Vec2; left: Vec2; tan: Vec2; bot: BotView | null; dmg: CarDamage }
+/** Último impacto (painel de conferência com ?debug). */
+export interface CrashInfo { kind: ImpactKind; zone: Zone; jn: number; dv: number; energy: number; peakG: number; parts: string[]; puncture: Corner | null; t: number }
+const CORNER_NAME: Record<Corner, string> = { FL: 'dianteiro esquerdo', FR: 'dianteiro direito', RL: 'traseiro esquerdo', RR: 'traseiro direito' };
 
 export class RaceScene {
   private readonly scene = new THREE.Scene();
@@ -190,6 +201,16 @@ export class RaceScene {
   readonly thermal = new ThermalModel();
   /** Integridade do chassi e última batida (Etapa 6). */
   readonly chassis = new ChassisIntegrity();
+  /** Dano por peça do carro do jogador (asas, suspensão, pneus...). */
+  readonly damage = new CarDamage();
+  lastCrash: CrashInfo | null = null;
+  /** Último impacto perto da câmera (jogador ou rivais), para o painel de conferência. */
+  lastCrashAny: CrashInfo | null = null;
+  private readonly debris = new Debris();
+  private leakTimer = 0;
+  private airY = 0; private airVy = 0; private airPeak = 0;
+  private impactAt: Vec2 | null = null;
+  private crashHud: HTMLDivElement | null = null;
   lastImpact: ImpactEvent | null = null;
   private impactKind: ImpactKind = 'BARRIER_WALL_HIT';
   private prevSpeed = 0;
@@ -285,7 +306,7 @@ export class RaceScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     setupRenderer(this.renderer, this.session.night ? 0.9 : this.wet ? 0.8 : 0.62);
     mount.appendChild(this.renderer.domElement);
-    if (location.search.includes('debug')) { const w = window as unknown as { __fcTrack?: unknown; __fcRace?: unknown }; w.__fcTrack = { bounds: () => this.track.bounds(), samples: this.track.samples }; w.__fcRace = this; }
+    if (location.search.includes('debug')) { const w = window as unknown as { __fcTrack?: unknown; __fcRace?: unknown }; w.__fcTrack = { bounds: () => this.track.bounds(), samples: this.track.samples }; w.__fcRace = this; this.buildCrashHud(); }
 
     // perfil/linha a partir da linha de chegada (índice 0 = largada)
     const curv = this.track.samples.map((_, i) => this.track.samples[(i + this.track.startIndex) % this.n].curv);
@@ -590,6 +611,7 @@ export class RaceScene {
     this.botAudio?.dispose();
     this.fx?.dispose();
     [this.sparks, this.smoke, this.spray].forEach((p) => p?.dispose());
+    this.debris.dispose(); this.crashHud?.remove();
     this.rain?.dispose();
     this.input.detach();
     window.removeEventListener('resize', this.resize);
@@ -687,7 +709,7 @@ export class RaceScene {
     // efeitos: faíscas do assoalho, fumaça de pneu, spray, chuva e vida em volta da pista
     this.sparks = new Sparks(lite ? 400 : 1200);
     this.smoke = new Particles(lite ? 120 : 260, 0.8, false, -0.6, 1.8);
-    this.scene.add(this.sparks.points, this.smoke.points);
+    this.scene.add(this.sparks.points, this.smoke.points, this.debris.group);
     if (this.wet) {
       this.spray = new Particles(lite ? 400 : 1100, 0.9, false, 2.5, 1.2);
       this.rain = new Rain(lite ? 1200 : 2600);
@@ -745,8 +767,9 @@ export class RaceScene {
   }
 
   /** Batida com física (energia, impulso, pico de G): soma no chassi e enfileira faísca/som/tranco do tipo. */
-  private registerImpact(e: ImpactEvent, legacy: number): void {
+  private registerImpact(e: ImpactEvent, legacy: number, at: Vec2 | null = null): void {
     this.chassis.add(e);
+    if (at) this.impactAt = at;
     this.lastImpact = e;
     const strength = Math.max(legacy, e.severity);
     if (strength >= this.impactQueued) this.impactKind = e.kind;
@@ -788,10 +811,11 @@ export class RaceScene {
       const baked = { group: root, dispose: () => { far.dispose(); near?.dispose(); } };
       root.userData.near = near?.group ?? null; root.userData.far = far.group;
       const label = this.label(op.code, op.look.color);
+      const looks = near ? [far.damage, near.damage] : [far.damage];
       baked.group.add(label);
       this.scene.add(baked.group);
       baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
-      this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0 });
+      this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0 });
     });
   }
 
@@ -941,6 +965,13 @@ export class RaceScene {
     env.grip *= this.thermal.grip;
     env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
     env.brakeMul = this.thermal.brakeMul;
+    // dano por peça: asa quebrada tira pressão (e esterço, se for a da frente), pneu murcho tira aderência e puxa
+    const D = this.damage;
+    env.downMul *= D.downMul; env.steerMul = D.steerMul;
+    env.grip *= D.gripMul * D.rearGripMul;
+    env.dragMul = (env.dragMul ?? 1) * D.dragMul; env.extraDrag += D.extraDrag;
+    if (this.airY > 0.04) env.grip *= 0.05; // no ar: pneu sem chão
+    if (D.any) input = { ...input, steering: THREE.MathUtils.clamp(input.steering + D.steerPull, -1, 1), throttle: D.retired ? Math.min(input.throttle, 0.25) : input.throttle };
     const next = this.vehicle.step(this.state, input, dt, env);
     // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -952,27 +983,32 @@ export class RaceScene {
     }
     this.contactCool = Math.max(0, this.contactCool - dt);
 
-    // colisão com os muros
-    const nq = this.track.query(next.x, next.z, q.index);
-    const limitL = nq.sample.wallL - 1.0;
-    const limitR = -(nq.sample.wallR - 1.0);
+    // colisão com os muros: contorno real do carro contra o guard-rail (impulso com massa infinita)
+    let nq = this.track.query(next.x, next.z, q.index);
+    this.wallHit(next, nq);
+    nq = this.track.query(next.x, next.z, nq.index);
+    // segurança: se o centro passou do limite (passo grande), recoloca como antes
+    const limitL = nq.sample.wallL - 0.9, limitR = -(nq.sample.wallR - 0.9);
     if (nq.lateral > limitL || nq.lateral < limitR) {
-      const target = THREE.MathUtils.clamp(nq.lateral, limitR, limitL);
-      const push = target - nq.lateral;
-      next.x += nq.sample.left.x * push;
-      next.z += nq.sample.left.z * push;
-      const trackHeading = Math.atan2(nq.sample.tan.x, nq.sample.tan.z);
-      const forward = Math.cos(next.heading - trackHeading) >= 0;
-      const align = forward ? trackHeading : trackHeading + Math.PI;
-      const diff = Math.atan2(Math.sin(align - next.heading), Math.cos(align - next.heading));
-      next.heading += diff * 0.35;
-      const before = next.speed;
-      next.speed *= 0.55 + 0.4 * Math.cos(diff);
-      const loss = Math.abs(before - next.speed);
-      if (Math.abs(before) > 3) this.scrape = 1;
-      if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.3; // ricochete no muro
-      this.kick(0, Math.min(0.05, loss * 0.004) * Math.sign(-push), loss * 0.002);
-      if (loss > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', loss), loss / 30);
+      const push = THREE.MathUtils.clamp(nq.lateral, limitR, limitL) - nq.lateral;
+      next.x += nq.sample.left.x * push; next.z += nq.sample.left.z * push;
+      if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.2;
+    }
+    // no ar (roda com roda): queda livre e aterrissagem
+    if (this.airY > 0) {
+      this.airVy -= 9.81 * dt; this.airY += this.airVy * dt;
+      if (this.airY <= 0) {
+        const vy = -this.airVy; this.airY = 0; this.airVy = 0; this.airPeak = 0;
+        if (vy > 1.5) {
+          const E = 0.5 * EVO26.vehicle.mass * vy * vy; const pk = peakG(vy, 0.08);
+          const res = this.damage.hit({ zone: 'floor', energy: E });
+          for (const z of ['frontWheelL', 'frontWheelR', 'rearWheelL', 'rearWheelR'] as Zone[]) res.changes.push(...this.damage.hit({ zone: z, energy: E * 0.3 }).changes);
+          if (res.changes.length) this.refreshDamage(null);
+          this.lastCrash = this.lastCrashAny = { kind: 'GRAVITY_AIRBORNE_LANDING', zone: 'floor', jn: EVO26.vehicle.mass * vy, dv: vy, energy: E, peakG: pk, parts: res.changes.map((x) => `${x.part} ${Math.round(x.to * 100)}%`), puncture: null, t: this.simTime };
+          this.registerImpact(impactFromContact('GRAVITY_AIRBORNE_LANDING', vy, E, EVO26.vehicle.mass * vy, pk), Math.min(0.7, vy / 7));
+          this.kick(-vy * 0.05, 0, 0.02);
+        }
+      }
     }
 
     // distância contínua do jogador (para posição e voltas)
@@ -987,7 +1023,8 @@ export class RaceScene {
     this.player.speed = next.speed;
 
     this.state = next;
-    if (this.phase === 'racing' || this.phase === 'finished') this.collideBots(nq.index);
+    if (this.phase === 'racing' || this.phase === 'finished') this.collideAll();
+    this.crashStep(dt);
 
     if ((this.phase === 'grid' || this.phase === 'lights') && !this.jumpStart && this.gridPos.distanceTo(new THREE.Vector3(this.state.x, 0, this.state.z)) > 1.2) {
       this.jumpStart = true;
@@ -1070,72 +1107,337 @@ export class RaceScene {
     this.heaveV += dy; this.kRollV += roll * 30; this.kPitchV += pitch * 30;
   }
 
+  // ------------------------------------------------------------------ batidas (contact.ts / damage.ts)
   /**
-   * Contato entre carros (massas iguais, ~800 kg): separa as carrocerias e troca quantidade de
-   * movimento. Lado a lado: empurrão lateral e guinada conforme onde a roda bateu. Traseira:
-   * colisão parcialmente elástica (e = 0,3) — quem bate perde velocidade e quem é batido é empurrado.
+   * Contato entre todos os carros (jogador e rivais, e rivais entre si), como corpos rígidos:
+   * impulso no ponto de contato com restituição e atrito, roda com roda lançando o carro de trás,
+   * dano por peça e faísca no ponto. Fórmulas no documento "Física de batidas, toques, choques e raspadas".
    */
-  private collideBots(index: number): void {
+  private collideAll(): void {
     const L = this.track.length;
     const wrap = this.session.kind !== 'race';
-    const s = this.track.samples[index];
-    const E = EVO26.collision.restitutionRear;
+    const refs: (CarRef | null)[] = [this.playerRef(), ...this.bots.map((b) => this.botRef(b))];
+    const dists = [this.player.dist, ...this.bots.map((b) => b.car.dist)];
+    const lats = [this.player.lateral, ...this.bots.map((b) => b.car.lateral)];
+    for (let i = 0; i < refs.length; i++) {
+      for (let j = i + 1; j < refs.length; j++) {
+        let dd = dists[j] - dists[i];
+        if (wrap) dd -= Math.round(dd / L) * L;
+        if (Math.abs(dd) > 6.5 || Math.abs(lats[j] - lats[i]) > 2.6) continue;
+        const a = refs[i], b = refs[j];
+        if (a && b) this.contactPair(a, b);
+      }
+    }
+  }
+
+  private playerRef(): CarRef {
+    const s = this.track.samples[this.trackIndex];
+    const h = this.state.heading; const f = forwardOf(h);
+    const left = { x: s.left.x, z: s.left.z };
+    return {
+      body: { x: this.state.x, z: this.state.z, heading: h, vx: f.x * this.state.speed + left.x * this.knockLat, vz: f.z * this.state.speed + left.z * this.knockLat, w: this.knockYaw, m: EVO26.vehicle.mass, I: EVO26.collision.yawInertia, outline: damagedOutline(this.damage.level.wingFL < 1, this.damage.level.wingFR < 1) },
+      fwd: f, left, tan: { x: s.tan.x, z: s.tan.z }, bot: null, dmg: this.damage,
+    };
+  }
+
+  private botRef(b: BotView): CarRef {
+    const p = this.samplePose(b.car.dist, b.car.lateral);
+    const tan = forwardOf(p.heading); const left = leftOf(p.heading);
+    return {
+      body: { x: p.x, z: p.z, heading: p.heading + b.yaw, vx: tan.x * b.car.speed + left.x * b.knock, vz: tan.z * b.car.speed + left.z * b.knock, w: b.yawV, m: EVO26.vehicle.mass, I: EVO26.collision.yawInertia, outline: damagedOutline(b.dmg.level.wingFL < 1, b.dmg.level.wingFR < 1) },
+      fwd: tan, left, tan, bot: b, dmg: b.dmg,
+    };
+  }
+
+  /** Devolve ao carro a variação de velocidade (na base frente/lado dele), de guinada e a separação. */
+  private pushCar(c: CarRef, dv: Vec2, dw: number, sep: Vec2): void {
+    const { fwd, left } = c;
+    const det = fwd.x * left.z - fwd.z * left.x;
+    let dS: number, dK: number;
+    if (Math.abs(det) > 0.35) { dS = (dv.x * left.z - dv.z * left.x) / det; dK = (fwd.x * dv.z - fwd.z * dv.x) / det; }
+    else { dS = dot(dv, fwd); dK = dot(dv, left) - dS * dot(fwd, left); }
+    const along = dot(sep, c.tan); const side = dot(sep, c.left);
+    if (!c.bot) {
+      this.state.speed += dS; this.knockLat += dK; this.knockYaw += dw;
+      this.state.x += sep.x; this.state.z += sep.z;
+      this.player.dist += along; this.along += along;
+    } else {
+      const b = c.bot;
+      b.car.speed = Math.max(0, b.car.speed + dS); b.knock += dK; b.yawV += dw;
+      b.car.dist += along; b.car.lateral += side;
+    }
+    // mantém o corpo do resolvedor em dia (o mesmo carro pode tocar mais de um)
+    c.body.vx += dv.x; c.body.vz += dv.z; c.body.w += dw; c.body.x += sep.x; c.body.z += sep.z;
+  }
+
+  private contactPair(a: CarRef, b: CarRef): void {
+    // roda com roda tem prioridade: a roda dianteira de um encaixada atrás da traseira do outro
+    // (a asa já passou ao lado): o contato é pneu com pneu, na direção do carro da frente
+    let c: Contact | null = null; let za: Zone = 'floor', zb: Zone = 'floor';
+    const launches: [CarRef, number][] = [];
+    for (const [rear, front] of [[a, b], [b, a]] as const) {
+      const w = wheelInterlock(rear.body, front.body);
+      if (!w || c) continue;
+      const fw = forwardOf(front.body.heading);
+      const n = rear === a ? fw : { x: -fw.x, z: -fw.z };
+      c = { n, p: w.p, depth: Math.min(0.05, w.depth) };
+      const zr: Zone = w.side > 0 ? 'frontWheelL' : 'frontWheelR'; const zf: Zone = w.sideB > 0 ? 'rearWheelL' : 'rearWheelR';
+      [za, zb] = rear === a ? [zr, zf] : [zf, zr];
+      launches.push([rear, w.closing]);
+    }
+    if (!c) {
+      c = carContact(a.body, b.body);
+      if (!c) return;
+      const la = toLocal(a.body, c.p), lb = toLocal(b.body, c.p);
+      za = zoneAt(la.u, la.s); zb = zoneAt(lb.u, lb.s);
+    }
+    const mat = pairMaterial(za, zb);
+    let r = collisionImpulse(a.body, b.body, c, mat);
+    // asa que quebra só transmite impulso até a energia de ruptura dela (aí solta e o carro segue)
+    if (r) {
+      let need = Infinity;
+      for (const [ref, z] of [[a, za], [b, zb]] as const) {
+        if (z !== 'frontWingL' && z !== 'frontWingR') continue;
+        const part = z === 'frontWingL' ? 'wingFL' : 'wingFR';
+        const [warn, brk] = PART_LIMITS[part];
+        need = Math.min(need, warn + (brk - warn) * (1 - ref.dmg.level[part]));
+      }
+      if (r.crush / 2 > need) r = scaleImpulse(r, Math.sqrt((need * 1.01) / (r.crush / 2)));
+    }
+    const sep = separation(a.body, b.body, { ...c, depth: c.depth + 0.004 });
+    const zero = { x: 0, z: 0 };
+    this.pushCar(a, r?.dvA ?? zero, r?.dwA ?? 0, sep.a);
+    this.pushCar(b, r?.dvB ?? zero, r?.dwB ?? 0, sep.b);
+    const speed = Math.max(Math.hypot(a.body.vx, a.body.vz), Math.hypot(b.body.vx, b.body.vz));
+    for (const [rear, closing] of launches) this.launch(rear, closing, speed);
+    if (!r) {
+      // encostados sem se aproximar: raspam lado a lado (faísca e risco na pintura)
+      if (Math.abs(dot({ x: a.body.vx - b.body.vx, z: a.body.vz - b.body.vz }, { x: -c.n.z, z: c.n.x })) > 3) this.sparkAt(c.p, 40, a.body);
+      if (!a.bot || !b.bot) this.scrape = Math.max(this.scrape, 0.6);
+      return;
+    }
+    const E = r.crush / 2; // carros de mesma massa: cada um esmaga metade (o resto do atrito vira calor)
+    this.crashEvent(a, za, zb, E, r, Math.hypot(r.dvA.x, r.dvA.z), mat.crush, c.p);
+    this.crashEvent(b, zb, za, E, r, Math.hypot(r.dvB.x, r.dvB.z), mat.crush, c.p);
+    this.sparkAt(c.p, Math.min(220, 8 + E / 250 + Math.abs(r.jt * r.slide) / 400), a.body);
+  }
+
+  /** Um carro recebeu um impulso: dano por peça, evento de batida (som, tranco) e rádio. */
+  private crashEvent(c: CarRef, zone: Zone, other: Zone, E: number, r: ImpulseResult, dv: number, crush: number, p: Vec2, kind: ImpactKind = 'CAR_TO_CAR_CONTACT'): void {
+    const pk = peakG(dv, crush);
+    const res = c.dmg.hit({ zone, energy: E, otherZone: other, slide: r.slide, jn: r.jn });
+    if (res.changes.length || res.puncture) this.refreshDamage(c.bot);
+    const info: CrashInfo = { kind, zone, jn: r.jn, dv, energy: E, peakG: pk, parts: res.changes.map((x) => `${x.part} ${Math.round(x.to * 100)}%`), puncture: res.puncture, t: this.simTime };
+    if (c.bot) {
+      if (pk > 8) c.bot.car.mistake = Math.max(c.bot.car.mistake, 1 + pk / 20); // tira o pé depois da pancada
+      if (this.isNearCam(c.bot)) this.lastCrashAny = info;
+      return;
+    }
+    this.lastCrash = info; this.lastCrashAny = info;
+    this.registerImpact(impactFromContact(kind, dv, E, r.jn, pk), Math.min(0.55, dv / 8), p);
+    if (res.puncture) this.say('puncture', `Furo no pneu ${CORNER_NAME[res.puncture]}! Box, box.`, true, 10);
+    for (const ch of res.changes) {
+      if (!ch.broke) continue;
+      if (ch.part === 'wingFL' || ch.part === 'wingFR') this.say('fwing', 'Perdemos a asa dianteira. O carro vai sair de frente, cuidado na freada.', true, 10);
+      else if (ch.part === 'wingR') this.say('rwing', 'Asa traseira danificada. Traseira solta na tração.', true, 10);
+      else if (ch.part.startsWith('susp')) this.say('susp', 'Suspensão quebrada. Encosta o carro, acabou para nós.', true, 10);
+    }
+  }
+
+  private isNearCam(b: BotView): boolean {
+    return b.group.visible && b.group.position.distanceToSquared(this.camera.position) < 120 * 120;
+  }
+
+  /** Roda com roda: o carro de trás é lançado para cima (contact.tyreLaunch). */
+  private launch(c: CarRef, closing: number, speed: number): void {
+    const L = tyreLaunch(closing, speed);
+    if (L.dvz <= 0) return;
+    if (c.bot) { c.bot.airVy = Math.max(c.bot.airVy, L.dvz); c.bot.airY = Math.max(c.bot.airY, 0.001); return; }
+    this.airVy = Math.max(this.airVy, L.dvz); this.airY = Math.max(this.airY, 0.001);
+    this.airPeak = Math.max(this.airPeak, L.height);
+    if (L.flight) this.say('launch', 'Roda com roda! O carro decolou, segura o volante reto.', true, 8);
+  }
+
+  /** Chuva de faíscas no ponto de contato (mundo), com a velocidade do carro. */
+  private sparkAt(p: Vec2, n: number, body: Body2D): void {
+    if (!this.sparks) return;
+    const y = this.car.group.position.y;
+    for (let i = 0; i < n; i++) {
+      this.tmp.set(p.x + (Math.random() - 0.5) * 0.3, y + 0.15 + Math.random() * 0.3, p.z + (Math.random() - 0.5) * 0.3);
+      this.tmpV.set(body.vx * (0.4 + Math.random() * 0.3) + (Math.random() - 0.5) * 9, 0.8 + Math.random() * 4, body.vz * (0.4 + Math.random() * 0.3) + (Math.random() - 0.5) * 9);
+      this.sparks.emit(this.tmp, this.tmpV, 0.25 + Math.random() * 0.5);
+    }
+  }
+
+  /** Muro (guard-rail) contra o contorno real do carro do jogador: impulso com massa infinita. */
+  private wallHit(next: VehicleState, nq: { lateral: number; sample: { left: { x: number; z: number }; tan: { x: number; z: number }; wallL: number; wallR: number } }): void {
+    const s = nq.sample; const left = { x: s.left.x, z: s.left.z };
+    for (const side of [1, -1]) {
+      const off = side > 0 ? s.wallL : -s.wallR;
+      if (Math.abs(off - nq.lateral) > 3.2) continue;
+      const n = { x: left.x * side, z: left.z * side };
+      const wp = { x: next.x + left.x * (off - nq.lateral), z: next.z + left.z * (off - nq.lateral) };
+      const f = forwardOf(next.heading);
+      const body: Body2D = { x: next.x, z: next.z, heading: next.heading, vx: f.x * next.speed + left.x * this.knockLat, vz: f.z * next.speed + left.z * this.knockLat, w: this.knockYaw, m: EVO26.vehicle.mass, I: EVO26.collision.yawInertia };
+      const c = wallContact(body, n, wp);
+      if (!c) continue;
+      next.x -= n.x * c.depth; next.z -= n.z * c.depth;
+      const tanSpeed = Math.abs(dot({ x: body.vx, z: body.vz }, { x: s.tan.x, z: s.tan.z }));
+      if (tanSpeed > 3) { this.scrape = 1; this.sparkAt(c.p, 6, body); }
+      const r = wallImpulse(body, c.p, n, 'armco');
+      if (!r) continue;
+      // mesma decomposição do pushCar, mas sobre o estado novo
+      const det = f.x * left.z - f.z * left.x;
+      let dS: number, dK: number;
+      if (Math.abs(det) > 0.35) { dS = (r.dvA.x * left.z - r.dvA.z * left.x) / det; dK = (f.x * r.dvA.z - f.z * r.dvA.x) / det; }
+      else { dS = dot(r.dvA, f); dK = dot(r.dvA, left) - dS * dot(f, left); }
+      next.speed += dS; this.knockLat += dK; this.knockYaw += r.dwA;
+      const loss = Math.hypot(r.dvA.x, r.dvA.z);
+      this.kick(0, Math.min(0.05, loss * 0.004) * -side, loss * 0.002);
+      if (r.closing > 1.2) {
+        const loc = toLocal(body, c.p);
+        const zone = zoneAt(loc.u, loc.s);
+        const res = this.damage.hit({ zone, energy: r.crush, otherZone: 'sideL', slide: tanSpeed, jn: r.jn });
+        if (res.changes.length || res.puncture) this.refreshDamage(null);
+        this.lastCrash = this.lastCrashAny = { kind: 'BARRIER_WALL_HIT', zone, jn: r.jn, dv: loss, energy: r.crush, peakG: r.peakG, parts: res.changes.map((x) => `${x.part} ${Math.round(x.to * 100)}%`), puncture: res.puncture, t: this.simTime };
+        this.registerImpact(impactFromContact('BARRIER_WALL_HIT', loss, r.crush, r.jn, r.peakG), Math.min(0.6, loss / 10), c.p);
+        this.sparkAt(c.p, Math.min(200, 10 + r.energy / 400), body);
+      }
+    }
+  }
+
+  /** Atualiza o dano visível (peças tortas/soltas, pneus) de um carro; peça solta vira detrito. */
+  private refreshDamage(b: BotView | null): void {
+    if (!b) {
+      this.car.setDamage(this.damage, (p, deb) => this.spawnDebris(deb, this.car.group, { x: Math.sin(this.state.heading) * this.state.speed, z: Math.cos(this.state.heading) * this.state.speed }, p));
+      return;
+    }
+    const looks = b.looks;
+    const main = looks[looks.length - 1];
+    for (const l of looks) l.apply(b.dmg, l === main ? (p, deb) => this.spawnDebris(deb, b.group, { x: Math.sin(b.group.rotation.y) * b.car.speed, z: Math.cos(b.group.rotation.y) * b.car.speed }, p) : undefined);
+  }
+
+  private spawnDebris(deb: THREE.Object3D, car: THREE.Object3D, v: Vec2, part: VisualPart): void {
+    if (part.startsWith('wheel')) return; // roda presa pelo cabo de segurança: não sai voando
+    car.updateMatrixWorld(true);
+    deb.applyMatrix4(car.matrixWorld);
+    const up = part.startsWith('mirror') ? 1.5 : 3;
+    this.debris.add(deb, new THREE.Vector3(v.x * 0.75 + (Math.random() - 0.5) * 6, up + Math.random() * 3, v.z * 0.75 + (Math.random() - 0.5) * 6), car.position.y);
+  }
+
+  /** Detritos e dano dos rivais (vazamento, ritmo) e queda dos carros lançados, a cada passo. */
+  private crashStep(dt: number): void {
+    this.damage.step(dt);
+    this.leakTimer -= dt;
+    const refreshLeaks = this.leakTimer <= 0;
+    if (refreshLeaks) this.leakTimer = 0.25;
+    if (refreshLeaks && Object.values(this.damage.leak).some((x) => x > 0)) this.refreshDamage(null);
     for (const b of this.bots) {
-      let dd = b.car.dist - this.player.dist;
-      if (wrap) dd -= Math.round(dd / L) * L;
-      const dl = b.car.lateral - this.player.lateral;
-      if (Math.abs(dd) >= CAR_LEN || Math.abs(dl) >= CAR_WID) continue;
-      const penLong = CAR_LEN - Math.abs(dd); const penLat = CAR_WID - Math.abs(dl);
-      const fresh = this.contactCool <= 0;
-      if (penLat < penLong * 0.5) {
-        // lado a lado: separa e dá o empurrão lateral (roda com roda)
-        const push = penLat / 2 + 0.02; const side = dl >= 0 ? -1 : 1; // lado para onde o jogador é empurrado
-        this.state.x += s.left.x * side * push; this.state.z += s.left.z * side * push;
-        b.car.lateral -= side * push;
-        const closing = Math.abs(this.knockLat - b.knock) + Math.abs(this.state.speed - b.car.speed) * 0.08;
-        if (fresh) {
-          const J = THREE.MathUtils.clamp(1.6 + closing * 0.6 + penLat * 6, 1.6, 7);
-          this.knockLat = side * J * 0.55; b.knock = -side * J * 0.55;
-          // roda tocando na frente/atrás do centro gira o carro
-          const lever = THREE.MathUtils.clamp(dd / CAR_LEN, -1, 1);
-          this.knockYaw += side * lever * J * 0.12;
-          b.yawV += -side * -lever * J * 0.5;
-          this.kick(0.25, side * J * 0.01, 0);
-          this.camShake = Math.max(this.camShake, J / 12); hapticImpact(J / 9); // roda com roda: sente até o toque leve
-          if (J > 3) this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing + J * 0.5), J / 9);
-          this.contactCool = 0.18;
-        }
-        this.state.speed *= 0.993; b.car.speed *= 0.993;
-        if (this.state.speed > 10) this.scrape = Math.max(this.scrape, 0.6);
-      } else {
-        const ahead = dd > 0; // bot à frente: o jogador bate na traseira dele
-        const sep = penLong / 2 + 0.01;
-        if (ahead) { this.state.x -= s.tan.x * sep; this.state.z -= s.tan.z * sep; this.player.dist -= sep; this.along -= sep; b.car.dist += sep; }
-        else { this.state.x += s.tan.x * sep; this.state.z += s.tan.z * sep; this.player.dist += sep; this.along += sep; b.car.dist -= sep; }
-        const vRear = ahead ? this.state.speed : b.car.speed; const vFront = ahead ? b.car.speed : this.state.speed;
-        const closing = vRear - vFront;
-        if (closing > 0.3) {
-          const mid = (vRear + vFront) / 2;
-          const nRear = mid - E * closing / 2, nFront = mid + E * closing / 2;
-          if (ahead) { this.state.speed = nRear; b.car.speed = nFront; } else { b.car.speed = nRear; this.state.speed = nFront; }
-          if (fresh && closing > 2) {
-            // batida fora do eixo: o de trás é desviado, o da frente roda
-            const off = THREE.MathUtils.clamp(dl / CAR_WID, -1, 1) || (Math.random() - 0.5) * 0.2;
-            const a = Math.min(1, closing / 25);
-            if (ahead) {
-              this.knockLat += -off * closing * 0.12; this.knockYaw += off * a * 1.2;
-              b.knock += off * closing * 0.15; b.yawV += -off * a * 9;
-              this.kick(0.6 * a, 0, -0.06 * a);
-            } else {
-              this.knockLat += -off * closing * 0.15; this.knockYaw += off * a * 2.4; // levou por trás: roda
-              b.knock += off * closing * 0.1;
-              this.kick(0.5 * a, 0, 0.05 * a);
-            }
-            this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing), closing / 22);
-            this.contactCool = 0.25;
-          }
+      b.dmg.step(dt);
+      if (b.dmg.any) {
+        b.car.pace = b.basePace * b.dmg.paceMul;
+        if (refreshLeaks && Object.values(b.dmg.leak).some((x) => x > 0)) this.refreshDamage(b);
+      }
+      if (b.airY > 0) {
+        b.airVy -= 9.81 * dt; b.airY += b.airVy * dt;
+        if (b.airY <= 0) {
+          const vy = -b.airVy; b.airY = 0; b.airVy = 0;
+          if (vy > 2) { const E = 0.5 * EVO26.vehicle.mass * vy * vy; if (b.dmg.hit({ zone: 'floor', energy: E }).changes.length) this.refreshDamage(b); }
         }
       }
+      // rival empurrado contra o guard-rail
+      if (Math.abs(b.knock) > 1.5) {
+        const L = this.track.length; const d = ((b.car.dist % L) + L) % L;
+        const sm = this.track.samples[(Math.floor(d / this.step) + this.track.startIndex) % this.n];
+        const lim = Math.sign(b.car.lateral) > 0 ? sm.wallL - 1.0 : -(sm.wallR - 1.0);
+        if (Math.sign(b.knock) === Math.sign(b.car.lateral) && Math.abs(b.car.lateral) >= Math.abs(lim) - 0.05) {
+          const vn = Math.abs(b.knock); const E = 0.5 * EVO26.vehicle.mass * vn * vn * (1 - 0.01);
+          const res = b.dmg.hit({ zone: b.car.lateral > 0 ? 'sideL' : 'sideR', energy: E });
+          if (res.changes.length) this.refreshDamage(b);
+          b.car.lateral = lim; b.knock = -0.2 * b.knock; b.car.mistake = Math.max(b.car.mistake, 1.5);
+          const p = this.samplePose(b.car.dist, lim + Math.sign(lim) * 0.95);
+          this.sparkAt(p, Math.min(150, 10 + E / 300), { x: p.x, z: p.z, heading: 0, vx: 0, vz: 0, w: 0, m: 1, I: 1 });
+        }
+      }
+    }
+    // detrito atropelado: chute na peça, faísca, chance de furo
+    if (this.debris.count) {
+      const f = forwardOf(this.state.heading);
+      if (Math.abs(this.state.speed) > 8 && this.debris.runOver(this.state.x, this.state.z, f.x * this.state.speed, f.z * this.state.speed)) {
+        const corner = this.steerIn > 0 ? 'FR' : 'FL';
+        this.registerImpact(impactEvent('DEBRIS_WING_STRIKE', 3), 0.25);
+        if (this.damage.debrisStrike(corner)) { this.refreshDamage(null); this.say('puncture', `Passamos por cima de detrito, furo no pneu ${CORNER_NAME[corner]}!`, true, 10); }
+      }
+      for (const b of this.bots) {
+        if (b.car.speed < 8 || !b.group.visible) continue;
+        const p = b.group.position;
+        if (this.debris.runOver(p.x, p.z, Math.sin(b.group.rotation.y) * b.car.speed, Math.cos(b.group.rotation.y) * b.car.speed)) {
+          if (b.dmg.debrisStrike(Math.random() < 0.5 ? 'FL' : 'FR')) this.refreshDamage(b);
+        }
+      }
+    }
+  }
+
+  /** Painel de conferência (só com ?debug): números do último impacto e o dano por peça. */
+  private buildCrashHud(): void {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;right:8px;top:200px;z-index:50;font:12px/1.35 monospace;color:#fff;background:rgba(0,0,0,.62);padding:6px 9px;border-radius:4px;pointer-events:none;white-space:pre;max-width:46vw';
+    document.body.appendChild(d); this.crashHud = d;
+  }
+
+  private updateCrashHud(): void {
+    const d = this.crashHud; if (!d) return;
+    const c = this.lastCrashAny;
+    const dmg = Object.entries(this.damage.level).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join('  ');
+    const tyres = (Object.entries(this.damage.pressure) as [Corner, number][]).filter(([, v]) => v < 0.99).map(([k, v]) => `pneu ${k} ${Math.round(v * 100)}%`).join('  ');
+    const lines = c ? [
+      `IMPACTO ${c.kind}  zona ${c.zone}  (${(this.simTime - c.t).toFixed(1)} s atrás)`,
+      `jn ${Math.round(c.jn).toLocaleString('pt-BR')} N·s   Δv ${c.dv.toFixed(1)} m/s   E ${(c.energy / 1000).toFixed(1)} kJ   pico ${c.peakG.toFixed(1)} g`,
+      c.parts.length ? `peças: ${c.parts.join('  ')}` : 'peças: sem dano', c.puncture ? `FURO ${c.puncture}` : '',
+    ] : ['sem impactos'];
+    lines.push(`meu carro: ${dmg || 'inteiro'} ${tyres}`.trim(), `downforce ${Math.round(this.damage.downMul * 100)}%  aderência ${Math.round(this.damage.gripMul * 100)}%${this.airY > 0 ? `  NO AR ${this.airY.toFixed(2)} m` : ''}`);
+    d.textContent = lines.filter(Boolean).join('\n');
+  }
+
+  /**
+   * Batidas montadas para conferência (só com ?debug): coloca o primeiro rival junto do jogador
+   * com as velocidades do exemplo. Tipos: traseira, quina, lateral, roda, muro.
+   */
+  stageCrash(kind: 'traseira' | 'quina' | 'lateral' | 'roda' | 'muro' | 'levou' | 'rivais', botIndex = 0): void {
+    const b = this.bots[botIndex]; if (!b) return;
+    const v = 55;
+    // conserto para a próxima batida montada
+    this.damage.reset(); this.car.setDamage(null); b.dmg.reset(); b.looks.forEach((l) => l.reset());
+    this.airY = this.airVy = this.airPeak = 0; b.airY = b.airVy = 0; this.lastCrash = this.lastCrashAny = null;
+    const setPlayer = (lat: number, speed: number, yaw = 0) => {
+      const p = this.samplePose(this.player.dist, lat);
+      this.state = { ...this.state, x: p.x, z: p.z, heading: p.heading + yaw, speed, steer: 0 };
+      this.player.lateral = lat; this.knockLat = 0; this.knockYaw = 0;
+      const q = this.track.query(p.x, p.z, this.trackIndex); this.trackIndex = q.index; this.along = this.alongOf(q.index, p.x, p.z);
+    };
+    const setBot = (gap: number, lat: number, speed: number, knock = 0) => {
+      b.car.dist = this.player.dist + gap; b.car.lateral = lat; b.car.speed = speed; b.knock = knock; b.yaw = 0; b.yawV = 0;
+      b.pDist = b.car.dist; b.pLat = lat;
+    };
+    const lat0 = 0;
+    if (kind === 'traseira') { setPlayer(lat0, v + 20); setBot(14, lat0, v); }
+    else if (kind === 'quina') { setPlayer(lat0, v + 20); setBot(14, lat0 + 0.6, v); }
+    else if (kind === 'levou') { setPlayer(lat0, v); setBot(-14, lat0 + 0.5, v + 20); }
+    else if (kind === 'lateral') { setPlayer(lat0, v); this.knockLat = 6; setBot(0.8, lat0 + 2.7, v, -3); } // jogador fecha a porta em cima do rival
+    else if (kind === 'roda') { setPlayer(lat0, v + 9); setBot(4.6, lat0 + 1.58, v); } // roda dianteira 1,2 m atrás da traseira do outro
+    else if (kind === 'rivais') {
+      // dois rivais entre si, à frente do jogador: o de trás acerta a quina traseira do outro
+      const o = this.bots[botIndex + 1]; if (!o) return;
+      o.dmg.reset(); o.looks.forEach((l) => l.reset()); o.airY = o.airVy = 0;
+      setPlayer(lat0, v);
+      setBot(20, lat0 - 0.5, v + 25);
+      o.car.dist = this.player.dist + 29.5; o.car.lateral = lat0 - 0.5 + 0.7; o.car.speed = v; o.knock = 0; o.yaw = 0; o.yawV = 0; o.pDist = o.car.dist; o.pLat = o.car.lateral;
+    }
+    else if (kind === 'muro') {
+      setPlayer(0, 0);
+      const s = this.track.samples[this.trackIndex];
+      setPlayer(s.wallL - 2.4, 200 / 3.6, 15 * Math.PI / 180);
+      setBot(-60, 0, v);
     }
   }
 
@@ -1294,7 +1596,11 @@ export class RaceScene {
     let sparkRate = 0;
     if (this.onKerb && speed > 22) sparkRate += 260;
     if (this.braking && speed > 55) sparkRate += 70;
-    if (speed > 72) sparkRate += 30 * (0.5 + 0.5 * Math.sin(this.simTime * 3.1));
+    // prancha raspando: altura do assoalho pela compressão do downforce + ondulações (contact.plankScrape),
+    // faísca proporcional à potência de atrito μ·N·v; na freada o bico mergulha e encosta mais
+    const bump = 0.004 * (0.5 + 0.5 * Math.sin(this.simTime * 3.1)) + 0.003 * Math.max(0, Math.sin(this.simTime * 7.3 + 1)) + (this.braking && speed > 40 ? 0.004 : 0);
+    const plank = plankScrape(speed, bump, EVO26.vehicle.downforceK * this.damage.downMul);
+    sparkRate += plank.sparksPerSec;
     this.emitBurst(this.sparks, sparkRate, dt, () => {
       const f = socket('Socket_Skid_Sparks_Floor', this.tmp2);
       const p = local(f.x + (Math.random() - 0.5) * 0.9, f.y, f.z - 1.2 - Math.random() * 0.6); // blocos do assoalho, atrás do socket central
@@ -1314,13 +1620,16 @@ export class RaceScene {
     // batida: chuva de faíscas + estilhaços, som e rádio
     if (this.impactQueued > 0) {
       const a = Math.min(1, this.impactQueued);
-      for (let i = 0; i < 40 * a + 10; i++) {
-        const p = local((Math.random() - 0.5) * 1.6, 0.2 + Math.random() * 0.4, 1.5 + Math.random() * 0.8);
+      const at = this.impactAt; this.impactAt = null;
+      for (let i = 0; i < (at ? 12 : 40 * a + 10); i++) { // no ponto de contato a faísca já saiu (sparkAt); aqui só estilhaços
+        const p = at ? this.tmp.set(at.x + (Math.random() - 0.5) * 0.4, car.position.y + 0.2 + Math.random() * 0.3, at.z + (Math.random() - 0.5) * 0.4) : local((Math.random() - 0.5) * 1.6, 0.2 + Math.random() * 0.4, 1.5 + Math.random() * 0.8);
         this.tmpV.set((Math.random() - 0.5) * 10, 1 + Math.random() * 5, (Math.random() - 0.5) * 10).addScaledVector(forward, s.speed * 0.5);
         this.sparks.emit(p, this.tmpV, 0.3 + Math.random() * 0.5);
       }
       this.fx?.impact(a, this.impactKind);
-      this.camShake = Math.max(this.camShake, a > 0.35 ? a : a * 0.6); // toque leve também se sente, batida forte dá o tranco
+      // câmera estável: tranco só a partir de 8 g de pico (batida de verdade), proporcional ao pico
+      const g = this.lastImpact?.peakG ?? 0;
+      if (g >= 8) this.camShake = Math.max(this.camShake, THREE.MathUtils.clamp(0.25 + (g - 8) / 30, 0.25, 1));
       hapticImpact(a);
       if (a > 0.35) this.say('contact', 'Contato reportado. Verifica a sensação da asa dianteira e do assoalho.', true, 20);
       this.impactQueued = 0;
@@ -1357,10 +1666,12 @@ export class RaceScene {
     } else {
       // faíscas dos rivais em alta velocidade (assoalho raspando nas ondulações)
       for (const b of this.bots) {
-        if (b.car.speed < 68 || !b.group.visible || b.group.position.distanceToSquared(cam) > 120 * 120) continue;
+        if (b.car.speed < 40 || !b.group.visible || b.group.position.distanceToSquared(cam) > 120 * 120) continue;
+        const bp = plankScrape(b.car.speed, 0.004 * (0.5 + 0.5 * Math.sin(this.simTime * 2.3 + b.car.dist)) + 0.003 * Math.max(0, Math.sin(this.simTime * 6.1 + b.car.dist * 0.7)), EVO26.vehicle.downforceK * b.dmg.downMul);
+        if (bp.sparksPerSec <= 0) continue;
         b.group.updateMatrixWorld();
         const fw = new THREE.Vector3(Math.sin(b.group.rotation.y), 0, Math.cos(b.group.rotation.y));
-        this.emitBurst(this.sparks, 35 * (0.5 + 0.5 * Math.sin(this.simTime * 2.3 + b.car.dist)), dt, () => {
+        this.emitBurst(this.sparks, bp.sparksPerSec * 0.6, dt, () => {
           const p = b.group.localToWorld(this.tmp.set((Math.random() - 0.5) * 0.9, 0.03, -1.3));
           this.tmpV.copy(fw).multiplyScalar(b.car.speed * 0.5); this.tmpV.y = 0.5 + Math.random() * 2;
           this.sparks.emit(p, this.tmpV, 0.3 + Math.random() * 0.3);
@@ -1368,6 +1679,7 @@ export class RaceScene {
       }
     }
     this.sparks.update(dt); this.smoke.update(dt);
+    this.debris.update(dt);
     this.leaves?.update(dt, cam, this.simTime);
     this.updateHeli(dt);
     this.birds?.update(dt, this.simTime);
@@ -1511,11 +1823,12 @@ export class RaceScene {
     const rz = near ? this.prevZ + (s.z - this.prevZ) * alpha : s.z;
     const rh = near ? this.prevHeading2 + dh * alpha : s.heading;
     const elv = this.track.elevAt(this.along);
-    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave), rz);
+    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) + this.airY, rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
     const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.025 * Math.min(1, Math.abs(s.speed) / 30) : 0;
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
-    this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
+    const airPitch = this.airY > 0 && this.airPeak > 0 ? -0.14 * Math.min(1, this.airY / Math.max(0.2, this.airPeak)) : 0; // no ar o bico sobe (lançado pela roda de trás do outro)
+    this.car.group.rotation.set(this.pitch + this.kPitch + airPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
     this.car.update(-s.steer, s.distance, -this.steerIn);
@@ -1534,7 +1847,7 @@ export class RaceScene {
       const rawLat = jump ? 0 : (b.car.lateral - b.pLat) / this.fixedDt;
       b.latVel += (rawLat - b.latVel) * Math.min(1, frameDt * 6);
       const be = this.track.elevAt(dist + this.track.samples[this.track.startIndex].dist);
-      b.group.position.set(p.x, be.y, p.z);
+      b.group.position.set(p.x, be.y + b.airY, p.z);
       b.group.rotation.x = -Math.atan(be.grade);
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
@@ -1678,6 +1991,7 @@ export class RaceScene {
       };
       this.lastTel = tel;
       this.opts.onTelemetry(tel);
+      this.updateCrashHud();
     }
 
     this.adaptResolution(frameDt);

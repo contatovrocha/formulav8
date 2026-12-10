@@ -24,6 +24,8 @@ export interface SurfaceEnv {
   downMul?: number;
   /** Eficiência do freio pela temperatura dos discos (1 = janela ideal). */
   brakeMul?: number;
+  /** Limite de esterço (1 = normal; asa dianteira quebrada = carro sai de frente). */
+  steerMul?: number;
 }
 
 export interface VehicleModel {
