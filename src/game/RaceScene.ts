@@ -139,6 +139,8 @@ export class RaceScene {
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
   private maxPixelRatio = 1;
+  private minPixelRatio = 1;
+  private slowWindows = 0;
   private pixelRatio = 1;
   private fpsTime = 0;
   private fpsFrames = 0;
@@ -246,7 +248,10 @@ export class RaceScene {
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
     this.mobile = mobile;
-    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.5);
+    // teto 2× (telas retina/celular ficam nítidas) e piso 1,25×: abaixo disso a imagem esticada
+    // ficava serrilhada, com cara de jogo antigo
+    this.maxPixelRatio = lite ? 1 : Math.min(window.devicePixelRatio, 2);
+    this.minPixelRatio = lite ? 1 : Math.min(this.maxPixelRatio, 1.25);
     this.pixelRatio = this.maxPixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -746,8 +751,10 @@ export class RaceScene {
     if (this.fpsTime < 1.5) return;
     const fps = this.fpsFrames / this.fpsTime; this.fpsTime = 0; this.fpsFrames = 0;
     let next = this.pixelRatio;
-    if (fps < 50) next = Math.max(this.mobile ? 0.85 : Math.min(1, this.maxPixelRatio), this.pixelRatio - 0.15); // prioriza fluidez
-    else if (fps > 58.5) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
+    // só baixa depois de duas janelas lentas seguidas (um engasgo de carregamento não derruba a nitidez)
+    this.slowWindows = fps < 48 ? this.slowWindows + 1 : 0;
+    if (this.slowWindows >= 2) { next = Math.max(this.minPixelRatio, this.pixelRatio - 0.125); this.slowWindows = 0; }
+    else if (fps > 57) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
     if (next !== this.pixelRatio) {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);

@@ -79,6 +79,7 @@ function mergeByMaterial(group: THREE.Group): void {
 }
 
 const DARK_LED = new THREE.Color(0x15181d);
+const SCREEN_SCALE = 2; // tela do volante desenhada em 512×310 e gravada no dobro
 
 export class CarModel {
   readonly group = new THREE.Group();
@@ -323,10 +324,12 @@ export class CarModel {
 
     // volante
     const canvas = document.createElement('canvas');
-    canvas.width = 512; canvas.height = 310;
+    canvas.width = 512 * SCREEN_SCALE; canvas.height = 310 * SCREEN_SCALE; // tela nítida de perto
     this.screenCtx = canvas.getContext('2d')!;
     this.screenTex = new THREE.CanvasTexture(canvas);
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
+    this.screenTex.anisotropy = 8;
+    this.screenCtx.setTransform(SCREEN_SCALE, 0, 0, SCREEN_SCALE, 0, 0); // desenho continua em 512×310
     const wheel = new THREE.Group();
     // baixo, dentro do cockpit (borda em y ≈ 0,66, abertura até z 0,53): o topo do volante
     // fica na altura da borda e a pista à frente fica livre; na câmera aparece só a parte de cima
