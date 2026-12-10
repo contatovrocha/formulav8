@@ -44,6 +44,40 @@ const W_FRONT = 0.365;
 const W_REAR = 0.405;
 export const TYRE_RADIUS = 0.36;
 
+/**
+ * Junta as malhas de um grupo estático que usam o mesmo material numa só (o cockpit tem ~150
+ * peças: eram ~150 chamadas de desenho por quadro, o que derrubava o fps e a resolução dinâmica).
+ * Peças com material próprio (LEDs, tela) ou com filhos ficam como estão.
+ */
+function mergeByMaterial(group: THREE.Group): void {
+  group.updateMatrixWorld(true);
+  const inv = group.matrixWorld.clone().invert();
+  const by = new Map<THREE.Material, THREE.Mesh[]>();
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh && !o.children.length && !Array.isArray(o.material)) {
+      const l = by.get(o.material) ?? []; l.push(o); by.set(o.material, l);
+    }
+  });
+  for (const [mat, list] of by) {
+    if (list.length < 2) continue;
+    const geos = list.map((m) => {
+      let g = (m.geometry as THREE.BufferGeometry);
+      g = g.index ? g.toNonIndexed() : g.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.morphAttributes = {};
+      return g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    });
+    const merged = mergeGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    for (const m of list) m.removeFromParent();
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+}
+
 const DARK_LED = new THREE.Color(0x15181d);
 
 export class CarModel {
@@ -432,9 +466,9 @@ export class CarModel {
     // interior: carbono acetinado (sem verniz espelhado) e alcantara preto. Vistos de lado, quase
     // rasantes, materiais brilhantes refletiam o céu e deixavam o cockpit todo cinza
     const ct = carbonTextures();
-    const weave = { map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.45, 0.45) };
-    const gloss = this.interior(this.mat(new THREE.MeshPhysicalMaterial({ color: 0x5c6067, ...weave, roughness: 0.4, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 0.35 })));
-    const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x4c5056, ...weave, roughness: 0.7, metalness: 0, envMapIntensity: 0.18 })));
+    // leve para a placa de vídeo: sem verniz (clearcoat) nem mapa de relevo nas peças pequenas
+    const gloss = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x5c6067, map: ct.map, roughness: 0.32, metalness: 0, envMapIntensity: 0.3 })));
+    const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x4c5056, map: ct.map, roughness: 0.7, metalness: 0, envMapIntensity: 0.18 })));
     const alcantara = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 1, envMapIntensity: 0.06 })));
     const screen = this.mat(new THREE.MeshBasicMaterial({ map: this.screenTex, toneMapped: false, side: THREE.DoubleSide }));
     this.screenTex.flipY = false; // UV do glTF
@@ -446,12 +480,12 @@ export class CarModel {
       const n = m.name;
       const g = o.geometry as THREE.BufferGeometry;
       if (!g.attributes.uv && g.attributes.normal) {
-        // uv por projeção em caixa (os scripts não desdobram UV): trama de ~6 mm em qualquer peça
+        // uv por projeção em caixa (os scripts não desdobram UV): trama de ~8 mm em qualquer peça (mais fina cintilava)
         const p = g.attributes.position, nr = g.attributes.normal, uv = new Float32Array(p.count * 2);
         for (let i = 0; i < p.count; i++) {
           const ax = Math.abs(nr.getX(i)), ay = Math.abs(nr.getY(i)), az = Math.abs(nr.getZ(i));
           const [a, b] = ax >= ay && ax >= az ? [p.getZ(i), p.getY(i)] : ay >= az ? [p.getX(i), p.getZ(i)] : [p.getX(i), p.getY(i)];
-          uv[i * 2] = a * 1.9; uv[i * 2 + 1] = b * 1.9;
+          uv[i * 2] = a * 1.3; uv[i * 2 + 1] = b * 1.3;
         }
         g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
@@ -493,6 +527,7 @@ export class CarModel {
         num.position.set(-0.0017, 0, 0); num.rotation.y = -Math.PI / 2;
         badge.add(num);
       }
+      mergeByMaterial(face);
       this.steeringSpin.add(face);
       this.basicWheel.visible = false;
     }
@@ -506,6 +541,7 @@ export class CarModel {
     const skip = (n: string) => n.startsWith('EVO26_Headrest') || n.startsWith('EVO26_Cockpit_SideWall');
     for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !skip(c.name)) parts.add(c.clone(true));
     dress(parts);
+    mergeByMaterial(parts);
     parts.visible = !this.helmet.visible;
     this.group.add(parts);
     this.cockpitParts = parts;

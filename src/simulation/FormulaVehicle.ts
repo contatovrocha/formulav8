@@ -119,7 +119,7 @@ export class FormulaVehicle implements VehicleModel {
     if (speed < -0.05) { gear = -1; rpm = 5000 + absV * 600; }
     else if (speed > 0.3 || throttle > 0) ({ gear, rpm } = engineRpm(speed, throttle));
 
-    const slip = Math.min(1, scrub / 6 + (brake > 0.9 && absV > 20 ? 0.15 : 0));
+    const slip = Math.min(1, scrub / 10 + (brake > 0.9 && absV > 40 ? 0.1 : 0)); // menos cantada de pneu: só no limite de verdade
     return { x, z, heading, speed, steer, rpm, gear, distance: s.distance + speed * dt, slip };
   }
 }
