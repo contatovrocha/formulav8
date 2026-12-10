@@ -17,7 +17,7 @@ const RECT_R = PX(1126, 286, 1300, 354);
 export const FRAME_ASPECT = 1344 / 756;
 const FRAME_DIST = 0.9;
 /** Deslocamento da foto para baixo, em fração da largura da tela (alinha o horizonte da foto ao do jogo). */
-const FRAME_DROP = 0.052;
+const FRAME_DROP = 0; // a câmera do piloto agora é a calibrada pela própria foto
 
 export class PhotoCockpit {
   readonly mesh: THREE.Mesh;
