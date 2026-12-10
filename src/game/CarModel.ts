@@ -5,6 +5,7 @@ import { applyReal } from './realAssets';
 import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { carGlb, evoGlb, type EvoGlb } from './evoGlb';
+import { liveryCarbon, liveryDecals, liveryPaint } from './livery';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGlove, buildHalo } from './cockpitGeo';
 import { TyreSkin, patchRimSpin, tyreGeos } from './tyreVisual';
@@ -195,7 +196,8 @@ export class CarModel {
     const paint = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.color }), 'evo26_navy', { maps: false }));
     // pintura automotiva: base com reflexo nítido sob verniz espelhado (rugosidade alta espalhava o
     // céu numa névoa cinza e o carro parecia "projetado" na pista)
-    paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03;
+    // verniz suave: com verniz total e espelhado o carro parecia de brinquedo
+    paint.roughness = 0.36; paint.metalness = 0.06; paint.clearcoat = 0.45; paint.clearcoatRoughness = 0.12;
     // reflexo do céu na medida: com 0,55 o azul-marinho virava prata contra o sol baixo
     paint.envMapIntensity = 0.2;
     this.paintMat = paint;
@@ -211,7 +213,9 @@ export class CarModel {
     const ct = carbonTextures();
     const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35) }));
     applyPbr(carbon as THREE.MeshPhysicalMaterial, 'carbon_dark', { maps: false });
-    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6, envMapIntensity: 0.2 }));
+    (carbon as THREE.MeshPhysicalMaterial).color.multiplyScalar(0.6); // pretos mais pretos (sem véu cinza)
+    { const cb = carbon as THREE.MeshPhysicalMaterial; cb.roughness = Math.max(cb.roughness, 0.55); cb.clearcoat = Math.min(cb.clearcoat, 0.15); cb.clearcoatRoughness = 0.45; } // preto fosco
+    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.75, envMapIntensity: 0.1 }));
     const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false })); rubber.envMapIntensity = 0.12;
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
     const titanium = this.mat(new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.7, roughness: 0.35 }));
@@ -407,7 +411,7 @@ export class CarModel {
       }
     }
     } else {
-      this.fromGlb(src, { paint, accent: gold, carbon, dark, rubber, rim, titanium });
+      this.fromGlb(src, { paint, accent: gold, carbon, dark, rubber, rim, titanium }, look);
       // Halo novo (o do GLB completo é retirado em evoGlb.stripHalo): carenagem de carbono
       // envernizado e pés de titânio usinado; o LOD dos rivais mantém o Halo do arquivo
       if (!opts.lod) {
@@ -554,10 +558,11 @@ export class CarModel {
   }
 
   /** Monta o carro a partir das malhas do Blender, com os materiais deste CarModel. */
-  private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>): void {
+  private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>, look: CarLook): void {
     // carbono do GLB: trama fina e mais escura (como no render do Blender)
     const c0 = base.carbon as THREE.MeshPhysicalMaterial;
-    const carbon = this.mat(c0.clone()); carbon.color.set(0x34383e); carbon.roughness = 0.38; carbon.envMapIntensity = 0.55; carbon.normalScale.set(0.25, 0.25);
+    // preto de verdade: o carbono cinza-claro (0x34383e, reflexo 0,55) deixava o carro acinzentado
+    const carbon = this.mat(c0.clone()); carbon.color.set(0x15171a); carbon.roughness = 0.58; carbon.envMapIntensity = 0.22; carbon.normalScale.set(0.25, 0.25);
     const mats: Record<string, THREE.Material> = {
       ...base, carbon,
       sidewall: this.mat(new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.7, envMapIntensity: 0.12 })),
@@ -590,10 +595,37 @@ export class CarModel {
       });
       return c;
     };
-    this.group.add(take(src.body));
+    // pintura (amarelo/acento, frisos e marcas): materiais próprios só na carroceria e nos flaps
+    // (halo e retrovisores usam a pintura lisa)
+    const pc = new THREE.Color(look.color); const ac = new THREE.Color(look.accent ?? '#f4f4f2');
+    const evo = this.glbKey === 'evo';
+    const numColor = ac.getHSL({ h: 0, s: 0, l: 0 }).l > 0.55 ? (pc.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5 ? look.color : '#111318') : '#ffffff';
+    const dec = liveryDecals(look.sponsor, evo, evo ? '#0e1846' : numColor);
+    const stripe = evo ? new THREE.Color('#c8102e') : ac;
+    const livPaint = (rest?: THREE.Matrix4) => {
+      const m = this.mat((base.paint as THREE.MeshPhysicalMaterial).clone()); if (rest) m.userData.rest = rest;
+      liveryPaint(m, { accent: ac, stripe, number: look.number, decals: dec.paint, key: this.glbKey }); return m;
+    };
+    const livCarbon = (rest?: THREE.Matrix4) => {
+      const m = this.mat(carbon.clone()); if (rest) m.userData.rest = rest;
+      liveryCarbon(m, { number: look.number, decals: dec.carbon }); return m;
+    };
+    const bodyPaint = livPaint(); const bodyCarbon = livCarbon();
+    const dress = (root: THREE.Object3D) => {
+      this.group.updateMatrixWorld(true);
+      const inv = this.group.matrixWorld.clone().invert();
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const rel = inv.clone().multiply(o.matrixWorld);
+        const id = rel.equals(new THREE.Matrix4());
+        if (o.material === base.paint) o.material = id ? bodyPaint : livPaint(rel);
+        else if (o.material === carbon) o.material = id ? bodyCarbon : livCarbon(rel);
+      });
+    };
+    const bodyRoot = take(src.body); this.group.add(bodyRoot); dress(bodyRoot);
     this.buildMirrors(base.paint, carbon, mats.dark ?? base.dark);
-    if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); this.group.add(this.rearFlap); }
-    if (src.flaps.FrontFlap) { this.frontFlap = take(src.flaps.FrontFlap); this.group.add(this.frontFlap); }
+    if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); this.group.add(this.rearFlap); dress(this.rearFlap); }
+    if (src.flaps.FrontFlap) { this.frontFlap = take(src.flaps.FrontFlap); this.group.add(this.frontFlap); dress(this.frontFlap); }
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
       const w = src.wheels[k]; const cn = src.corners[k];
       if (!w) continue;
@@ -1237,6 +1269,8 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
     // rivais: PBR padrão (sem verniz/sheen), bem mais barato por pixel
     if (!(m instanceof THREE.MeshPhysicalMaterial)) return m;
     const c = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, metalness: m.metalness, roughness: m.map ? m.roughness : Math.max(0.2, m.roughness - 0.08), envMapIntensity: m.envMapIntensity, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
+    // pintura e marcas da equipe seguem no rival (geometria já assada no referencial do carro: uRest = identidade)
+    if (m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey) { c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; }
     cheap.push(c); return c;
   };
   order.forEach((m0, i) => {
