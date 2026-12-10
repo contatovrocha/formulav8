@@ -1140,7 +1140,7 @@ export class RaceScene {
     const k = 1 - Math.exp(-dt * 8);
     this.pitch += (THREE.MathUtils.clamp(-accel * 0.0006, -0.012, 0.028) - this.pitch) * k;
     this.roll += (THREE.MathUtils.clamp(lat * 0.0014, -0.045, 0.045) - this.roll) * k;
-    this.car.setDriverLoad(lat / 9.81);
+    this.car.setDriverLoad(lat / 9.81, accel / 9.81);
     const brakingHard = this.braking && s.speed > 8;
     this.brakeHeat += (brakingHard ? (s.speed / 85) * 1.7 * dt : 0) - this.brakeHeat * dt * (0.35 + Math.abs(s.speed) * 0.004);
     this.brakeHeat = THREE.MathUtils.clamp(this.brakeHeat, 0, 1.3);

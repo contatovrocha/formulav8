@@ -49,12 +49,12 @@ export const TYRE_RADIUS = 0.36;
  * peças: eram ~150 chamadas de desenho por quadro, o que derrubava o fps e a resolução dinâmica).
  * Peças com material próprio (LEDs, tela) ou com filhos ficam como estão.
  */
-function mergeByMaterial(group: THREE.Group): void {
+function mergeByMaterial(group: THREE.Group, keep: (o: THREE.Object3D) => boolean = () => false): void {
   group.updateMatrixWorld(true);
   const inv = group.matrixWorld.clone().invert();
   const by = new Map<THREE.Material, THREE.Mesh[]>();
   group.traverse((o) => {
-    if (o instanceof THREE.Mesh && !o.children.length && !Array.isArray(o.material)) {
+    if (o instanceof THREE.Mesh && !o.children.length && !Array.isArray(o.material) && !keep(o)) {
       const l = by.get(o.material) ?? []; l.push(o); by.set(o.material, l);
     }
   });
@@ -463,6 +463,12 @@ export class CarModel {
    * resolvido a cada quadro (IK de 2 ossos), luvas presas às empunhaduras do volante: as mãos giram
    * com o volante e os braços acompanham. O capacete inclina com a carga lateral (pescoço).
    */
+  private paddles: Partial<Record<'L' | 'R', { o: THREE.Object3D; x0: number; t: number }>> = {};
+  private lastGear = '';
+  /** Corpo do piloto (tronco e ombros) e o avanço sob frenagem (cinto segura: até ~3 cm). */
+  private body: { o: THREE.Object3D; z0: number }[] = [];
+  private bodyFwd = 0;
+  private headNod = 0;
   private driverArms: { shoulder: THREE.Vector3; glove: THREE.Object3D; upper: THREE.Mesh; fore: THREE.Mesh; side: number }[] = [];
   private headLean = 0;
   private buildDriver(): void {
@@ -473,9 +479,11 @@ export class CarModel {
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 6, 14), suit);
     torso.scale.set(1.15, 1, 0.75); torso.position.set(0, 0.44, 0.22); torso.rotation.x = -0.8; // ombros atrás e no alto, quadril à frente e embaixo
     this.group.add(torso);
+    this.body.push({ o: torso, z0: torso.position.z });
     const sh = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.3, 4, 12), suit);
     sh.rotation.z = Math.PI / 2; sh.position.set(0, 0.6, 0.06);
     this.group.add(sh);
+    this.body.push({ o: sh, z0: sh.position.z });
     const unitCyl = new THREE.CylinderGeometry(1, 0.85, 1, 12, 1);
     unitCyl.translate(0, 0.5, 0); // base na origem, cresce em +y
     for (const sx of [1, -1]) {
@@ -506,28 +514,38 @@ export class CarModel {
       const w = a.glove.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
       w.add(new THREE.Vector3(a.side * 0.01, -0.04, -0.045)); // punho: atrás e abaixo do centro da luva
       const L1 = 0.3, L2 = 0.28;
-      const d = w.clone().sub(a.shoulder); const dist = Math.min(d.length(), L1 + L2 - 1e-3);
+      const sh = a.shoulder.clone(); sh.z += this.bodyFwd;
+      const d = w.clone().sub(sh); const dist = Math.min(d.length(), L1 + L2 - 1e-3);
       const dir = d.clone().normalize();
       const cosA = (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist);
       const ang = Math.acos(THREE.MathUtils.clamp(cosA, -1, 1));
       const hint = new THREE.Vector3(a.side * 1, -0.7, -0.2);
       const n = hint.sub(dir.clone().multiplyScalar(hint.dot(dir))).normalize(); // direção do cotovelo ⟂ ao braço
-      const elbow = a.shoulder.clone().addScaledVector(dir, Math.cos(ang) * L1).addScaledVector(n, Math.sin(ang) * L1);
+      const elbow = sh.clone().addScaledVector(dir, Math.cos(ang) * L1).addScaledVector(n, Math.sin(ang) * L1);
       const place = (m: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3) => {
         const v = to.clone().sub(from);
         m.position.copy(from);
         m.quaternion.setFromUnitVectors(up, v.clone().normalize());
         m.scale.y = v.length();
       };
-      place(a.upper, a.shoulder, elbow);
+      place(a.upper, sh, elbow);
       place(a.fore, elbow, w);
     }
   }
 
-  /** Carga lateral (g) para o pescoço: o capacete inclina para fora da curva, até ~9°. */
-  setDriverLoad(latG: number): void {
+  /**
+   * Cargas no corpo (g): a lateral inclina o capacete para fora da curva (até ~9°); a longitudinal
+   * joga tronco, ombros e cabeça à frente na frenagem (o cinto segura: até ~3 cm) e para trás,
+   * contra o encosto, na aceleração (~1 cm). Os braços seguem pelo IK, com as mãos no volante.
+   */
+  setDriverLoad(latG: number, longG = 0): void {
     this.headLean += (THREE.MathUtils.clamp(latG * 0.035, -0.16, 0.16) - this.headLean) * 0.15;
     this.helmet.rotation.z = this.headLean;
+    this.bodyFwd += (THREE.MathUtils.clamp(-longG * 0.007, -0.01, 0.03) - this.bodyFwd) * 0.12;
+    for (const b of this.body) b.o.position.z = b.z0 + this.bodyFwd;
+    this.headNod += (THREE.MathUtils.clamp(-longG * 0.025, -0.04, 0.1) - this.headNod) * 0.12;
+    this.helmet.rotation.x = this.headNod;
+    this.helmet.position.z = 0.18 + this.bodyFwd;
   }
 
   update(steerAngle: number, rollDistance: number, steerInput = 0): void {
@@ -636,7 +654,12 @@ export class CarModel {
         num.position.set(-0.0017, 0, 0); num.rotation.y = -Math.PI / 2;
         badge.add(num);
       }
-      mergeByMaterial(face);
+      // borboletas ficam fora da junção: recuam ao trocar marcha (direita sobe, esquerda reduz)
+      mergeByMaterial(face, (o) => /Paddle/.test(o.name));
+      for (const k of ['L', 'R'] as const) {
+        const pd = face.getObjectByName(`EVO26_SW_Paddle_Shift_${k}`);
+        if (pd) this.paddles[k] = { o: pd, x0: pd.position.x, t: 0 };
+      }
       this.steeringSpin.add(face);
       this.basicWheel.visible = false;
     }
@@ -727,6 +750,16 @@ export class CarModel {
   }
 
   updateDisplay(d: WheelDisplay): void {
+    // troca de marcha: a borboleta do lado recua ~4 mm e volta em ~120 ms (mola)
+    if (d.gear !== this.lastGear) {
+      const a = parseInt(this.lastGear, 10), b = parseInt(d.gear, 10);
+      if (this.lastGear && !Number.isNaN(a) && !Number.isNaN(b)) { const p = this.paddles[b > a ? 'R' : 'L']; if (p) p.t = performance.now(); }
+      this.lastGear = d.gear;
+    }
+    for (const p of Object.values(this.paddles)) {
+      const e = (performance.now() - p.t) / 120;
+      p.o.position.x = p.x0 - (e < 1 ? 0.004 * Math.sin(Math.PI * Math.min(1, e * 1.6)) * (1 - e) : 0);
+    }
     // LEDs físicos do volante do Blender: acendem com o rpm; no corte, todos piscam
     const n = this.cockpitLeds.length;
     const flash = d.rpmFrac > 0.97 && Math.floor(performance.now() / 90) % 2 === 0;
