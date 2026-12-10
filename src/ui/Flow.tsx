@@ -11,6 +11,8 @@ import type { CarSetup, TyreCompound } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { formatLap } from '../game/format';
 import { pointsFor, standings, type Championship } from '../career/weekend';
+import { playRevIn, stopRevIn } from '../game/audio/RevIn';
+import { COMPOUNDS } from '../simulation/tyres';
 
 export type Mode = 'quick' | 'champ' | 'practice';
 
@@ -97,8 +99,9 @@ const ink = (hex: string) => {
   return l > 0.62 ? '#111' : '#fff';
 };
 
-export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
+export function CarSelect({ team, number, driver, onChange, onNext, onBack, audio = null, volume = 0.7 }: {
   team: string; number: number; driver?: DriverProfile | null; onChange: (t: string) => void; onNext: () => void; onBack: () => void;
+  audio?: AudioContext | null; volume?: number;
 }) {
   const t = teamById(team);
   const i = TEAMS.indexOf(t);
@@ -159,7 +162,7 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
       </div>
       {/* o 3D fica fora do cartão animado: o canvas não é recriado a cada troca */}
       <div className="cs-stage" onPointerDown={onDown} onPointerUp={onUp}>
-        <CardStage look={look} dir={dir} />
+        <CardStage look={look} dir={dir} audio={audio} volume={volume} />
       </div>
       <div className="cs-info" style={{ ['--fg' as string]: fg }}>
         {stat('MOTOR', t.stats.motor)}
@@ -174,18 +177,23 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
   );
 }
 
-function CardStage({ look, dir }: { look: CarLook; dir: number }) {
+function CardStage({ look, dir, audio, volume }: { look: CarLook; dir: number; audio: AudioContext | null; volume: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const scene = useRef<ShowroomScene | null>(null);
   const init = useRef(look);
   const first = useRef(true);
+  const cur = useRef({ look, audio, volume });
+  cur.current = { look, audio, volume };
   useEffect(() => {
     let alive = true;
     void import('../game/ShowroomScene').then(({ ShowroomScene: S }) => {
       if (!alive || !ref.current) return;
-      scene.current = new S(ref.current, init.current, { view: 'card' });
+      const sc = new S(ref.current, init.current, { view: 'card' });
+      // o carro entra pela lateral roncando com o motor da própria equipe
+      sc.onEnter = (d) => { const c = cur.current; playRevIn(c.audio, c.look.model ?? 'fc', d, 0.75 * c.volume + 0.15); };
+      scene.current = sc;
     });
-    return () => { alive = false; scene.current?.dispose(); scene.current = null; };
+    return () => { alive = false; stopRevIn(); scene.current?.dispose(); scene.current = null; };
   }, []);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -235,7 +243,42 @@ const TYRES: { id: TyreCompound; label: string; color: string }[] = [
   { id: 'inter', label: 'INTER', color: '#1fbf6b' }, { id: 'wet', label: 'CHUVA', color: '#2a7de1' },
 ];
 
+const TYRE_NOTE: Record<TyreCompound, string> = {
+  soft: 'O mais rápido no seco. Esquenta logo e gasta cedo.',
+  mid: 'Equilíbrio entre ritmo e duração. A escolha segura.',
+  hard: 'Dura a corrida inteira. Precisa de giro para esquentar.',
+  inter: 'Pista úmida ou secando. Drena pouca água.',
+  wet: 'Chuva forte. Tira muita água, mas morre no seco.',
+};
+
+/** Pneu de lado (flanco com a faixa do composto e a roda), desenhado em SVG. */
+function TyreArt({ color, letter }: { color: string; letter: string }) {
+  return (
+    <svg viewBox="0 0 120 120" className="tyre-art" aria-hidden>
+      <circle cx="60" cy="60" r="57" fill="#0c0d10" />
+      
+      <circle cx="60" cy="60" r="48" fill="#17191d" />
+      <circle cx="60" cy="60" r="42" fill="none" stroke={color} strokeWidth="5" />
+      <path id={`arc-${letter}`} d="M60 60 m-51 0 a51 51 0 1 1 102 0 a51 51 0 1 1 -102 0" fill="none" />
+      <text fontSize="8" fontWeight="800" fill={color} fontFamily="Archivo, sans-serif" letterSpacing="2">
+        <textPath href={`#arc-${letter}`} startOffset="6%">FORMULA V8</textPath>
+      </text>
+      <text fontSize="8" fontWeight="800" fill={color} fontFamily="Archivo, sans-serif" letterSpacing="2">
+        <textPath href={`#arc-${letter}`} startOffset="56%">{letter}</textPath>
+      </text>
+      <circle cx="60" cy="60" r="31" fill="url(#rim)" />
+      <defs><radialGradient id="rim"><stop offset="0" stopColor="#5b616b" /><stop offset=".7" stopColor="#2a2e35" /><stop offset="1" stopColor="#14161a" /></radialGradient></defs>
+      {Array.from({ length: 10 }, (_, k) => {
+        const an = (k / 10) * Math.PI * 2;
+        return <line key={k} x1={60 + Math.cos(an) * 9} y1={60 + Math.sin(an) * 9} x2={60 + Math.cos(an) * 29} y2={60 + Math.sin(an) * 29} stroke="#0b0c0f" strokeWidth="3.2" />;
+      })}
+      <circle cx="60" cy="60" r="8" fill="#0b0c0f" stroke={color} strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 export function SetupScreen({ setup, onChange, onNext, onBack }: { setup: CarSetup; onChange: (s: CarSetup) => void; onNext: () => void; onBack: () => void }) {
+  const [fine, setFine] = useState(false);
   const slider = (key: 'frontWing' | 'rearWing' | 'brakeBias', label: string, left: string, right: string) => (
     <div className="slider">
       <div className="slider-top"><b>{label}</b><span>{Math.round(setup[key] * 100)}</span></div>
@@ -244,25 +287,53 @@ export function SetupScreen({ setup, onChange, onNext, onBack }: { setup: CarSet
       <div className="slider-ends"><small>{left}</small><small>{right}</small></div>
     </div>
   );
+  const c = COMPOUNDS[setup.tyre];
+  const tyreMeta = TYRES.find((t) => t.id === setup.tyre)!;
+  const bar = (label: string, v: number, txt?: string) => (
+    <div className="tq-bar"><label>{label}</label><i><em style={{ width: `${Math.round(Math.max(6, Math.min(100, v * 100)))}%`, background: c.color }} /></i><b>{txt ?? Math.round(v * 100)}</b></div>
+  );
+  const pick = (d: number) => { const i = TYRES.findIndex((t) => t.id === setup.tyre); onChange({ ...setup, tyre: TYRES[(i + d + TYRES.length) % TYRES.length].id }); };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') pick(-1); if (e.key === 'ArrowRight') pick(1); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  });
   return (
-    <Shell title="ACERTO DO CARRO" step="3/3" onBack={onBack} className="setup" action={<Next onClick={onNext} label="PRONTO" />}>
-      <div className="setup-grid">
-        <section>
-          {slider('frontWing', 'ASA DIANTEIRA', 'Reta', 'Curva')}
-          {slider('rearWing', 'ASA TRASEIRA', 'Reta', 'Curva')}
-          {slider('brakeBias', 'BALANÇO DE FREIO', 'Traseira', 'Dianteira')}
-          <button className="btn-ghost" onClick={() => onChange({ ...setup, frontWing: 0.5, rearWing: 0.5, brakeBias: 0.56 })}>PADRÃO</button>
-        </section>
-        <section>
-          <b className="sec-title">PNEUS</b>
-          <div className="tyres">
-            {TYRES.map((t) => (
-              <button key={t.id} className={setup.tyre === t.id ? 'on' : ''} onClick={() => onChange({ ...setup, tyre: t.id })}>
-                <i style={{ borderColor: t.color }}><em style={{ color: t.color }}>{t.label[0]}</em></i><span>{t.label}</span>
-              </button>
-            ))}
+    <Shell title="ESCOLHA OS PNEUS" step="3/3" onBack={onBack} className="setup" action={<Next onClick={onNext} label="PRONTO" />}>
+      <div className="setup2" style={{ ['--tc' as string]: c.color }}>
+        <div className="tyre-row" role="radiogroup" aria-label="Pneus">
+          {TYRES.map((t) => (
+            <button key={t.id} role="radio" aria-checked={setup.tyre === t.id} className={`tyre-card ${setup.tyre === t.id ? 'on' : ''}`} style={{ ['--c' as string]: t.color }}
+              onClick={() => onChange({ ...setup, tyre: t.id })}>
+              <TyreArt color={t.color} letter={t.label} />
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="tyre-info">
+          <div className="tq-head">
+            <span className="tag">COMPOSTO</span>
+            <h2 style={{ color: tyreMeta.color === '#f4f4f2' ? '#fff' : tyreMeta.color }}>{c.label}</h2>
+            <p>{TYRE_NOTE[setup.tyre]}</p>
           </div>
-          <p className="setup-hint">Pista seca: macio é o mais rápido.</p>
+          <div className="tq-bars">
+            {bar('ADERÊNCIA NO SECO', (c.grip - 0.8) / 0.25)}
+            {bar('NA CHUVA', (c.grip * c.wetGrip - 0.68) / 0.36)}
+            {bar('DURABILIDADE', 0.6 / c.wear)}
+            {bar('JANELA IDEAL', (c.window - 50) / 70, `${c.window} °C`)}
+          </div>
+        </div>
+        <section className={`fine ${fine ? 'open' : ''}`}>
+          <button className="fine-head" onClick={() => setFine((f) => !f)} aria-expanded={fine}>
+            AJUSTE FINO <small>asas e freio</small> <ChevronRight size={16} className="chev" />
+          </button>
+          {fine && (
+            <div className="fine-body">
+              {slider('frontWing', 'ASA DIANTEIRA', 'Reta', 'Curva')}
+              {slider('rearWing', 'ASA TRASEIRA', 'Reta', 'Curva')}
+              {slider('brakeBias', 'BALANÇO DE FREIO', 'Traseira', 'Dianteira')}
+              <button className="btn-ghost" onClick={() => onChange({ ...setup, frontWing: 0.5, rearWing: 0.5, brakeBias: 0.56 })}>PADRÃO</button>
+            </div>
+          )}
         </section>
       </div>
     </Shell>
@@ -287,7 +358,7 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
           </div>
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(1)} aria-label="Próximo"><ChevronRight /></button>}
         </div>
-        <TrackMap layout={event.layout} />
+        <Track3D layout={event.layout} night={night} />
         {onNight && (
           <div className="seg day-night">
             <button className={!night ? 'on' : ''} onClick={() => onNight(false)}><Sun size={15} /> DIA</button>
@@ -308,6 +379,27 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
 }
 
 // --------------------------------------------------------------------- traçado
+/** Pista em 3D vista de cima com o ponto neon dando a volta (tela da etapa). */
+export function Track3D({ layout, night }: { layout: LayoutId; night: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let alive = true; let prev: { dispose: () => void } | null = null;
+    void import('../game/TrackPreview').then(({ TrackPreview }) => {
+      if (!alive || !ref.current) return;
+      prev = new TrackPreview(ref.current, layout, night);
+    });
+    return () => { alive = false; prev?.dispose(); };
+  }, [layout, night]);
+  const pts = LAYOUTS[layout];
+  let len = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  return (
+    <div className="track3d">
+      <div className="track3d-canvas" ref={ref} />
+      <span>{(len / 1000).toFixed(2).replace('.', ',')} km</span>
+    </div>
+  );
+}
+
 export function TrackMap({ layout }: { layout: LayoutId }) {
   const pts = LAYOUTS[layout];
   const xs = pts.map((p) => p[0]); const zs = pts.map((p) => p[1]);

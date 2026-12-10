@@ -35,7 +35,7 @@ const BANDS = [
 ] as const;
 
 const cache = new Map<string, Promise<AudioBuffer | null>>();
-function loadBuffer(ctx: BaseAudioContext, name: string): Promise<AudioBuffer | null> {
+export function loadBuffer(ctx: BaseAudioContext, name: string): Promise<AudioBuffer | null> {
   const key = name;
   if (!cache.has(key)) {
     cache.set(key, fetch(`./audio/engine-${name}.wav`)

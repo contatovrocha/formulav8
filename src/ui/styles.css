@@ -771,3 +771,84 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 @media (max-height:500px){ .hero h1 b{font-size:clamp(32px,9vh,52px)} .hero h1 .outline{font-size:clamp(20px,5.5vh,32px)} }
 .topbar{padding-right:clamp(22px,14vw,190px)}
 @media (max-height:860px) and (min-width:901px){ .hero-stats{display:none} }
+
+/* ===== ACERTO: foco nos pneus (tela inteira, sem painel pela metade) ===== */
+.setup .flow-body{overflow:auto}
+.setup2{min-height:100%;max-width:1180px;margin:0 auto;padding:1vh 22px 18px;display:grid;grid-template-columns:1fr;grid-template-rows:auto auto auto;gap:clamp(10px,2.4vh,26px);align-content:center}
+.tyre-row{display:grid;grid-template-columns:repeat(5,1fr);gap:clamp(8px,1.6vw,22px)}
+.tyre-card{--c:#fff;position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;background:linear-gradient(180deg,#141822,#0a0c11);border:1px solid var(--line);padding:clamp(10px,2vh,22px) 8px 14px;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);transition:transform .25s,background .25s,box-shadow .25s}
+.tyre-card .tyre-art{width:clamp(70px,12vw,150px);height:auto;transition:transform .5s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 10px 16px #000a)}
+.tyre-card span{font:italic 900 clamp(12px,1.3vw,17px) Archivo;letter-spacing:1px;color:#c9ced6}
+.tyre-card:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c);opacity:.25;transition:opacity .25s}
+.tyre-card:hover{transform:translateY(-3px)}
+.tyre-card.on{background:radial-gradient(ellipse at 50% 35%,color-mix(in srgb,var(--c) 28%,transparent),#0b0e14 70%);border-color:color-mix(in srgb,var(--c) 70%,transparent);transform:translateY(-6px)}
+.tyre-card.on .tyre-art{transform:rotate(-40deg) scale(1.06)}
+.tyre-card.on span{color:#fff}
+.tyre-card.on:after{opacity:1;height:4px}
+.tyre-info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(14px,3vw,40px);align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--tc);padding:clamp(12px,2.2vh,22px) clamp(14px,2.4vw,28px)}
+.tq-head h2{margin:8px 0 6px;font:italic 900 clamp(34px,5vw,64px)/.9 Archivo,sans-serif;letter-spacing:-1px}
+.tq-head p{margin:0;color:#c9ced6;font-size:13px;max-width:360px}
+.tq-bars{display:flex;flex-direction:column;gap:10px}
+.tq-bar{display:grid;grid-template-columns:150px 1fr 64px;gap:12px;align-items:center}
+.tq-bar label{font:600 9.5px Archivo;letter-spacing:1.5px;color:var(--muted)}
+.tq-bar i{height:6px;background:#ffffff12;display:block;clip-path:polygon(3px 0,100% 0,calc(100% - 3px) 100%,0 100%)}
+.tq-bar em{display:block;height:100%;transition:width .4s}
+.tq-bar b{font:italic 900 16px 'Barlow Condensed';text-align:right}
+.fine{background:#0b0e14;border:1px solid var(--line)}
+.fine-head{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;padding:12px 16px;font:italic 900 13px Archivo;letter-spacing:1px;color:#fff;text-align:left}
+.fine-head small{font:500 11px Poppins;color:var(--muted);font-style:normal;letter-spacing:0}
+.fine-head .chev{margin-left:auto;transition:transform .2s}
+.fine.open .chev{transform:rotate(90deg)}
+.fine-body{display:grid;grid-template-columns:repeat(3,1fr) auto;gap:18px 28px;align-items:end;padding:4px 16px 16px}
+.fine-body .btn-ghost{align-self:end}
+@media (max-width:900px) and (orientation:portrait){
+  .tyre-row{grid-template-columns:repeat(5,1fr);gap:6px}
+  .tyre-card{padding:8px 2px 10px;gap:6px}
+  .tyre-card .tyre-art{width:100%}
+  .tyre-card span{font-size:10px;letter-spacing:0}
+  .tyre-info{grid-template-columns:1fr}
+  .tq-bar{grid-template-columns:110px 1fr 54px;gap:8px}
+  .fine-body{grid-template-columns:1fr}
+  .setup2{align-content:start;padding-top:4px}
+}
+@media (max-height:500px){
+  .setup2{grid-template-columns:1.1fr 1fr;grid-template-rows:auto auto;align-content:start;gap:8px;padding:0 14px 8px}
+  .tyre-row{grid-column:1/-1}
+  .tyre-card{padding:6px 4px 8px;gap:4px;flex-direction:row;justify-content:center}
+  .tyre-card .tyre-art{width:42px}
+  .tyre-info{padding:8px 12px;gap:8px;grid-template-columns:1fr}
+  .tq-head h2{font-size:30px;margin:4px 0}
+  .tq-head p{display:none}
+  .tq-bars{gap:5px}
+  .fine-body{grid-template-columns:1fr 1fr}
+}
+/* etapa: pista 3D vista de cima */
+.track3d{position:relative;margin:12px auto 8px;width:min(560px,86vw);aspect-ratio:1.5;max-height:46vh;background:radial-gradient(ellipse at 50% 45%,#141a26,#06080c 75%);border:1px solid var(--line);
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
+.track3d-canvas{position:absolute;inset:0}
+.track3d-canvas canvas{display:block;width:100%!important;height:100%!important}
+.track3d span{position:absolute;right:12px;bottom:8px;font:italic 900 12px Archivo;letter-spacing:1px;color:#ff7a1a}
+@media (max-height:500px){ .track3d{grid-column:2;grid-row:1/span 4;margin:0;width:100%;max-height:62vh} }
+@media (max-width:900px) and (orientation:portrait){ .track3d{width:92vw} }
+.round-card{width:min(720px,94vw)}
+@media (max-height:500px){
+  .setup2{grid-template-columns:1fr;gap:6px}
+  .tyre-info{grid-template-columns:auto 1fr;gap:16px;padding:6px 12px}
+  .tq-head .tag{display:none}
+  .tq-head h2{font-size:26px;margin:0}
+  .tq-bars{gap:3px}
+  .tq-bar{grid-template-columns:120px 1fr 48px;gap:8px}
+  .tq-bar label{font-size:8px}
+  .tq-bar b{font-size:13px}
+  .fine-head{padding:7px 12px;font-size:11px}
+  .track3d{max-height:52vh;align-self:start}
+  .round .flow-body{padding-bottom:64px}
+}
+@media (max-height:500px){
+  .setup2{gap:4px;padding-bottom:0}
+  .tyre-card{padding:3px 4px 5px}
+  .tyre-card .tyre-art{width:34px}
+  .tq-bar i{height:4px}
+  .track3d{max-height:44vh}
+}
