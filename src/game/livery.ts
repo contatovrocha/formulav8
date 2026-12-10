@@ -10,7 +10,9 @@ import * as THREE from 'three';
 import type { BrandId } from './brands';
 
 /** Área coberta pelo mapa de cima (m, referencial do carro). */
-const X0 = -1.0, X1 = 1.0, Z0 = -2.75, Z1 = 3.0, PX = 256;
+const MOBILE = typeof navigator !== 'undefined' && (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (typeof window !== 'undefined' && window.innerWidth < 900));
+// celular: metade da resolução (¼ da memória de vídeo; na tela pequena as marcas seguem legíveis)
+const X0 = -1.0, X1 = 1.0, Z0 = -2.75, Z1 = 3.0, PX = MOBILE ? 128 : 256;
 export type Decal = { img: BrandId | 'num'; x: number; z: number; w: number; h: number; color?: string };
 
 /** Adesivos do EVO-26 na pintura (bico, sidepods, tampa amarela) e no carbono (asas). */
@@ -55,7 +57,20 @@ function load(id: string): Promise<HTMLImageElement> {
 }
 
 /** Mapa de cima: canvas com o topo = traseira e a direita = x positivo (lado esquerdo do piloto). */
+/**
+ * Um mapa por conjunto de adesivos + número: antes cada material (carroceria, cada flap, carro
+ * perto e longe) criava o seu, ~80 mapas de 512×1472 (≈ 316 MB de vídeo) no grid de 22 carros,
+ * o que derrubava o iPhone quando a câmera ia para a pista.
+ */
+const decalCache = new Map<string, THREE.CanvasTexture>();
 function decalMap(decals: Decal[], number: number): THREE.CanvasTexture {
+  const key = number + '|' + JSON.stringify(decals);
+  let t = decalCache.get(key);
+  if (!t) { t = drawDecalMap(decals, number); t.userData.shared = true; decalCache.set(key, t); }
+  return t;
+}
+
+function drawDecalMap(decals: Decal[], number: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = Math.round((X1 - X0) * PX); c.height = Math.round((Z1 - Z0) * PX);
   const g = c.getContext('2d')!;

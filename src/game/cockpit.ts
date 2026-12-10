@@ -3,8 +3,8 @@
  * volante multifuncional (tela OLED, 15 LEDs de rpm, botões, seletores, paddles), cinto de 6 pontos
  * com fivela de titânio, painel lateral e apoios de cabeça. Carregado só para o carro do jogador.
  */
+import { gltfLoader } from './gltf';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 let cache: THREE.Object3D | null = null;
 let pending: Promise<THREE.Object3D | null> | null = null;
@@ -12,7 +12,7 @@ let pending: Promise<THREE.Object3D | null> | null = null;
 export function loadCockpit(): Promise<THREE.Object3D | null> {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = new GLTFLoader().loadAsync('./models/cockpit.glb')
+    pending = gltfLoader().loadAsync('./models/cockpit.glb')
       .then((gltf) => {
         gltf.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.userData.shared = true; });
         return (cache = gltf.scene);
@@ -31,7 +31,7 @@ let photoPending: Promise<THREE.Object3D | null> | null = null;
  */
 export function loadPhotoCockpit(): Promise<THREE.Object3D | null> {
   if (!photoPending) {
-    photoPending = new GLTFLoader().loadAsync('./models/cockpit_photo.glb')
+    photoPending = gltfLoader().loadAsync('./models/cockpit_photo.glb')
       .then((gltf) => {
         gltf.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.userData.shared = true; });
         return gltf.scene;

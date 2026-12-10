@@ -14,8 +14,8 @@
  * Faixas da uv (do Blender; o glTF guarda v' = 1 − v): flanco de fora em [0,1], flanco de dentro com
  * u + 2, banda com v + 2.
  */
+import { gltfLoader } from './gltf';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Compound } from '../simulation/tyres';
 
 export interface TyreGeos { F: THREE.BufferGeometry; R: THREE.BufferGeometry; F_lod: THREE.BufferGeometry; R_lod: THREE.BufferGeometry }
@@ -25,7 +25,7 @@ let pending: Promise<TyreGeos | null> | null = null;
 
 export function loadTyres(): Promise<TyreGeos | null> {
   if (geos) return Promise.resolve(geos);
-  pending ??= new GLTFLoader().loadAsync('./models/tyres.glb').then((gltf) => {
+  pending ??= gltfLoader().loadAsync('./models/tyres.glb').then((gltf) => {
     const out: Partial<Record<keyof TyreGeos, THREE.BufferGeometry>> = {};
     gltf.scene.traverse((o) => {
       if (!o.name.startsWith('Tyre_')) return;

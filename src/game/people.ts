@@ -3,8 +3,8 @@
  * (tools/blender/people.py → public/models/people.glb). O macacão, as faixas e o capacete/boné
  * recebem as cores da equipe de cada piloto; a geometria é compartilhada entre as instâncias.
  */
+import { gltfLoader } from './gltf';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 
 export type DriverPose = 'Stand' | 'Trophy' | 'Spray' | 'Wave' | 'Car' | 'Arms' | 'Fist';
@@ -17,7 +17,7 @@ let pending: Promise<PeopleGlb | null> | null = null;
 export function loadPeople(): Promise<PeopleGlb | null> {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = new GLTFLoader().loadAsync('./models/people.glb')
+    pending = gltfLoader().loadAsync('./models/people.glb')
       .then((gltf) => {
         const nodes: Record<string, THREE.Object3D> = {};
         for (const c of [...gltf.scene.children]) {

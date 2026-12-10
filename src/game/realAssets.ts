@@ -42,7 +42,7 @@ const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.072
 /** Carrega um HDRI equirretangular e prepara fundo, ambiente (sem o disco do sol) e o sol. */
 export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, opts: { golden?: boolean; small?: boolean } = {}): Promise<HdriSky> {
   const loader = new RGBELoader().setDataType(THREE.FloatType);
-  const tex = await loader.loadAsync(`${BASE}hdri/${name}.hdr`);
+  const tex = await loader.loadAsync(`${BASE}hdri/${opts.small ? '1k/' : ''}${name}.hdr`); // celular: versão 1K (~1,2 MB em vez de ~5 MB)
   tex.mapping = THREE.EquirectangularReflectionMapping;
   const img = tex.image as { data: Float32Array; width: number; height: number };
   let { data, width: W, height: H } = img;

@@ -4,6 +4,7 @@
  * dele (pintura da equipe, carbono com trama, discos que brilham, luz de chuva).
  * Enquanto o arquivo não chega (ou se falhar), o CarModel usa a geometria procedural.
  */
+import { gltfLoader } from './gltf';
 import { loadTyres } from './tyreVisual';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -101,7 +102,7 @@ export function loadEvoGlb(kind: 'full' | 'lod' = 'full'): Promise<EvoGlb | null
   if (!pending[kind]) {
     const url = `./models/${kind === 'full' ? 'evo26' : 'evo26-lod'}.glb`;
     // os pneus VR GRIP (tyres.glb) entram junto: o CarModel troca o pneu do carro por eles
-    pending[kind] = Promise.all([new GLTFLoader().loadAsync(url), loadTyres()])
+    pending[kind] = Promise.all([gltfLoader().loadAsync(url), loadTyres()])
       .then(([gltf]) => (cache[kind] = prep(gltf.scene, kind === 'full')))
       .catch((e) => { console.warn('EVO-26 GLB indisponível, usando modelo procedural', e); return null; });
   }

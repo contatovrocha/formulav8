@@ -10,9 +10,9 @@
  *  lago    lago e floresta, tempo fechado
  *  cidade  metrópole: arranha-céus, roda-gigante, cúpula, postes de luz (brilha à noite)
  */
+import { gltfLoader } from './gltf';
 import * as THREE from 'three';
 import LOOK from './look.json';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { LayoutId, TrackSample } from './Track';
 import { normalFromNoise, windowTexture } from './textures';
 
@@ -54,7 +54,7 @@ type Props = Record<string, THREE.Object3D>;
 let propsPromise: Promise<Props | null> | null = null;
 let propsCache: Props | null = null;
 export function loadProps(): Promise<Props | null> {
-  propsPromise ??= new GLTFLoader().loadAsync('./models/props.glb').then((g) => {
+  propsPromise ??= gltfLoader().loadAsync('./models/props.glb').then((g) => {
     const out: Props = {};
     for (const c of g.scene.children) out[c.name] = c;
     return (propsCache = out);
