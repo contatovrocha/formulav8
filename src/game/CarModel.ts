@@ -1229,6 +1229,12 @@ export class CarModel {
     this.screenTex.needsUpdate = true;
   }
 
+  /** Só o que precisa ser liberado depois (materiais, tela, pneus), sem segurar a malha na memória. */
+  disposer(): () => void {
+    const mats = [...this.materials], screen = this.screenTex, skin = this.tyreSkin;
+    return () => { for (const m of mats) { const mp = (m as THREE.MeshStandardMaterial).map; if (mp && !mp.userData.shared) mp.dispose(); m.dispose(); } screen.dispose(); skin.dispose(); };
+  }
+
   dispose(): void {
     this.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
     for (const m of this.materials) { const mp = (m as THREE.MeshStandardMaterial).map; if (mp && !mp.userData.shared) mp.dispose(); m.dispose(); }
@@ -1290,10 +1296,16 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
     const ranges: BakedRange[] = [];
     geos = order.map((m, mi) => {
       let at = 0;
-      const list = pieces.filter((p) => p.mat === m).map((p) => {
+      const mine = pieces.filter((p) => p.mat === m);
+      const withUv = mine.some((p) => !!p.geo.attributes.uv);
+      const list = mine.map((p) => {
         const o = p.src;
-        const g = (p.geo.index ? p.geo.toNonIndexed() : p.geo.clone()).applyMatrix4(p.m);
+        // malha indexada (antes ia para "sopa de triângulos": 3× a memória, ~270 MB nos 22 carros)
+        const g = p.geo.clone().applyMatrix4(p.m);
         for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        g.morphAttributes = {};
+        if (withUv && !g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        if (!g.index) { const c = g.attributes.position.count; const ix = c > 65535 ? new Uint32Array(c) : new Uint16Array(c); for (let k = 0; k < c; k++) ix[k] = k; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
         // faixa de vértices de cada peça danificável dentro da malha mesclada
         const part = partOf(o, full.group); const n = g.attributes.position.count;
         if (part) ranges.push({ mesh: mi, part, start: at, count: n });
@@ -1326,5 +1338,6 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
   });
   const damage = new BakedDamageLook(merged, bakedRanges.get(key) ?? []);
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
-  return { group, damage, tyres: full.tyreSkin, dispose: () => { damage.dispose(); cheap.forEach((c) => c.dispose()); full.dispose(); } };
+  const freeFull = full.disposer(); // o carro completo usado para montar não fica preso na memória
+  return { group, damage, tyres: full.tyreSkin, dispose: () => { damage.dispose(); cheap.forEach((c) => c.dispose()); freeFull(); } };
 }

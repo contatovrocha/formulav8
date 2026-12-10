@@ -26,6 +26,8 @@ const clock = (s: number | null) => {
 
 export interface IntroCard { position: number; name: string; team: string; time: string; color: string; number: number }
 
+const mobileDevice = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
+
 export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onRestart, settings, onSettings, audio, intro, title }: {
   session: SessionConfig; look: CarLook; bestLap: number | null; onBest: (t: number) => void; onExit: () => void;
   onFinish: (r: SessionResult) => void; onRestart: () => void; settings: Settings; onSettings: (s: Settings) => void;
@@ -38,6 +40,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   const [map, setMap] = useState<[number, number][]>([]);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [steerMode, setSteerMode] = useState<'wheel' | 'tilt'>('wheel');
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
   const cams: CameraMode[] = ['onboard', 'tcam', 'chase', 'tv', 'cockpit'];
@@ -52,7 +55,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   useEffect(() => {
     let alive = true;
     // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
-    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))])), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople()), import('../game/humans').then((m) => m.loadHumans())]).then(([{ RaceScene: Scene }]) => {
+    // se algo falhar (ou travar) no carregamento, mostra o motivo em vez de ficar no "carregando" para sempre
+    const slow = setTimeout(() => { if (alive && !raceRef.current) setLoadError('O carregamento está demorando mais que o normal.'); }, 60000);
+    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))], mobileDevice() ? [look.model].filter((x): x is string => !!x) : undefined)), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople()), import('../game/humans').then((m) => m.loadHumans())]).then(([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
         look, bestLap, session, quality: settings.quality, audio, volume: settings.volume, title,
@@ -70,8 +75,12 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       raceRef.current = game;
       setMap(game.minimap());
       setLoading(false);
-    });
-    return () => { alive = false; raceRef.current?.dispose(); raceRef.current = null; Object.assign(touchInput, { throttle: 0, brake: 0, steering: 0, analog: false }); };
+      setLoadError(null);
+    }).catch((e: unknown) => {
+      console.error('falha ao montar a corrida', e);
+      if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+    }).finally(() => clearTimeout(slow));
+    return () => { alive = false; clearTimeout(slow); raceRef.current?.dispose(); raceRef.current = null; Object.assign(touchInput, { throttle: 0, brake: 0, steering: 0, analog: false }); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
@@ -106,7 +115,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
     <div className={`race ${inIntro ? 'is-intro' : ''}`}>
       <div className="race-canvas" ref={mountRef} onClick={() => raceRef.current?.skipIntro()} />
       <RefOverlay />
-      {loading && <div className="loading"><V8Mark size={64} /><i /><small>CARREGANDO</small></div>}
+      {loading && <div className="loading"><V8Mark size={64} /><i />{loadError
+        ? <div className="load-error"><b>Não foi possível abrir a corrida</b><p>{loadError}</p><div><button onClick={() => location.reload()}>TENTAR DE NOVO</button><button onClick={onExit}>VOLTAR</button></div></div>
+        : <small>CARREGANDO</small>}</div>}
 
       {!inIntro && (
         <>

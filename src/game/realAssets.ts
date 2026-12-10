@@ -40,12 +40,24 @@ export interface HdriSky {
 const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /** Carrega um HDRI equirretangular e prepara fundo, ambiente (sem o disco do sol) e o sol. */
-export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, opts: { golden?: boolean } = {}): Promise<HdriSky> {
+export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, opts: { golden?: boolean; small?: boolean } = {}): Promise<HdriSky> {
   const loader = new RGBELoader().setDataType(THREE.FloatType);
   const tex = await loader.loadAsync(`${BASE}hdri/${name}.hdr`);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   const img = tex.image as { data: Float32Array; width: number; height: number };
-  const { data, width: W, height: H } = img;
+  let { data, width: W, height: H } = img;
+  if (opts.small && W > 1024) {
+    // celular: céu em 1024×512 (¼ da memória; na tela pequena não se vê diferença)
+    const f = W / 1024, w2 = 1024, h2 = Math.round(H / f), d2 = new Float32Array(w2 * h2 * 4);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let yy = Math.floor(y * f); yy < Math.min(H, Math.floor((y + 1) * f)); yy++) for (let xx = Math.floor(x * f); xx < Math.min(W, Math.floor((x + 1) * f)); xx++) {
+        const i = (yy * W + xx) * 4; r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+      }
+      const o = (y * w2 + x) * 4; d2[o] = r / n; d2[o + 1] = g / n; d2[o + 2] = b / n; d2[o + 3] = 1;
+    }
+    data = d2; W = w2; H = h2;
+  }
   const ch = data.length / (W * H); // 4 canais
   // sol = pixel mais forte; céu = média do hemisfério de cima sem o sol
   let best = 0, bi = 0, sum = 0, n = 0;
@@ -80,11 +92,14 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, o
   // ambiente: corta o disco do sol (o direcional cuida dele) e normaliza o brilho do céu
   const cap = skyAvg * 14;
   const norm = 1 / skyAvg;
-  const envData = new Float32Array(data.length);
+  // meia precisão: metade da memória e filtrável em todo aparelho (o iPhone não filtra float32,
+  // o ambiente saía preto/serrilhado)
+  const toH = THREE.DataUtils.toHalfFloat, one = toH(1);
+  const envData = new Uint16Array(data.length);
   for (let i = 0; i < data.length; i += ch) {
     const L = lum(data[i], data[i + 1], data[i + 2]);
     const k = (L > cap ? cap / L : 1) * norm; // ambiente já normalizado (vale para envMap explícito)
-    envData[i] = data[i] * k; envData[i + 1] = data[i + 1] * k; envData[i + 2] = data[i + 2] * k; envData[i + 3] = 1;
+    envData[i] = toH(Math.min(data[i] * k, 65000)); envData[i + 1] = toH(Math.min(data[i + 1] * k, 65000)); envData[i + 2] = toH(Math.min(data[i + 2] * k, 65000)); envData[i + 3] = one;
   }
   // fundo: o disco do sol fica forte (o bloom faz a coroa), mas sem os ~10⁴ da foto, que lavavam a tela
   const bgCap = skyAvg * 5;
@@ -99,7 +114,7 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, o
   bg.mapping = THREE.EquirectangularReflectionMapping; bg.colorSpace = THREE.LinearSRGBColorSpace;
   bg.magFilter = THREE.LinearFilter; bg.minFilter = THREE.LinearFilter; bg.flipY = tex.flipY; bg.needsUpdate = true;
   tex.dispose();
-  const envTex = new THREE.DataTexture(envData, W, H, THREE.RGBAFormat, THREE.FloatType);
+  const envTex = new THREE.DataTexture(envData, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
   envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.colorSpace = THREE.LinearSRGBColorSpace;
   envTex.magFilter = THREE.LinearFilter; envTex.minFilter = THREE.LinearFilter; envTex.flipY = true; envTex.needsUpdate = true;
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -140,6 +155,25 @@ function goldenGrade(data: Float32Array, W: number, H: number, ch: number, sun: 
 }
 
 // ------------------------------------------------------------------ texturas PBR
+/** Celular (mesmo critério da cena da corrida). */
+export const IS_MOBILE = typeof navigator !== 'undefined' && (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (typeof window !== 'undefined' && window.innerWidth < 900));
+
+/**
+ * No celular, foto maior que 1024 px é reduzida antes de ir para a placa: uma 2048² ocupa ~22 MB
+ * de memória de vídeo (com mipmaps), 4× a de 1024², e na tela do telefone não se vê diferença.
+ */
+export function fitForDevice<T extends THREE.Texture>(t: T, max = 1024): T {
+  const im = t.image as { width?: number; height?: number } | undefined;
+  if (!IS_MOBILE || !im?.width || !im.height || Math.max(im.width, im.height) <= max) return t;
+  const k = max / Math.max(im.width, im.height);
+  const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+  const ctx = c.getContext('2d'); if (!ctx) return t;
+  ctx.drawImage(im as CanvasImageSource, 0, 0, c.width, c.height);
+  (im as { close?: () => void }).close?.(); // ImageBitmap: solta a original já
+  t.image = c; t.needsUpdate = true;
+  return t;
+}
+
 const texCache = new Map<string, Promise<THREE.Texture>>();
 const texLoader = new THREE.TextureLoader();
 
@@ -152,7 +186,7 @@ export function realTexture(file: string, srgb: boolean): Promise<THREE.Texture>
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = 16; // o renderizador limita ao máximo da placa; chão nítido em ângulo rasante
       t.userData.shared = true;
-      return t;
+      return fitForDevice(t);
     });
     texCache.set(key, p);
   }

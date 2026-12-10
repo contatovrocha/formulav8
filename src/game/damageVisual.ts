@@ -230,6 +230,13 @@ export class BakedDamageLook {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(src.pos.slice(r.start * 3, (r.start + r.count) * 3), 3));
       if (src.nor) g.setAttribute('normal', new THREE.BufferAttribute(src.nor.slice(r.start * 3, (r.start + r.count) * 3), 3));
+      const index = this.meshes[r.mesh].geometry.index;
+      if (index) {
+        // malha indexada: só os triângulos da peça, com os índices rebaixados para o pedaço
+        const ix: number[] = []; const a = index.array; const end = r.start + r.count;
+        for (let k = 0; k + 2 < a.length; k += 3) if (a[k] >= r.start && a[k] < end && a[k + 1] >= r.start && a[k + 1] < end && a[k + 2] >= r.start && a[k + 2] < end) ix.push(a[k] - r.start, a[k + 1] - r.start, a[k + 2] - r.start);
+        g.setIndex(ix);
+      }
       const mesh = new THREE.Mesh(g, this.meshes[r.mesh].material); mesh.castShadow = true;
       grp.add(mesh);
     }

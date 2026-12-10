@@ -520,7 +520,7 @@ export class RaceScene {
     if (wb) {
       wb.label.visible = false;
       // carro do rival sem o piloto sentado (o boneco mesclado sai junto)
-      const empty = bakedCar(wb.look, true, false, wb.compound, true);
+      const empty = bakedCar(wb.look, true, this.mobile, wb.compound, true); // celular: só o LOD dos rivais foi carregado
       for (const k of ['near', 'far']) { const g = wb.group.userData[k] as THREE.Group | null; if (g) g.visible = false; }
       wb.group.userData.near = null; // sem troca de LOD daqui em diante
       wb.group.add(empty.group);
@@ -783,7 +783,7 @@ export class RaceScene {
    * ficarem na mesma exposição, e o pôr do sol não estourar.
    */
   private useHdri(key: keyof typeof HDRI_FOR, sky: THREE.Object3D, hemi: THREE.HemisphereLight, sunIntensity: number): void {
-    loadHdriSky(this.renderer, HDRI_FOR[key]).then((h) => {
+    loadHdriSky(this.renderer, HDRI_FOR[key], { small: this.mobile }).then((h) => {
       if (this.disposed) { h.texture.dispose(); h.env.dispose(); return; }
       this.scene.environment?.dispose();
       this.scene.environment = h.env;
@@ -830,7 +830,7 @@ export class RaceScene {
    * frente na reta principal. A troca acontece no meio da corrida (ou após 2 min de treino).
    */
   private prepareGoldenHour(day: HdriSky, sunIntensity: number): void {
-    loadHdriSky(this.renderer, 'kloppenheim_06_puresky', { golden: true }).then((gold) => {
+    loadHdriSky(this.renderer, 'kloppenheim_06_puresky', { golden: true, small: this.mobile }).then((gold) => {
       if (this.disposed) { gold.texture.dispose(); gold.env.dispose(); return; }
       const st = this.track.samples[this.track.startIndex].tan;
       // sol na direção em que se corre a reta principal (de frente para o piloto), a ~5° de altura
@@ -929,7 +929,8 @@ export class RaceScene {
       // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
       const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
       const far = bakedCar(op.look, !lite, true, compound);
-      const near = lite ? null : bakedCar(op.look, true, false, compound);
+      // celular: só a versão simplificada (a completa de 11 equipes somava ~125 MB de malha e o iPhone travava no carregamento)
+      const near = lite || this.mobile ? null : bakedCar(op.look, true, false, compound);
       const root = new THREE.Group(); root.add(far.group);
       if (near) { near.group.visible = false; root.add(near.group); }
       const baked = { group: root, dispose: () => { far.dispose(); near?.dispose(); } };
@@ -2002,7 +2003,10 @@ export class RaceScene {
     }
   }
 
-  private readonly render = (): void => {
+  private lastFrame = 0;
+  private readonly render = (now?: number): void => {
+    // teto de ~60 quadros/s: em monitor de 120/144 Hz a placa de vídeo desenhava o dobro à toa (ventoinha a mil)
+    if (now !== undefined) { const el = now - this.lastFrame, iv = 1000 / 60; if (el < iv - 1.5) return; this.lastFrame = el > 3 * iv ? now : now - (el % iv); }
     const frameDt = Math.min(this.clock.getDelta(), 0.05);
     if (this.post !== null && this.post !== 'flag') {
       if (!this.paused) this.cinematic(frameDt);

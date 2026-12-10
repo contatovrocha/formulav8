@@ -11,6 +11,7 @@
  * nas comemorações, e o cabelo só aparece quando o capacete sai da cabeça.
  */
 import * as THREE from 'three';
+import { fitForDevice } from './realAssets';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -51,7 +52,7 @@ function loadTex(loader: THREE.TextureLoader, name: string, srgb: boolean): Prom
     t.flipY = false; // UV do glTF
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 4;
-    return t;
+    return fitForDevice(t);
   });
 }
 

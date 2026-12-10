@@ -112,8 +112,9 @@ export function evoGlb(kind: 'full' | 'lod'): EvoGlb | null {
   return cache[kind] ?? null;
 }
 
-export function preloadEvo(models: string[] = []): Promise<unknown> {
-  return Promise.all([loadEvoGlb('full'), loadEvoGlb('lod'), ...models.flatMap((m) => [loadTeamGlb(m, 'full'), loadTeamGlb(m, 'lod')])]);
+/** `full`: modelos que precisam da versão completa (no celular só o do jogador; rivais vão de LOD). */
+export function preloadEvo(models: string[] = [], full: string[] = models): Promise<unknown> {
+  return Promise.all([loadEvoGlb('full'), loadEvoGlb('lod'), ...models.flatMap((m) => full.includes(m) ? [loadTeamGlb(m, 'full'), loadTeamGlb(m, 'lod')] : [loadTeamGlb(m, 'lod')])]);
 }
 
 // ---------------------------------------------------------------------------------------------

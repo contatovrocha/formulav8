@@ -771,3 +771,8 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 @media (max-height:500px){ .hero h1 b{font-size:clamp(32px,9vh,52px)} .hero h1 .outline{font-size:clamp(20px,5.5vh,32px)} }
 .topbar{padding-right:clamp(22px,14vw,190px)}
 @media (max-height:860px) and (min-width:901px){ .hero-stats{display:none} }
+
+.load-error{position:absolute;bottom:12%;left:8%;right:8%;text-align:center;font:13px Archivo;color:#c9ced4}
+.load-error b{display:block;font:700 15px Archivo;color:#fff;letter-spacing:1px;margin-bottom:6px}
+.load-error p{margin:0 0 14px;color:#8b939d;word-break:break-word}
+.load-error button{margin:0 6px;padding:10px 16px;background:#14171b;border:1px solid #2a2f36;color:#fff;font:700 12px Archivo;letter-spacing:2px;border-radius:6px}
