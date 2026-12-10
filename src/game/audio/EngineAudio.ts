@@ -1,12 +1,15 @@
 /**
- * Motor do jogador por síntese aditiva calibrada num V10 de F1 real (gravação de referência
- * do usuário, som-real-formula1-v10.mp3). A análise FFT dos trechos de aceleração mostrou um
- * "pente" de harmônicos espaçados de 1/10 do tom de ignição (meias-ordens do virabrequim),
- * com picos na 1ª ordem de ignição e em 0,3 / 0,5 / 0,7 dela. Esse perfil vira uma onda
- * (PeriodicWave) tocada em 1/10 do tom: som limpo, contínuo e sem o chiado/aspereza da
- * colagem de grãos de gravação usada antes. O pé e o giro passam de uma versão mais redonda
- * (LO) para a medida (HI) e realçam a faixa do grito; troca de marcha corta o som por um
- * instante e tirar o pé em alta solta estalos no escape.
+ * Motor do jogador tocado com a gravação real do V10 de F1 que o usuário aprovou
+ * (som-real-formula1-v10.mp3; as puxadas de aceleração de 4,29 a 11,82 s viram
+ * public/audio/engine-v10.wav, e engine-v10.json guarda o tom de ignição medido a cada 10 ms).
+ * A cada 70 ms toca um grão de 140 ms da gravação (emendado em fase), tirado do trecho cujo tom gravado é o tom
+ * do giro atual; enquanto o giro sobe junto com a gravação, a leitura segue em frente (a
+ * puxada real se ouve como foi gravada) e o resto da afinação vem da velocidade de leitura.
+ * Na troca de marcha o giro cai e a leitura salta para o começo de uma puxada, com o corte.
+ *
+ * Por baixo fica a síntese aditiva calibrada no mesmo V10 (pente de harmônicos k/10 do tom
+ * de ignição, medido por FFT): ela cobre o giro baixo/lenta, onde a gravação não chega, a
+ * desaceleração e o tempo de carregar o arquivo. Tirar o pé em alta solta estalos no escape.
  *
  * Os rivais (BotAudio) usam um loop curto afinado pelo giro, com volume pela distância,
  * abafamento do ar, lado esquerdo/direito e efeito Doppler.
@@ -60,10 +63,75 @@ export function bandWeights(freq: number): number[] {
 const REDLINE = 12000;
 const MASTER = 0.95; // volume geral do motor (bem alto; o limitador segura os picos)
 /**
- * O corte do jogo (12.000 rpm) soa como um V10 de F1 perto de 18.000 rpm, como na referência
- * (ignição de ~1.360 a ~1.630 Hz dentro de cada marcha).
+ * O corte do jogo (12.000 rpm) cai no topo das puxadas da gravação (ignição ≈ 1.525 Hz, um V10
+ * a ~18.300 rpm).
  */
-const PITCH = 1.45;
+const PITCH = 1.525;
+const REC_GRAIN = 0.14;          // duração do grão da gravação (s)
+const REC_HOP = REC_GRAIN / 2;  // Hann com 50% de sobreposição: soma constante, sem pulsar
+const HANN = (() => { const n = 128; const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin((Math.PI * i) / (n - 1)) ** 2; return a; })();
+
+interface PitchMap { t: number[]; f: number[]; ok: number[]; hop: number }
+
+/** Escolhe de onde ler cada grão na gravação para soar no tom pedido. */
+export class GrainPicker {
+  private readonly good: number[] = []; // quadros utilizáveis (fora das trocas), ordenados por tom
+  readonly fMin: number; readonly fMax: number;
+  private pos = -1;
+  constructor(private readonly map: PitchMap, private readonly duration: number) {
+    map.ok.forEach((o, i) => { if (o) this.good.push(i); });
+    this.good.sort((a, b) => map.f[a] - map.f[b]);
+    this.fMin = map.f[this.good[0]]; this.fMax = map.f[this.good[this.good.length - 1]];
+  }
+  private pitchAt(t: number): { f: number; ok: boolean } {
+    const i = Math.min(this.map.t.length - 1, Math.max(0, Math.round((t - this.map.t[0]) / this.map.hop)));
+    return { f: this.map.f[i], ok: !!this.map.ok[i] };
+  }
+  /** Posição (s) e velocidade de leitura para soar no tom `target` (Hz de ignição). */
+  next(target: number, random = Math.random): { offset: number; rate: number } {
+    const want = Math.min(this.fMax, Math.max(this.fMin, target));
+    // continuidade: seguir lendo em frente enquanto o tom gravado acompanha o pedido
+    // (a leitura anda de 0,3× a 1,7× o tempo real para acompanhar o ritmo do giro do jogo)
+    if (this.pos >= 0) {
+      let best = -1, bestF = 0, bestD = Infinity;
+      for (let k = 3; k <= 17; k++) {
+        const ahead = this.pos + REC_HOP * k / 10;
+        if (ahead + REC_GRAIN * 2 >= this.duration) break;
+        const p = this.pitchAt(ahead);
+        const d = Math.abs(p.f - want);
+        if (p.ok && d < bestD) { best = ahead; bestF = p.f; bestD = d; }
+      }
+      if (best >= 0 && bestD < want * 0.025) {
+        this.pos = best;
+        return this.result(target, bestF);
+      }
+    }
+    // senão, salta para um trecho com o tom certo (um dos mais próximos, de qualquer puxada)
+    let lo = 0, hi = this.good.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.map.f[this.good[m]] < want) lo = m + 1; else hi = m; }
+    const k = Math.min(this.good.length - 1, Math.max(0, lo + Math.floor((random() - 0.5) * 6)));
+    const i = this.good[k];
+    this.pos = this.map.t[i];
+    return this.result(target, this.map.f[i]);
+  }
+  private result(target: number, recorded: number) {
+    const rate = target / recorded;
+    const offset = Math.min(this.duration - REC_GRAIN * rate - 0.01, Math.max(0, this.pos - (REC_GRAIN * rate) / 2));
+    return { offset, rate };
+  }
+}
+
+/** Quanto a gravação cobre um tom: inteira a partir de 85% do menor tom gravado, nada abaixo de 68%. */
+export function recCoverage(freq: number, fMin: number): number {
+  const x = Math.min(1, Math.max(0, (freq - fMin * 0.68) / (fMin * 0.17)));
+  return x * x * (3 - 2 * x);
+}
+
+let mapPromise: Promise<PitchMap | null> | null = null;
+function loadMap(): Promise<PitchMap | null> {
+  mapPromise ??= fetch('./audio/engine-v10.json').then((r) => (r.ok ? r.json() as Promise<PitchMap> : null)).catch(() => null);
+  return mapPromise;
+}
 
 function saturationCurve(drive: number): Float32Array {
   const n = 2048; const c = new Float32Array(n); const k = Math.tanh(drive);
@@ -119,6 +187,17 @@ export class EngineAudio {
   private readonly engineBus: GainNode;
   private readonly tone: BiquadFilterNode;
   private readonly cut: GainNode;
+  private readonly recCut: GainNode;
+  private readonly recGain: GainNode;
+  private readonly voiceBus: GainNode;
+  private rec: AudioBuffer | null = null;
+  private recMono: Float32Array | null = null;
+  private lastOff = -1;
+  private lastRate = 1;
+  private picker: GrainPicker | null = null;
+  private nextGrain = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private freq = 500;
   private readonly voices: OscillatorNode[] = []; // [LO, HI] em 1/10 do tom
   private readonly loGain: GainNode;
   private readonly hiGain: GainNode;
@@ -141,10 +220,10 @@ export class EngineAudio {
   private lastThrottle = 0;
   private nextPop = 0;
   private nextLimiter = 0;
-  /** Mantido por compatibilidade: a síntese não depende de arquivo, então já nasce pronta. */
-  readonly ready: Promise<boolean> = Promise.resolve(true);
+  /** Resolve quando a gravação carregou (true) ou falhou (false: fica só a síntese). */
+  readonly ready: Promise<boolean>;
 
-  constructor(ctx: BaseAudioContext, volume: number) {
+  constructor(ctx: BaseAudioContext, volume: number, opts: { manual?: boolean } = {}) {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = volume * MASTER;
@@ -189,7 +268,7 @@ export class EngineAudio {
     // "chiando" como flanger); o pé e o giro passam de LO para HI; a sala dá a largura
     this.loGain = ctx.createGain(); this.loGain.gain.value = 1;
     this.hiGain = ctx.createGain(); this.hiGain.gain.value = 0;
-    const voiceBus = ctx.createGain(); voiceBus.gain.value = 0.5;
+    const voiceBus = ctx.createGain(); voiceBus.gain.value = 0.5; this.voiceBus = voiceBus;
     this.loGain.connect(voiceBus); this.hiGain.connect(voiceBus); voiceBus.connect(this.cut);
     const tables = [engineWave(-9), engineWave(1.5)];
     tables.forEach((tb, ti) => {
@@ -210,6 +289,22 @@ export class EngineAudio {
     { const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.connect(this.airFilter).connect(this.air).connect(this.cut); src.start(); this.sources.push(src); }
     this.windGain = this.noise('lowpass', 900, 0.7);
     this.tyreGain = this.noise('bandpass', 2300, 8);
+
+    // gravação real: entra depois da saturação/EQ (timbre original intacto), só passa pelo
+    // corte de marcha e pelo filtro do acelerador
+    this.recCut = ctx.createGain(); this.recCut.gain.value = 1;
+    this.recGain = ctx.createGain(); this.recGain.gain.value = 0;
+    this.recGain.connect(this.recCut).connect(this.tone);
+    this.ready = Promise.all([loadBuffer(ctx, 'v10'), loadMap()]).then(([buf, map]) => {
+      if (this.disposed || !buf || !map) return false;
+      this.rec = buf; this.picker = new GrainPicker(map, buf.duration);
+      const m = new Float32Array(buf.length);
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < m.length; i++) m[i] += d[i]; }
+      this.recMono = m;
+      this.nextGrain = ctx.currentTime + 0.05;
+      if (!opts.manual) this.timer = setInterval(() => this.scheduleUntil(this.ctx.currentTime + 0.12), 25);
+      return true;
+    });
 
   }
 
@@ -250,6 +345,53 @@ export class EngineAudio {
     this.nextPop = at + 0.15;
   }
 
+  /** Agenda grãos da gravação até `until` (s) com o giro mais recente. */
+  scheduleUntil(until: number): void {
+    if (this.disposed || !this.rec || !this.picker) return;
+    const now = this.ctx.currentTime;
+    if (this.nextGrain < now) this.nextGrain = now + 0.01; // aba voltou do segundo plano
+    while (this.nextGrain < until) {
+      const t = this.nextGrain;
+      const pick = this.picker.next(this.freq);
+      const rate = pick.rate;
+      const offset = this.align(pick.offset, rate);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.rec; src.playbackRate.value = rate;
+      const g = this.ctx.createGain(); g.gain.value = 0;
+      g.gain.setValueCurveAtTime(HANN, t, REC_GRAIN);
+      src.connect(g).connect(this.recGain);
+      src.start(t, offset, REC_GRAIN * rate + 0.005);
+      src.onended = () => { src.disconnect(); g.disconnect(); };
+      this.lastOff = offset; this.lastRate = rate;
+      this.nextGrain += REC_HOP;
+    }
+  }
+
+  /**
+   * Emenda em fase (como no WSOLA): procura, a até ±12 ms de onde o grão deveria começar, o
+   * ponto em que o início dele tem a mesma forma de onda que o fim do grão anterior. Sem isso
+   * os grãos se somam fora de fase e o som "treme" 20 vezes por segundo (aspereza).
+   */
+  private align(offset: number, rate: number): number {
+    const m = this.recMono; if (!m || this.lastOff < 0) return offset;
+    const sr = this.rec!.sampleRate;
+    const nat = Math.round((this.lastOff + REC_HOP * this.lastRate) * sr); // continuação natural
+    const c0 = Math.round(offset * sr);
+    const len = Math.round(REC_HOP * rate * sr * 0.8); const tol = Math.round(0.012 * sr);
+    if (nat < 0 || nat + len >= m.length || c0 - tol < 0 || c0 + tol + len >= m.length) return offset;
+    let best = c0, bestC = -Infinity;
+    for (let lag = -tol; lag <= tol; lag += 2) {
+      const c = c0 + lag; let num = 0, en = 0;
+      for (let i = 0; i < len; i += 4) { const v = m[c + i]; num += v * m[nat + i]; en += v * v; }
+      const score = num / Math.sqrt(en + 1e-9);
+      if (score > bestC) { bestC = score; best = c; }
+    }
+    return best / sr;
+  }
+
+  /** Mesmo envelope de corte na síntese e na gravação. */
+  private cutAll(fn: (p: AudioParam) => void): void { fn(this.cut.gain); fn(this.recCut.gain); }
+
   update(rpm: number, throttle: number, speed: number, slip: number, at?: number): void {
     if (this.disposed) return;
     const t = at ?? this.ctx.currentTime;
@@ -262,6 +404,12 @@ export class EngineAudio {
     const on = throttle > 0.05;
     const rpmN = Math.min(1, Math.max(0, (rpm - 4000) / 8000));
 
+    this.freq = freq;
+    // gravação real por cima, síntese por baixo: no pé embaixo a gravação manda; no giro baixo
+    // (onde a gravação não chega) e na desaceleração a síntese assume
+    const cover = this.picker ? recCoverage(freq, this.picker.fMin) : 0;
+    this.recGain.gain.setTargetAtTime(cover * (on ? 0.62 + 0.38 * throttle : 0.4), t, 0.04);
+    this.voiceBus.gain.setTargetAtTime(0.5 * (1 - cover * (on ? 0.8 : 0.45)), t, 0.04);
     const base = freq * 0.1;
     this.voices.forEach((o) => o.frequency.setTargetAtTime(base, t, 0.01));
     // carga: quanto o motor está "empurrando" (pé × giro) decide o timbre LO → HI
@@ -281,24 +429,24 @@ export class EngineAudio {
     this.engineBus.gain.setTargetAtTime((on ? 0.45 + 0.55 * throttle : 0.2) * (0.55 + 0.35 * rpmN + 0.45 * rpmN * rpmN + 0.25 * spd), t, 0.04);
     // corte de giro: no limitador o motor "engasga" em pulsos rápidos com papocos
     if (on && rawRpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
-      this.cut.gain.cancelScheduledValues(t);
-      this.cut.gain.setValueAtTime(0.25, t); this.cut.gain.linearRampToValueAtTime(1, t + 0.045);
+      this.cutAll((p) => p.cancelScheduledValues(t));
+      this.cutAll((p) => p.setValueAtTime(0.25, t)); this.cutAll((p) => p.linearRampToValueAtTime(1, t + 0.045));
       if (Math.random() < 0.5) this.pop(t + 0.01, 0.6);
       this.nextLimiter = t + 0.07 + Math.random() * 0.03;
     }
 
     // troca de marcha para cima: rpm cai de uma vez com o pé no fundo
     if (throttle > 0.5 && this.lastRpm - rawRpm > 900) {
-      this.cut.gain.cancelScheduledValues(t);
-      this.cut.gain.setValueAtTime(0.12, t);
-      this.cut.gain.linearRampToValueAtTime(1.15, t + 0.07);
-      this.cut.gain.linearRampToValueAtTime(1, t + 0.16);
+      this.cutAll((p) => p.cancelScheduledValues(t));
+      this.cutAll((p) => p.setValueAtTime(0.12, t));
+      this.cutAll((p) => p.linearRampToValueAtTime(1.15, t + 0.07));
+      this.cutAll((p) => p.linearRampToValueAtTime(1, t + 0.16));
       this.pop(t + 0.005);
     }
     // redução de marcha na freada: o giro sobe de uma vez sem pé (blip do câmbio) + papoco
     if (throttle < 0.05 && rawRpm - this.lastRpm > 700) {
-      this.cut.gain.cancelScheduledValues(t);
-      this.cut.gain.setValueAtTime(1.35, t); this.cut.gain.linearRampToValueAtTime(1, t + 0.09);
+      this.cutAll((p) => p.cancelScheduledValues(t));
+      this.cutAll((p) => p.setValueAtTime(1.35, t)); this.cutAll((p) => p.linearRampToValueAtTime(1, t + 0.09));
       this.pop(t + 0.01, 0.9); this.pop(t + 0.06 + Math.random() * 0.03, 0.6);
       this.nextPop = t + 0.1;
     }
@@ -340,6 +488,7 @@ export class EngineAudio {
 
   dispose(): void {
     this.disposed = true;
+    if (this.timer) clearInterval(this.timer);
     this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     const sources = this.sources.slice();
     setTimeout(() => { for (const s of sources) { try { s.stop(); s.disconnect(); } catch { /* ignore */ } } this.master.disconnect(); }, 200);
