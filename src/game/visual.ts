@@ -115,7 +115,12 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
     vec3 s = c * c * (3.0 - 2.0 * c);
     c = mix(c, s, ${G.scurve.toFixed(4)});
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, ${G.saturation.toFixed(4)});
+    // saturação + vibrance (tons pouco saturados ganham mais: pintura e céu com cor, sem estourar a pele/branco)
+    float sat = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 1e-4);
+    c = mix(vec3(l), c, ${G.saturation.toFixed(4)} + ${(G.vibrance ?? 0).toFixed(4)} * (1.0 - sat));
+    // ombro: o branco para em ~${G.shoulder ?? 1} (como a câmera de vídeo), sem céu/zebra lavados de branco
+    vec3 k = smoothstep(0.55, 1.0, c);
+    c -= (1.0 - ${(G.shoulder ?? 1).toFixed(4)}) * k * k;
     return clamp(c, 0.0, 1.0);
   }`);
 
@@ -159,6 +164,27 @@ const GradeShader = {
     }`,
 };
 
+/**
+ * OutputPass que entende o CustomToneMapping (AgX + gradação acima). O OutputPass do three só
+ * conhece os tone mappings prontos: com o Custom ele não aplicava NENHUM, e no PC (com pós) a
+ * imagem saía sem curva de tom: céu, zebra e pintura estourando em branco ("esbranquiçado").
+ */
+class GradedOutputPass extends OutputPass {
+  constructor() {
+    super();
+    this.material.fragmentShader = this.material.fragmentShader.replace(
+      '#elif defined( NEUTRAL_TONE_MAPPING )',
+      '#elif defined( CUSTOM_TONE_MAPPING )\n\t\t\t\tgl_FragColor.rgb = CustomToneMapping( gl_FragColor.rgb );\n\t\t\t#elif defined( NEUTRAL_TONE_MAPPING )');
+  }
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    if (renderer.toneMapping === THREE.CustomToneMapping && this.material.defines.CUSTOM_TONE_MAPPING === undefined) {
+      this.material.defines.CUSTOM_TONE_MAPPING = '';
+      this.material.needsUpdate = true; // vale a partir do próximo quadro
+    }
+  }
+}
+
 /** Pós-processamento do jogo. Em qualidade leve, renderiza direto (só o tone mapping AgX). */
 export class PostFX {
   private readonly composer: EffectComposer | null = null;
@@ -175,7 +201,7 @@ export class PostFX {
     // bloom em meia resolução: barato e mais macio
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), b.strength, b.radius, b.threshold);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    this.composer.addPass(new GradedOutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
   }
