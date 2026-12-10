@@ -54,5 +54,8 @@ export class RearMirrors {
     renderer.shadowMap.autoUpdate = shadows;
   }
 
+  /** Imagem viva do espelho (sx = 1: esquerdo do piloto). */
+  texture(sx: number): THREE.Texture | null { return this.rts.get(sx)?.texture ?? null; }
+
   dispose(): void { this.rts.forEach((r) => r.dispose()); }
 }

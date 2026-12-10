@@ -396,7 +396,7 @@ export class CarModel {
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
     this.screenTex.anisotropy = 8;
     this.screenCtx.setTransform(SCREEN_SCALE, 0, 0, SCREEN_SCALE, 0, 0); // desenho continua em 512×310
-    const wheel = new THREE.Group();
+    const wheel = this.wheelMount;
     // baixo, dentro do cockpit (borda em y ≈ 0,66, abertura até z 0,53): o topo do volante
     // fica na altura da borda e a pista à frente fica livre; na câmera aparece só a parte de cima
     wheel.position.set(0, 0.66, 0.45);
@@ -592,6 +592,9 @@ export class CarModel {
    * resolvido a cada quadro (IK de 2 ossos), luvas presas às empunhaduras do volante: as mãos giram
    * com o volante e os braços acompanham. O capacete inclina com a carga lateral (pescoço).
    */
+  /** Suporte do volante (posição e inclinação); no cockpit fotográfico vai para o lugar do volante da foto. */
+  readonly wheelMount = new THREE.Group();
+  private photoHidden: THREE.Object3D[] = [];
   private paddles: Partial<Record<'L' | 'R', { o: THREE.Object3D; x0: number; t: number }>> = {};
   private lastGear = '';
   /** Corpo do piloto (tronco e ombros) e o avanço sob frenagem (cinto segura: até ~3 cm). */
@@ -704,6 +707,24 @@ export class CarModel {
   setAero(open: number): void {
     if (this.rearFlap) this.rearFlap.rotation.x = -0.5 * open;
     if (this.frontFlap) this.frontFlap.rotation.x = -0.22 * open;
+  }
+
+  /**
+   * Cockpit fotográfico (photoCockpit.ts): esconde a carroceria e o interior 3D, que a foto
+   * substitui, e deixa só o volante, as luvas e os braços. Ligado só durante o render da visão
+   * do piloto (os espelhos continuam vendo o carro inteiro).
+   */
+  setPhotoHidden(on: boolean): void {
+    if (!on) { for (const o of this.photoHidden) o.visible = true; this.photoHidden = []; return; }
+    const keep = new Set<THREE.Object3D>([this.wheelMount]);
+    for (const a of this.driverArms) { keep.add(a.upper); keep.add(a.fore); }
+    for (const c of this.group.children) if (c.visible && !keep.has(c)) { c.visible = false; this.photoHidden.push(c); }
+  }
+
+  /** Posição do volante: a do carro ou a que casa com o volante apagado da foto. */
+  setPhotoWheel(on: boolean, pos?: THREE.Vector3, tilt?: number): void {
+    if (on && pos) { this.wheelMount.position.copy(pos); this.wheelMount.rotation.x = tilt ?? -16 * Math.PI / 180; }
+    else { this.wheelMount.position.set(0, 0.66, 0.45); this.wheelMount.rotation.x = -16 * Math.PI / 180; }
   }
 
   setCockpit(on: boolean): void {
