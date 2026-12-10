@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { CloudDome, cloudLookFor } from './sky';
 import { InputController } from './InputController';
 import { DEFAULT_SETUP, FormulaVehicle, setupCoefficients, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SurfaceEnv, VehicleState } from '../simulation/types';
@@ -217,6 +218,7 @@ export class RaceScene {
   private readonly car: CarModel;
   private readonly postfx: PostFX;
   private readonly sun = new THREE.DirectionalLight(0xffc28a, 3.4);
+  private clouds: CloudDome | null = null;
   private readonly sunDir = new THREE.Vector3();
   private readonly clock = new THREE.Clock();
   private state!: VehicleState;
@@ -579,6 +581,7 @@ export class RaceScene {
     this.scenery?.dispose();
     this.fireworks?.dispose(); this.podium?.dispose(); this.winner?.dispose();
     this.scene.environment?.dispose();
+    this.clouds?.dispose();
     this.postfx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -593,8 +596,11 @@ export class RaceScene {
     const look = THEMES[this.track.theme];
     u.turbidity.value = look.turbidity;
     u.rayleigh.value = look.rayleigh;
-    u.mieCoefficient.value = 0.006;
-    u.mieDirectionalG.value = 0.86;
+    // halo do sol mais fechado (corona nítida) e menos névoa branca no horizonte: o céu deixava
+    // a cena lavada e a pintura refletia branco
+    u.turbidity.value = look.turbidity * 0.7;
+    u.mieCoefficient.value = 0.0035;
+    u.mieDirectionalG.value = 0.92;
     const phi = THREE.MathUtils.degToRad(90 - look.sunElevation);
     const theta = THREE.MathUtils.degToRad(look.sunAzimuth);
     this.sunDir.setFromSphericalCoords(1, phi, theta);
@@ -615,12 +621,14 @@ export class RaceScene {
     } else {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const skyScene = new THREE.Scene();
-      skyScene.add(sky);
+      this.clouds = new CloudDome(this.sunDir, cloudLookFor(look.sunElevation, look.sunColor, look.turbidity, this.wet));
+      skyScene.add(sky, this.clouds.mesh);
       this.scene.environment = pmrem.fromScene(skyScene, 0, 0.1, 20000).texture;
       pmrem.dispose();
       this.scene.add(sky);
+      if (!this.wet) this.scene.add(this.clouds.mesh);
       this.scene.environmentIntensity = 0.9;
-      this.scene.fog = new THREE.Fog(look.fog, look.fogNear, look.fogFar);
+      this.scene.fog = new THREE.Fog(look.fog, look.fogNear * 1.5, look.fogFar * 1.8); // ar mais limpo: a névoa lavava a pista
       this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, 0.7));
       this.sun.color.setHex(look.sunColor); this.sun.intensity = look.sunIntensity;
       if (!this.wet) setupRenderer(this.renderer, look.exposure);
@@ -1542,6 +1550,7 @@ export class RaceScene {
     this.recordFrame();
     this.sun.position.copy(carPos).addScaledVector(this.sunDir, 250);
     this.sun.target.position.copy(carPos);
+    this.clouds?.update(this.simTime, this.camera.position);
 
     this.botAudio?.update(
       { x: s.x, z: s.z, heading: s.heading, speed: this.paused ? 0 : s.speed },
