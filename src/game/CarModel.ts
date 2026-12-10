@@ -283,8 +283,9 @@ export class CarModel {
     this.screenTex = new THREE.CanvasTexture(canvas);
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
     const wheel = new THREE.Group();
-    // dentro da abertura do cockpit (que termina em z 0,53), ~35 cm à frente dos olhos
-    wheel.position.set(0, 0.735, 0.5);
+    // baixo, dentro do cockpit (borda em y ≈ 0,66, abertura até z 0,53): o topo do volante
+    // fica na altura da borda e a pista à frente fica livre; na câmera aparece só a parte de cima
+    wheel.position.set(0, 0.66, 0.45);
     wheel.rotation.x = 0.42;
     wheel.add(this.steeringSpin);
     this.group.add(wheel);
@@ -455,11 +456,60 @@ export class CarModel {
     // demais peças: origem do Blender posta de modo que o volante dele caia no volante do carro
     const parts = new THREE.Group();
     parts.rotation.y = -Math.PI / 2;
-    parts.position.set(0, 0.235, 0.14);
-    for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root') parts.add(c.clone(true));
+    parts.position.set(0, 0.16, 0.09);
+    // apoios de cabeça: a carroceria já tem os seus (evita peça duplicada)
+    for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !c.name.startsWith('EVO26_Headrest')) parts.add(c.clone(true));
     dress(parts);
     this.group.add(parts);
     this.cockpitParts = parts;
+    this.buildCockpitTub(gloss, alcantara);
+  }
+
+  /**
+   * Interior do cockpit no formato exato do recorte da carroceria (tools/blender/evo26.py,
+   * "cockpit_cut"): sem isto a abertura é só um furo na casca e, de dentro, as faces internas
+   * não aparecem (vê-se a suspensão através da lateral). Paredes em carbono do assoalho até a
+   * borda, assoalho, coaming acolchoado em volta da abertura e coluna de direção.
+   */
+  private buildCockpitTub(carbon: THREE.Material, pad: THREE.Material): void {
+    const CUT: [number, number][] = [[0.56, 0.05], [0.48, 0.2], [0.1, 0.232], [-0.06, 0.2], [-0.12, 0.06]];
+    const halfW = (z: number) => {
+      for (let i = 0; i < CUT.length - 1; i++) {
+        const [z0, w0] = CUT[i], [z1, w1] = CUT[i + 1];
+        if (z <= z0 && z >= z1) { const t = (z0 - z) / (z0 - z1); const e = t * t * (3 - 2 * t); return w0 + (w1 - w0) * e; }
+      }
+      return 0.05;
+    };
+    const N = 28, Z0 = 0.555, Z1 = -0.115, TOP = 0.668, BOT = 0.2;
+    const ring: THREE.Vector2[] = []; // (x, z) no sentido horário visto de cima
+    for (let i = 0; i <= N; i++) { const z = Z0 + (Z1 - Z0) * (i / N); ring.push(new THREE.Vector2(-halfW(z) * 0.985, z)); }
+    for (let i = N; i >= 0; i--) { const z = Z0 + (Z1 - Z0) * (i / N); ring.push(new THREE.Vector2(halfW(z) * 0.985, z)); }
+    const pos: number[] = [];
+    const quad = (a: THREE.Vector2, b: THREE.Vector2) => {
+      pos.push(a.x, TOP, a.y, b.x, TOP, b.y, b.x, BOT, b.y, a.x, TOP, a.y, b.x, BOT, b.y, a.x, BOT, a.y);
+    };
+    for (let i = 0; i < ring.length; i++) quad(ring[i], ring[(i + 1) % ring.length]);
+    const walls = new THREE.BufferGeometry();
+    walls.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    walls.computeVertexNormals();
+    const wallMat = this.mat((carbon as THREE.MeshPhysicalMaterial).clone());
+    wallMat.side = THREE.DoubleSide;
+    const tub = new THREE.Group();
+    const wm = new THREE.Mesh(walls, wallMat); wm.receiveShadow = true; tub.add(wm);
+    // assoalho
+    const floorShape = new THREE.Shape(ring.map((v) => new THREE.Vector2(v.x, -v.y)));
+    const floor = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), wallMat);
+    floor.rotation.x = -Math.PI / 2; floor.position.y = BOT; tub.add(floor);
+    // coaming: borda acolchoada em volta da abertura
+    const lip = new THREE.CatmullRomCurve3(ring.map((v) => new THREE.Vector3(v.x * 1.02, TOP, v.y)), true);
+    tub.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 120, 0.016, 8, true), pad));
+    // coluna de direção: do cubo do volante até a antepara dianteira
+    const a = new THREE.Vector3(0, 0.64, 0.47), b = new THREE.Vector3(0, 0.55, 0.72);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, a.distanceTo(b), 12), carbon);
+    col.position.copy(a).add(b).multiplyScalar(0.5);
+    col.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    tub.add(col);
+    this.group.add(tub);
   }
 
   /** 0..1: temperatura dos discos (brilho laranja sob frenagem forte). */
