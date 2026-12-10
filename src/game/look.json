@@ -141,7 +141,7 @@
         0.02,
         0.023
       ],
-      "roughness": 0.6,
+      "roughness": 0.84,
       "metallic": 0.0,
       "coat": 0.0,
       "noise_scale": 2800,
@@ -158,6 +158,54 @@
       "coat": 0.0,
       "noise_scale": 500,
       "bump": 0.28
+    },
+    "alcantara": {
+      "color": [
+        0.018,
+        0.019,
+        0.022
+      ],
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 3000,
+      "bump": 0.22
+    },
+    "glove_leather": {
+      "color": [
+        0.022,
+        0.024,
+        0.03
+      ],
+      "roughness": 0.62,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 2200,
+      "bump": 0.16
+    },
+    "suit_fabric": {
+      "color": [
+        0.012,
+        0.017,
+        0.034
+      ],
+      "roughness": 0.86,
+      "metallic": 0.0,
+      "coat": 0.0,
+      "noise_scale": 2600,
+      "bump": 0.2
+    },
+    "titanium": {
+      "color": [
+        0.42,
+        0.4,
+        0.37
+      ],
+      "roughness": 0.3,
+      "metallic": 1.0,
+      "coat": 0.0,
+      "noise_scale": 900,
+      "bump": 0.04
     }
   },
   "sockets": {

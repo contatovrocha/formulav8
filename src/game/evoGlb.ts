@@ -19,7 +19,31 @@ export interface EvoGlb {
 const cache: Partial<Record<'full' | 'lod', EvoGlb>> = {};
 const pending: Partial<Record<'full' | 'lod', Promise<EvoGlb | null>>> = {};
 
-function prep(root: THREE.Object3D): EvoGlb {
+/**
+ * Tira o Halo da pintura da carroceria (versão completa): o CarModel monta um Halo novo com seção
+ * aerodinâmica, pilar em lâmina e pés de titânio (cockpitGeo.ts). Critério por triângulo, na região
+ * do arco (pernas em |x| 0,26–0,37, topo acima de 0,8 m, pilar no eixo), testado no evo26.glb.
+ */
+function stripHalo(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = g.attributes.position; const idx = g.index;
+  if (!idx) return g;
+  const inHalo = (i: number) => {
+    const x = Math.abs(pos.getX(i)), y = pos.getY(i), z = pos.getZ(i);
+    const leg = y > 0.56 && z > -0.26 && z < 0.14 && x > 0.26 && x < 0.37;
+    const top = y > 0.8 && z >= 0 && z < 0.56 && x < 0.37 && (x > 0.12 || z > 0.1);
+    const pylon = y > 0.6 && z > 0.42 && z < 0.9 && x < 0.02;
+    return leg || top || pylon;
+  };
+  const keep: number[] = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+    if (!(inHalo(a) && inHalo(b) && inHalo(c))) keep.push(a, b, c);
+  }
+  const out = g.clone(); out.setIndex(keep);
+  return out;
+}
+
+function prep(root: THREE.Object3D, full = false): EvoGlb {
   const out: EvoGlb = { body: new THREE.Group(), wheels: {}, corners: {}, flaps: {} };
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
@@ -41,6 +65,7 @@ function prep(root: THREE.Object3D): EvoGlb {
       else { uv[i * 2] = v.x * k; uv[i * 2 + 1] = v.y * k; }
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (full && (o.material as THREE.Material).name === 'paint' && o.parent?.name === 'Body') o.geometry = stripHalo(g);
   });
   for (const child of [...root.children]) {
     const n = child.name;
@@ -57,7 +82,7 @@ export function loadEvoGlb(kind: 'full' | 'lod' = 'full'): Promise<EvoGlb | null
   if (!pending[kind]) {
     const url = `./models/${kind === 'full' ? 'evo26' : 'evo26-lod'}.glb`;
     pending[kind] = new GLTFLoader().loadAsync(url)
-      .then((gltf) => (cache[kind] = prep(gltf.scene)))
+      .then((gltf) => (cache[kind] = prep(gltf.scene, kind === 'full')))
       .catch((e) => { console.warn('EVO-26 GLB indisponível, usando modelo procedural', e); return null; });
   }
   return pending[kind]!;

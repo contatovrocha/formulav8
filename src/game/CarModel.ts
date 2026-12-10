@@ -5,6 +5,7 @@ import { carbonTextures, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { buildGlove, buildHalo } from './cockpitGeo';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
 
 export interface CarLook {
@@ -117,7 +118,9 @@ export class CarModel {
     const paint = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.color }), 'evo26_navy', { maps: false }));
     // pintura automotiva: base com reflexo nítido sob verniz espelhado (rugosidade alta espalhava o
     // céu numa névoa cinza e o carro parecia "projetado" na pista)
-    paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03; paint.envMapIntensity = 0.55;
+    paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03;
+    // reflexo do céu na medida: com 0,55 o azul-marinho virava prata contra o sol baixo
+    paint.envMapIntensity = 0.2;
     const accent = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2' }), 'evo26_yellow', { maps: false }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
@@ -313,6 +316,13 @@ export class CarModel {
     }
     } else {
       this.fromGlb(src, { paint, accent: gold, carbon, dark, rubber, rim, titanium });
+      // Halo novo (o do GLB completo é retirado em evoGlb.stripHalo): carenagem de carbono
+      // envernizado e pés de titânio usinado; o LOD dos rivais mantém o Halo do arquivo
+      if (!opts.lod) {
+        const haloCarbon = this.mat(carbon.clone()); haloCarbon.color.set(0x2a2e34); haloCarbon.roughness = 0.3; haloCarbon.envMapIntensity = 0.35;
+        const ti = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'titanium', { color: true, repeat: 4 })); ti.envMapIntensity = 0.6;
+        this.group.add(buildHalo(haloCarbon, ti));
+      }
     }
 
     // capacete
@@ -469,9 +479,12 @@ export class CarModel {
   private driverArms: { shoulder: THREE.Vector3; glove: THREE.Object3D; upper: THREE.Mesh; fore: THREE.Mesh; side: number }[] = [];
   private headLean = 0;
   private buildDriver(): void {
-    const suit = this.mat(new THREE.MeshStandardMaterial({ color: 0x151b2b, roughness: 0.85, envMapIntensity: 0.15 }));
-    const glove = this.mat(new THREE.MeshStandardMaterial({ color: 0x24272d, roughness: 0.75, envMapIntensity: 0.15 }));
-    const palm = this.mat(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.9, envMapIntensity: 0.1 }));
+    // macacão em tecido técnico (trama fina), luvas de couro com palma de camurça, tira #FFD700
+    const suit = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'suit_fabric', { color: true, repeat: 6 })); suit.envMapIntensity = 0.12;
+    const glove = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'glove_leather', { color: true, repeat: 10 })); glove.envMapIntensity = 0.25;
+    const palm = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'alcantara', { color: true, repeat: 10 })); palm.color.multiplyScalar(1.8); palm.envMapIntensity = 0.08;
+    const strap = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'evo26_yellow', { color: true, repeat: 6 })); strap.envMapIntensity = 0.2;
+    this.interior(suit); this.interior(glove); this.interior(palm); this.interior(strap);
     // tronco reclinado (posição de pilotagem de fórmula: quase deitado) e ombros
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 6, 14), suit);
     torso.scale.set(1.15, 1, 0.75); torso.position.set(0, 0.44, 0.22); torso.rotation.x = -0.8; // ombros atrás e no alto, quadril à frente e embaixo
@@ -483,14 +496,8 @@ export class CarModel {
     unitCyl.translate(0, 0.5, 0); // base na origem, cresce em +y
     for (const sx of [1, -1]) {
       // luva: dedos fechados em volta da empunhadura (centro ±0,135 m do eixo do volante)
-      const g = new THREE.Group();
-      g.position.set(sx * 0.137, -0.004, -0.03);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), glove);
-      hand.scale.set(0.95, 1.5, 0.85); g.add(hand);
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.03, 4, 8), palm);
-      thumb.position.set(-sx * 0.026, 0.028, -0.01); thumb.rotation.z = sx * 0.9; g.add(thumb);
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.05, 12), suit);
-      cuff.position.set(sx * 0.008, -0.045, -0.03); cuff.rotation.x = 0.9; g.add(cuff);
+      const g = buildGlove(sx, glove, palm, strap, suit);
+      g.position.set(sx * 0.137, -0.004, -0.012);
       this.steeringSpin.add(g);
       const upper = new THREE.Mesh(unitCyl, suit); upper.scale.set(0.042, 0.3, 0.042);
       const fore = new THREE.Mesh(unitCyl, suit); fore.scale.set(0.034, 0.28, 0.034);
