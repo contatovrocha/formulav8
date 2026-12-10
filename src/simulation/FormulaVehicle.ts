@@ -1,20 +1,23 @@
 import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './types';
+import { EVO26 } from './params';
 
 /**
  * Modelo de monoposto simplificado (bicicleta + limite de aderência com downforce).
  * Unidades SI. Não é uma física validada: é uma base jogável e calibrada "a olho"
  * para números de ordem de grandeza corretos (≈330 km/h, ~5 g de frenagem/curva em alta).
  */
-const G = 9.81;
-const MASS = 800;            // kg com piloto (EVO-26, alvo conceitual)
-const POWER = 552_000;       // W  (750 cv, V8 aspirado 3,5 L)
-const WHEELBASE = 3.4;       // m (EVO-26)
-const MU = 1.35;             // aderência do pneu slick
-const DOWNFORCE_K = 0.0052;  // (m/s²) extras por (m/s)²  (efeito solo + asas)
-const DRAG_K = 0.00085;      // arrasto aerodinâmico (1/m)
-const ROLLING = 0.2;         // m/s²
-const GEAR_TOP = [0, 22, 32, 42, 52, 62, 72, 83, 95]; // 8 marchas sequenciais (m/s no corte)
-const REDLINE = 12000;
+// parâmetros: fonte única em ./params (também exportada em public/models/evo26-params.json)
+const V = EVO26.vehicle;
+const G = V.gravity;
+const MASS = V.mass;
+const POWER = V.power;
+const WHEELBASE = EVO26.geometry.wheelbase;
+const MU = V.mu;
+const DOWNFORCE_K = V.downforceK;
+const DRAG_K = V.dragK;
+const ROLLING = V.rolling;
+const GEAR_TOP = V.gearTop;
+const REDLINE = V.redline;
 /** Velocidade final (m/s) em 8ª, limitada pelo arrasto/relação final. Os bots usam o mesmo valor. */
 export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~332 km/h a ~11.600 rpm: abaixo do corte, sem engasgar o som
 /** Potência por massa (W/kg = m²/s³), compartilhada com o perfil de velocidade dos bots. */
@@ -76,10 +79,10 @@ export class FormulaVehicle implements VehicleModel {
     const gripAcc = this.mu * env.grip * (G + this.downforceK * (env.downMul ?? 1) * absV * absV);
 
     // direção: menos ângulo em alta, resposta rápida e retorno ao centro.
-    // Assistência: o ângulo máximo acompanha o limite de aderência (com 8% de margem),
-    // então volante cheio faz a curva no limite da aero em vez de arrastar a frente.
+    // Assistência: o ângulo máximo fica logo abaixo do limite de aderência (97%),
+    // então volante cheio contorna a curva no limite da aero sem arrastar a frente nem derrapar.
     const geomSteer = 0.44 / (1 + absV / 30); // trava maior: grampos e curvas fechadas completas
-    const gripSteer = Math.atan((1.1 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1)); // até o limite de aderência (a guinada é limitada abaixo, sem rodar)
+    const gripSteer = Math.atan((0.97 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1)); // até o limite de aderência (a guinada é limitada abaixo, sem rodar)
     const maxSteer = Math.min(geomSteer, gripSteer);
     const target = clamp(input.steering, -1, 1) * maxSteer;
     const rate = input.steering === 0 ? 5 * maxSteer + 0.1 : 4.5 * maxSteer + 0.1; // volante responde direto ao comando
@@ -90,7 +93,7 @@ export class FormulaVehicle implements VehicleModel {
     const aLat = Math.abs(v * yawRate);
     if (aLat > gripAcc) {
       yawRate *= gripAcc / aLat; // saída de frente
-      scrub = (aLat - gripAcc) * 0.07;
+      scrub = (aLat - gripAcc) * 0.04;
     }
 
     let speed = v;

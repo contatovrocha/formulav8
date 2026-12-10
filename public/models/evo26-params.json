@@ -1,0 +1,60 @@
+{
+  "geometry": {
+    "totalLength": 5.63,
+    "frontOverhang": 1.229,
+    "wheelbase": 3.4,
+    "rearOverhang": 1.001,
+    "tyreDiameter": 0.72,
+    "tyreWidthFront": 0.365,
+    "tyreWidthRear": 0.405,
+    "brakeDisc": 0.27,
+    "collisionLength": 4.6,
+    "collisionWidth": 1.9
+  },
+  "vehicle": {
+    "gravity": 9.81,
+    "mass": 800,
+    "power": 552000,
+    "mu": 1.35,
+    "downforceK": 0.0052,
+    "dragK": 0.00085,
+    "rolling": 0.2,
+    "gearTop": [
+      0,
+      22,
+      32,
+      42,
+      52,
+      62,
+      72,
+      83,
+      95
+    ],
+    "redline": 12000
+  },
+  "surfaces": {
+    "kerb": {
+      "grip": 0.93
+    },
+    "runoff": {
+      "grip": 0.9,
+      "extraDrag": 0.2
+    },
+    "grass": {
+      "grip": 0.72,
+      "dragMax": 0.9,
+      "dragPerV": 0.3,
+      "dragPerV2": 0.0009
+    },
+    "gravel": {
+      "grip": 0.68,
+      "dragMax": 1.5,
+      "dragPerV": 0.4,
+      "dragPerV2": 0.0011
+    },
+    "wetFactor": 0.84
+  },
+  "collision": {
+    "restitutionRear": 0.3
+  }
+}

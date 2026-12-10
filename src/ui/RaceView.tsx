@@ -6,6 +6,7 @@ import { formatLap, formatSector } from '../game/format';
 import { touchInput } from '../game/InputController';
 import { recordLap } from '../career/localSave';
 import type { Settings } from '../settings';
+import { setHapticsEnabled } from '../game/haptics';
 import { SettingsPanel } from './SettingsPanel';
 import { TouchWheel } from './TouchWheel';
 
@@ -73,6 +74,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   }, []);
   useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
   useEffect(() => { raceRef.current?.setPaused(paused); }, [paused]);
+  useEffect(() => { setHapticsEnabled(settings.vibration); }, [settings.vibration]);
   useEffect(() => { raceRef.current?.setVolume(settings.sound ? settings.volume : 0); }, [settings.sound, settings.volume]);
 
   const bounds = useMemo(() => {

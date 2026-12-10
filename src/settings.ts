@@ -8,6 +8,7 @@ export interface Settings {
   volume: number; // 0..1
   difficulty: Difficulty;
   brakeArrows: boolean;
+  vibration: boolean; // vibração do celular em zebra e batidas
 }
 
 const KEY = 'formula-career-settings-v1';
@@ -20,7 +21,7 @@ function detectQuality(): Quality {
 const QUALITY_VERSION = 2; // sobe quando a detecção muda: refaz a escolha salva
 
 export function loadSettings(): Settings {
-  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true };
+  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true, vibration: true };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;

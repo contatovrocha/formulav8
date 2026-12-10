@@ -22,6 +22,12 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
           <button type="button" key={String(v)} className={settings.brakeArrows === v ? 'on' : ''} onClick={() => onChange({ ...settings, brakeArrows: v })}>{v ? 'LIGADAS' : 'DESLIGADAS'}</button>
         ))}
       </div>
+      <span className="lbl">Vibração (celular)</span>
+      <div className="seg">
+        {[true, false].map((v) => (
+          <button type="button" key={String(v)} className={settings.vibration === v ? 'on' : ''} onClick={() => onChange({ ...settings, vibration: v })}>{v ? 'LIGADA' : 'DESLIGADA'}</button>
+        ))}
+      </div>
       <span className="lbl">Som</span>
       <div className="vol">
         <button type="button" className="icon" onClick={() => onChange({ ...settings, sound: !settings.sound })} aria-label="Som">

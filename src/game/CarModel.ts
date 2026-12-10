@@ -49,12 +49,12 @@ export const TYRE_RADIUS = 0.36;
  * peças: eram ~150 chamadas de desenho por quadro, o que derrubava o fps e a resolução dinâmica).
  * Peças com material próprio (LEDs, tela) ou com filhos ficam como estão.
  */
-function mergeByMaterial(group: THREE.Group): void {
+function mergeByMaterial(group: THREE.Group, keep: (o: THREE.Object3D) => boolean = () => false): void {
   group.updateMatrixWorld(true);
   const inv = group.matrixWorld.clone().invert();
   const by = new Map<THREE.Material, THREE.Mesh[]>();
   group.traverse((o) => {
-    if (o instanceof THREE.Mesh && !o.children.length && !Array.isArray(o.material)) {
+    if (o instanceof THREE.Mesh && !o.children.length && !Array.isArray(o.material) && !keep(o)) {
       const l = by.get(o.material) ?? []; l.push(o); by.set(o.material, l);
     }
   });
@@ -155,17 +155,21 @@ export class CarModel {
   private rearFlap: THREE.Object3D | null = null;
   private frontFlap: THREE.Object3D | null = null;
   private lastRoll = 0;
+  private visRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
     // valores PBR de look.json (os mesmos do Blender); a cor é a da equipe
     const paint = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.color }), 'evo26_navy', { maps: false }));
+    // pintura automotiva: base com reflexo nítido sob verniz espelhado (rugosidade alta espalhava o
+    // céu numa névoa cinza e o carro parecia "projetado" na pista)
+    paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03; paint.envMapIntensity = 0.55;
     const accent = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.accent ?? '#f4f4f2' }), 'evo26_yellow', { maps: false }));
     // fibra de carbono crua: trama em sarja sob verniz (clearcoat)
     const ct = carbonTextures();
     const carbon = this.mat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.35, 0.35) }));
     applyPbr(carbon as THREE.MeshPhysicalMaterial, 'carbon_dark', { maps: false });
-    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6 }));
-    const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false }));
+    const dark = this.mat(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.6, envMapIntensity: 0.2 }));
+    const rubber = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'tire_rubber', { color: true, maps: false })); rubber.envMapIntensity = 0.12;
     const rim = this.mat(new THREE.MeshStandardMaterial({ color: 0x2d3034, metalness: 0.85, roughness: 0.3 }));
     const titanium = this.mat(new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.7, roughness: 0.35 }));
     this.rainLight = this.mat(new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a10, emissiveIntensity: 3 })) as THREE.MeshStandardMaterial;
@@ -379,6 +383,7 @@ export class CarModel {
     wheel.rotation.x = -16 * Math.PI / 180;
     wheel.add(this.steeringSpin);
     this.group.add(wheel);
+    if (!opts.lod) this.buildDriver();
     this.steeringSpin.add(this.basicWheel);
     const ws = this.basicWheel;
     add(rbox(0.27, 0.14, 0.04, 0.03), carbon, [0, 0, 0], [0, 0, 0], [1, 1, 1], ws);
@@ -413,6 +418,23 @@ export class CarModel {
   setEnvironment(tex: THREE.Texture | null): void {
     this.envTex = tex;
     for (const m of this.interiorMats) { m.envMap = tex; m.needsUpdate = true; }
+    // carroceria também: cada peça com a sua intensidade de reflexo (pintura forte, pneu quase nada)
+    for (const m of this.materials) {
+      if (m instanceof THREE.MeshStandardMaterial && !this.interiorMats.includes(m) && !m.envMap) { m.envMap = tex; m.needsUpdate = true; }
+    }
+  }
+
+  /** Sombra de contato macia sob o carro: assenta o carro no asfalto (só no carro do jogador). */
+  addContactShadow(): void {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    const g = c.getContext('2d')!;
+    const grd = g.createRadialGradient(32, 64, 4, 32, 64, 62);
+    grd.addColorStop(0, 'rgba(0,0,0,0.85)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.5)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.save(); g.scale(1, 1); g.fillRect(0, 0, 64, 128); g.restore();
+    const tex = new THREE.CanvasTexture(c);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 6.2), this.mat(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.75 })));
+    m.rotation.x = -Math.PI / 2; m.position.set(0, 0.012, -0.05); m.renderOrder = -1;
+    this.group.add(m);
   }
   private interior<T extends THREE.Material>(m: T): T {
     if (m instanceof THREE.MeshStandardMaterial) { this.interiorMats.push(m); m.envMap = this.envTex; }
@@ -477,14 +499,24 @@ export class CarModel {
   private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>): void {
     // carbono do GLB: trama fina e mais escura (como no render do Blender)
     const c0 = base.carbon as THREE.MeshPhysicalMaterial;
-    const carbon = this.mat(c0.clone()); carbon.color.set(0x3e434a); carbon.roughness = 0.5; carbon.envMapIntensity = 0.6; carbon.normalScale.set(0.25, 0.25);
+    const carbon = this.mat(c0.clone()); carbon.color.set(0x34383e); carbon.roughness = 0.38; carbon.envMapIntensity = 0.55; carbon.normalScale.set(0.25, 0.25);
     const mats: Record<string, THREE.Material> = {
       ...base, carbon,
-      sidewall: this.mat(new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.7 })),
+      sidewall: this.mat(new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.7, envMapIntensity: 0.12 })),
       glass: this.mat(new THREE.MeshStandardMaterial({ color: 0x9fb5c8, metalness: 1, roughness: 0.05 })),
       disc: this.discMat, rainlight: this.rainLight,
     };
-    const band = this.mat(new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55 }));
+    // faixa do composto com marcações (6 vãos): sem elas o anel é simétrico e o pneu parece parado
+    const bc = document.createElement('canvas'); bc.width = bc.height = 256;
+    const bg = bc.getContext('2d')!;
+    bg.fillStyle = '#f2c200'; bg.fillRect(0, 0, 256, 256);
+    bg.fillStyle = '#1a1a1a';
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      bg.beginPath(); bg.moveTo(128, 128); bg.arc(128, 128, 200, a, a + 0.22); bg.closePath(); bg.fill();
+    }
+    const bandTex = new THREE.CanvasTexture(bc); bandTex.colorSpace = THREE.SRGBColorSpace;
+    const band = this.mat(new THREE.MeshStandardMaterial({ map: bandTex, roughness: 0.55, envMapIntensity: 0.2 }));
     this.rimMat = this.mat(new THREE.MeshStandardMaterial({ map: rimTexture(false), metalness: 0.6, roughness: 0.35 }));
     const take = (root: THREE.Object3D, wheel = false) => {
       const c = root.clone(true);
@@ -533,21 +565,116 @@ export class CarModel {
     this.group.add(mesh);
   }
 
+  /**
+   * Piloto: tronco com macacão, ombros e braços em duas partes (braço e antebraço) com cotovelo
+   * resolvido a cada quadro (IK de 2 ossos), luvas presas às empunhaduras do volante: as mãos giram
+   * com o volante e os braços acompanham. O capacete inclina com a carga lateral (pescoço).
+   */
+  private paddles: Partial<Record<'L' | 'R', { o: THREE.Object3D; x0: number; t: number }>> = {};
+  private lastGear = '';
+  /** Corpo do piloto (tronco e ombros) e o avanço sob frenagem (cinto segura: até ~3 cm). */
+  private body: { o: THREE.Object3D; z0: number }[] = [];
+  private bodyFwd = 0;
+  private headNod = 0;
+  private driverArms: { shoulder: THREE.Vector3; glove: THREE.Object3D; upper: THREE.Mesh; fore: THREE.Mesh; side: number }[] = [];
+  private headLean = 0;
+  private buildDriver(): void {
+    const suit = this.mat(new THREE.MeshStandardMaterial({ color: 0x151b2b, roughness: 0.85, envMapIntensity: 0.15 }));
+    const glove = this.mat(new THREE.MeshStandardMaterial({ color: 0x24272d, roughness: 0.75, envMapIntensity: 0.15 }));
+    const palm = this.mat(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.9, envMapIntensity: 0.1 }));
+    // tronco reclinado (posição de pilotagem de fórmula: quase deitado) e ombros
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 6, 14), suit);
+    torso.scale.set(1.15, 1, 0.75); torso.position.set(0, 0.44, 0.22); torso.rotation.x = -0.8; // ombros atrás e no alto, quadril à frente e embaixo
+    this.group.add(torso);
+    this.body.push({ o: torso, z0: torso.position.z });
+    const sh = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.3, 4, 12), suit);
+    sh.rotation.z = Math.PI / 2; sh.position.set(0, 0.6, 0.06);
+    this.group.add(sh);
+    this.body.push({ o: sh, z0: sh.position.z });
+    const unitCyl = new THREE.CylinderGeometry(1, 0.85, 1, 12, 1);
+    unitCyl.translate(0, 0.5, 0); // base na origem, cresce em +y
+    for (const sx of [1, -1]) {
+      // luva: dedos fechados em volta da empunhadura (centro ±0,135 m do eixo do volante)
+      const g = new THREE.Group();
+      g.position.set(sx * 0.137, -0.004, -0.03);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), glove);
+      hand.scale.set(0.95, 1.5, 0.85); g.add(hand);
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.03, 4, 8), palm);
+      thumb.position.set(-sx * 0.026, 0.028, -0.01); thumb.rotation.z = sx * 0.9; g.add(thumb);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.05, 12), suit);
+      cuff.position.set(sx * 0.008, -0.045, -0.03); cuff.rotation.x = 0.9; g.add(cuff);
+      this.steeringSpin.add(g);
+      const upper = new THREE.Mesh(unitCyl, suit); upper.scale.set(0.042, 0.3, 0.042);
+      const fore = new THREE.Mesh(unitCyl, suit); fore.scale.set(0.034, 0.28, 0.034);
+      this.group.add(upper, fore);
+      this.driverArms.push({ shoulder: new THREE.Vector3(sx * 0.2, 0.6, 0.06), glove: g, upper, fore, side: sx });
+    }
+  }
+
+  /** Cotovelo por IK de 2 ossos (lei dos cossenos), dobrando para fora e para baixo. */
+  private poseArms(): void {
+    if (!this.driverArms.length) return;
+    this.group.updateMatrixWorld(true);
+    const inv = this.group.matrixWorld.clone().invert();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const a of this.driverArms) {
+      const w = a.glove.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+      w.add(new THREE.Vector3(a.side * 0.01, -0.04, -0.045)); // punho: atrás e abaixo do centro da luva
+      const L1 = 0.3, L2 = 0.28;
+      const sh = a.shoulder.clone(); sh.z += this.bodyFwd;
+      const d = w.clone().sub(sh); const dist = Math.min(d.length(), L1 + L2 - 1e-3);
+      const dir = d.clone().normalize();
+      const cosA = (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist);
+      const ang = Math.acos(THREE.MathUtils.clamp(cosA, -1, 1));
+      const hint = new THREE.Vector3(a.side * 1, -0.7, -0.2);
+      const n = hint.sub(dir.clone().multiplyScalar(hint.dot(dir))).normalize(); // direção do cotovelo ⟂ ao braço
+      const elbow = sh.clone().addScaledVector(dir, Math.cos(ang) * L1).addScaledVector(n, Math.sin(ang) * L1);
+      const place = (m: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3) => {
+        const v = to.clone().sub(from);
+        m.position.copy(from);
+        m.quaternion.setFromUnitVectors(up, v.clone().normalize());
+        m.scale.y = v.length();
+      };
+      place(a.upper, sh, elbow);
+      place(a.fore, elbow, w);
+    }
+  }
+
+  /**
+   * Cargas no corpo (g): a lateral inclina o capacete para fora da curva (até ~9°); a longitudinal
+   * joga tronco, ombros e cabeça à frente na frenagem (o cinto segura: até ~3 cm) e para trás,
+   * contra o encosto, na aceleração (~1 cm). Os braços seguem pelo IK, com as mãos no volante.
+   */
+  setDriverLoad(latG: number, longG = 0): void {
+    this.headLean += (THREE.MathUtils.clamp(latG * 0.035, -0.16, 0.16) - this.headLean) * 0.15;
+    this.helmet.rotation.z = this.headLean;
+    this.bodyFwd += (THREE.MathUtils.clamp(-longG * 0.007, -0.01, 0.03) - this.bodyFwd) * 0.12;
+    for (const b of this.body) b.o.position.z = b.z0 + this.bodyFwd;
+    this.headNod += (THREE.MathUtils.clamp(-longG * 0.025, -0.04, 0.1) - this.headNod) * 0.12;
+    this.helmet.rotation.x = this.headNod;
+    this.helmet.position.z = 0.18 + this.bodyFwd;
+  }
+
   update(steerAngle: number, rollDistance: number, steerInput = 0): void {
     // esterço visível: as rodas acompanham o volante (até ~25°) mesmo em alta, quando o ângulo
     // físico é pequeno; em baixa usa o ângulo real ampliado, se for maior
     const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
     const vis = Math.max(-0.55, Math.min(0.55, Math.abs(cmd) > Math.abs(phys) ? cmd : phys));
     for (const p of this.frontPivots) p.rotation.y = vis;
-    // aro rodando rápido vira borrão de anéis (como na câmera), devagar mostra os raios
+    // rodas: a 300 km/h o aro gira ~3,8 rad por quadro e os raios (a cada 0,63 rad) aparecem em
+    // posição aleatória (efeito "roda de carroça": parece parado, como numa esteira). Como na
+    // câmera real: acima de ~0,18 rad/quadro os raios viram borrão de movimento e a rotação
+    // aparente segue sempre para frente, num passo que o olho lê como giro rápido
+    const dRoll = (rollDistance - this.lastRoll) / TYRE_RADIUS; this.lastRoll = rollDistance;
+    const fast = Math.abs(dRoll) > 0.18;
     if (this.rimMat) {
-      const d = Math.abs(rollDistance - this.lastRoll); this.lastRoll = rollDistance;
-      const want = d > 0.22 ? rimTexture(true) : rimTexture(false);
+      const want = Math.abs(dRoll) > 0.5 ? rimTexture(true) : rimTexture(false);
       if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
     }
-    const rot = rollDistance / TYRE_RADIUS;
-    for (const s of this.spinners) s.rotation.x = rot;
+    this.visRoll += fast ? Math.sign(dRoll) * (0.19 + 0.03 * Math.min(1, Math.abs(dRoll) / 3)) : dRoll;
+    for (const s of this.spinners) s.rotation.x = this.visRoll;
     this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
+    this.poseArms();
   }
 
   /** Aerodinâmica ativa: 0 = modo curva (flaps fechados, máxima pressão), 1 = modo reta (abertos). */
@@ -646,7 +773,12 @@ export class CarModel {
         num.position.set(-0.0017, 0, 0); num.rotation.y = -Math.PI / 2;
         badge.add(num);
       }
-      mergeByMaterial(face);
+      // borboletas ficam fora da junção: recuam ao trocar marcha (direita sobe, esquerda reduz)
+      mergeByMaterial(face, (o) => /Paddle/.test(o.name));
+      for (const k of ['L', 'R'] as const) {
+        const pd = face.getObjectByName(`EVO26_SW_Paddle_Shift_${k}`);
+        if (pd) this.paddles[k] = { o: pd, x0: pd.position.x, t: 0 };
+      }
       this.steeringSpin.add(face);
       this.basicWheel.visible = false;
     }
@@ -754,6 +886,16 @@ export class CarModel {
   }
 
   updateDisplay(d: WheelDisplay): void {
+    // troca de marcha: a borboleta do lado recua ~4 mm e volta em ~120 ms (mola)
+    if (d.gear !== this.lastGear) {
+      const a = parseInt(this.lastGear, 10), b = parseInt(d.gear, 10);
+      if (this.lastGear && !Number.isNaN(a) && !Number.isNaN(b)) { const p = this.paddles[b > a ? 'R' : 'L']; if (p) p.t = performance.now(); }
+      this.lastGear = d.gear;
+    }
+    for (const p of Object.values(this.paddles)) {
+      const e = (performance.now() - p.t) / 120;
+      p.o.position.x = p.x0 - (e < 1 ? 0.004 * Math.sin(Math.PI * Math.min(1, e * 1.6)) * (1 - e) : 0);
+    }
     // LEDs físicos do volante do Blender: acendem com o rpm; no corte, todos piscam
     const n = this.cockpitLeds.length;
     const flash = d.rpmFrac > 0.97 && Math.floor(performance.now() / 90) % 2 === 0;
