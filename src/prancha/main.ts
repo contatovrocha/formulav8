@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, EVO } from '../game/CarModel';
 import { makeFigure } from '../game/Figure';
+import { loadCockpit } from '../game/cockpit';
 import { setupRenderer } from '../game/visual';
 import './prancha.css';
 
@@ -231,5 +232,14 @@ document.getElementById('sheet')!.innerHTML = `
 <section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
 <section class="p revb"><h2>REVISÃO B · ESPECIFICAÇÃO ATUALIZADA (CÓDIGO)</h2><pre>${REV_B.replace(/</g, '&lt;')}</pre></section>
 <footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
-renderer.dispose();
-document.body.dataset.ready = '1';
+// cockpit do Blender (volante OLED, LEDs, cinto de 6 pontos): refaz a vista do piloto com ele
+void loadCockpit().then((g) => {
+  if (g) {
+    if (!location.search.includes("nock")) car.attachCockpit(g);
+    car.updateDisplay({ gear: '8', speed: 312, rpmFrac: 0.6, rpm: 10800, lap: '01/52', drs: true, lapTime: '1:12.408', delta: '-0.214' });
+    const img = document.querySelector<HTMLImageElement>('.cp img');
+    if (img) img.src = shot(640, 400, cpCam, '#cfd5dc');
+  }
+  renderer.dispose();
+  document.body.dataset.ready = '1';
+});

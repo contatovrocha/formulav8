@@ -12,6 +12,7 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
+import { loadCockpit } from './cockpit';
 import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
@@ -258,6 +259,7 @@ export class RaceScene {
     this.field = new Field({ length: this.track.length, step: this.step, profile, line, laps: this.session.kind === 'race' ? this.session.laps : null });
 
     this.car = new CarModel(opts.look);
+    void loadCockpit().then((g) => { if (g) this.car.attachCockpit(g); });
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
@@ -1503,7 +1505,13 @@ export class RaceScene {
     if (this.displayTimer > 0.1) {
       this.displayTimer = 0;
       const delta = t.bestLap !== null && t.lastLap !== null ? t.lastLap - t.bestLap : 0;
-      this.car.updateDisplay({ gear, speed: Math.abs(s.speed) * 3.6, rpmFrac, lapTime: formatLap(lapTime), delta: `${delta >= 0 ? '+' : '-'}${Math.abs(delta).toFixed(3)}` });
+      const lapNo = this.session.kind === 'race' ? Math.min(this.session.laps, this.player.laps + 1) : Math.max(1, t.lap);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      this.car.updateDisplay({
+        gear, speed: Math.abs(s.speed) * 3.6, rpmFrac, rpm: s.rpm, drs: this.aeroOpen > 0.5,
+        lap: this.session.kind === 'race' ? `${pad(lapNo)}/${pad(this.session.laps)}` : pad(lapNo),
+        lapTime: formatLap(lapTime), delta: `${delta >= 0 ? '+' : '-'}${Math.abs(delta).toFixed(3)}`,
+      });
     }
     this.telemetryTimer += frameDt;
     if (this.telemetryTimer > 1 / 12) {

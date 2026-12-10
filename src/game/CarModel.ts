@@ -21,6 +21,10 @@ export interface WheelDisplay {
   rpmFrac: number;
   lapTime: string;
   delta: string;
+  rpm?: number;
+  /** "01/52" */
+  lap?: string;
+  drs?: boolean;
 }
 
 // EVO-26 (cotas conceituais): comprimento 5.630, entre-eixos 3.400, largura 2.000,
@@ -40,12 +44,19 @@ const W_FRONT = 0.365;
 const W_REAR = 0.405;
 export const TYRE_RADIUS = 0.36;
 
+const DARK_LED = new THREE.Color(0x15181d);
+
 export class CarModel {
   readonly group = new THREE.Group();
-  readonly cockpitEye = new THREE.Vector3(0, 0.8, 0.02);
+  /** Olhos do piloto (capacete em z 0,18): à frente da entrada de ar sobre o piloto. */
+  readonly cockpitEye = new THREE.Vector3(0, 0.8, 0.16);
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
   private readonly steeringSpin = new THREE.Group();
+  /** Volante simples (antes do GLB do cockpit carregar, ou sem ele). */
+  private readonly basicWheel = new THREE.Group();
+  private cockpitLeds: { mat: THREE.MeshBasicMaterial; on: THREE.Color }[] = [];
+  private cockpitParts: THREE.Group | null = null;
   private readonly helmet = new THREE.Group();
   private readonly screenCtx: CanvasRenderingContext2D;
   private readonly screenTex: THREE.CanvasTexture;
@@ -267,16 +278,18 @@ export class CarModel {
 
     // volante
     const canvas = document.createElement('canvas');
-    canvas.width = 256; canvas.height = 144;
+    canvas.width = 512; canvas.height = 310;
     this.screenCtx = canvas.getContext('2d')!;
     this.screenTex = new THREE.CanvasTexture(canvas);
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
     const wheel = new THREE.Group();
-    wheel.position.set(0, 0.67, 0.6);
+    // dentro da abertura do cockpit (que termina em z 0,53), ~35 cm à frente dos olhos
+    wheel.position.set(0, 0.735, 0.5);
     wheel.rotation.x = 0.42;
     wheel.add(this.steeringSpin);
     this.group.add(wheel);
-    const ws = this.steeringSpin;
+    this.steeringSpin.add(this.basicWheel);
+    const ws = this.basicWheel;
     add(rbox(0.27, 0.14, 0.04, 0.03), carbon, [0, 0, 0], [0, 0, 0], [1, 1, 1], ws);
     for (const sx of [1, -1]) {
       add(rbox(0.06, 0.17, 0.06, 0.025), this.mat(new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.95 })), [sx * 0.155, -0.01, 0], [0, 0, sx * -0.18], [1, 1, 1], ws);
@@ -368,7 +381,7 @@ export class CarModel {
     }
     const rot = rollDistance / TYRE_RADIUS;
     for (const s of this.spinners) s.rotation.x = rot;
-    this.steeringSpin.rotation.z = -vis * 2.6;
+    this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
   }
 
   /** Aerodinâmica ativa: 0 = modo curva (flaps fechados, máxima pressão), 1 = modo reta (abertos). */
@@ -381,6 +394,74 @@ export class CarModel {
     this.helmet.visible = !on;
   }
 
+  /**
+   * Troca o volante simples pelo cockpit do Blender (cockpit.glb). Referencial do GLB: x para a
+   * frente, y para cima, z para a direita; o do carro: x à esquerda, z para a frente (giro de −90°).
+   * O volante fica dentro do grupo que gira com o esterço; cinto, painel e apoios ficam fixos.
+   */
+  attachCockpit(src: THREE.Object3D): void {
+    if (this.cockpitParts) return;
+    const gloss = this.mat(new THREE.MeshPhysicalMaterial({ color: 0x0b0c0f, roughness: 0.42, metalness: 0.15, clearcoat: 0.3, clearcoatRoughness: 0.15, envMapIntensity: 0.12 }));
+    const matte = this.mat(new THREE.MeshPhysicalMaterial({ color: 0x111215, roughness: 0.6, metalness: 0.1, clearcoat: 0.1, envMapIntensity: 0.12 }));
+    const alcantara = this.mat(new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.95, envMapIntensity: 0.12 }));
+    const screen = this.mat(new THREE.MeshBasicMaterial({ map: this.screenTex, toneMapped: false, side: THREE.DoubleSide }));
+    this.screenTex.flipY = false; // UV do glTF
+    this.screenTex.needsUpdate = true;
+    const own = new Map<THREE.Material, THREE.Material>();
+    const dress = (root: THREE.Object3D) => root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.MeshStandardMaterial;
+      const n = m.name;
+      if (n.startsWith('Cockpit_Carbon_2x2_Gloss')) o.material = gloss;
+      else if (n.startsWith('Cockpit_Carbon_2x2_Matte')) o.material = matte;
+      else if (n.startsWith('Cockpit_Alcantara')) o.material = alcantara;
+      else if (n.startsWith('Cockpit_Steering_OLED')) o.material = screen;
+      else if (n.startsWith('Cockpit_LED_')) {
+        const on = m.emissive.clone().multiplyScalar(1.6);
+        const led = this.mat(new THREE.MeshBasicMaterial({ color: 0x15181d, toneMapped: false }));
+        this.cockpitLeds.push({ mat: led, on });
+        o.material = led;
+      } else {
+        if (!own.has(m)) { const k = this.mat(m.clone()); k.envMapIntensity = 0.3; own.set(m, k); }
+        o.material = own.get(m)!;
+      }
+      o.castShadow = false; o.receiveShadow = true;
+      o.userData.shared = true;
+    });
+    const root = src.getObjectByName('EVO26_SteeringWheel_Root');
+    if (root) {
+      const face = new THREE.Group();
+      face.rotation.y = -Math.PI / 2;
+      // LEDs na ordem 01..15 (esquerda → direita do piloto)
+      const kids = [...root.children].sort((a, b) => a.name.localeCompare(b.name));
+      for (const c of kids) face.add(c.clone(true));
+      dress(face);
+      // número 26 amarelo (itálico) sobre o emblema de carbono, entre os seletores
+      const badge = face.getObjectByName('EVO26_SW_Badge26') as THREE.Mesh | undefined;
+      if (badge) {
+        badge.material = gloss;
+        const cv = document.createElement('canvas'); cv.width = 128; cv.height = 68;
+        const g = cv.getContext('2d')!;
+        g.fillStyle = '#ffd700'; g.font = 'italic 900 62px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('26', 64, 37);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+        const num = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.019), this.mat(new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false })));
+        num.position.set(-0.0017, 0, 0); num.rotation.y = -Math.PI / 2;
+        badge.add(num);
+      }
+      this.steeringSpin.add(face);
+      this.basicWheel.visible = false;
+    }
+    // demais peças: origem do Blender posta de modo que o volante dele caia no volante do carro
+    const parts = new THREE.Group();
+    parts.rotation.y = -Math.PI / 2;
+    parts.position.set(0, 0.235, 0.14);
+    for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root') parts.add(c.clone(true));
+    dress(parts);
+    this.group.add(parts);
+    this.cockpitParts = parts;
+  }
+
   /** 0..1: temperatura dos discos (brilho laranja sob frenagem forte). */
   setBrakeGlow(heat: number): void {
     this.discMat.emissiveIntensity = Math.max(0, Math.min(1, heat)) * 3.5;
@@ -391,7 +472,16 @@ export class CarModel {
   }
 
   updateDisplay(d: WheelDisplay): void {
-    const c = this.screenCtx; const w = 256; const h = 144;
+    // LEDs físicos do volante do Blender: acendem com o rpm; no corte, todos piscam
+    const n = this.cockpitLeds.length;
+    const flash = d.rpmFrac > 0.97 && Math.floor(performance.now() / 90) % 2 === 0;
+    for (let i = 0; i < n; i++) {
+      const lit = d.rpmFrac > 0.97 ? flash : d.rpmFrac * n > i + 0.5;
+      this.cockpitLeds[i].mat.color.copy(lit ? this.cockpitLeds[i].on : DARK_LED);
+    }
+    if (n) { this.drawOled(d); return; }
+    const c = this.screenCtx; const w = 512; const h = 310;
+    c.save(); c.scale(2, 310 / 144);
     c.fillStyle = '#05070a'; c.fillRect(0, 0, w, h);
     // barra de rpm
     const leds = 16;
@@ -416,6 +506,43 @@ export class CarModel {
     c.fillStyle = '#5aa0ff'; c.font = 'bold 13px Arial'; c.fillText('ERS 76%', 248, 92);
     c.textAlign = 'center'; c.fillStyle = '#e8eaed'; c.font = 'bold 18px Arial';
     c.fillText(d.lapTime, 128, 126);
+    c.restore();
+    this.screenTex.needsUpdate = true;
+  }
+
+  /** Tela OLED do volante do Blender (512×310): RPM, marcha, velocidade, volta, DRS, BIAS e status. */
+  private drawOled(d: WheelDisplay): void {
+    const c = this.screenCtx; const w = 512; const h = 310;
+    c.fillStyle = '#04060a'; c.fillRect(0, 0, w, h);
+    // barra de rpm contínua no topo
+    const segs = 32;
+    for (let i = 0; i < segs; i++) {
+      c.fillStyle = d.rpmFrac * segs > i ? (i < 14 ? '#1fd65f' : i < 24 ? '#f4b400' : '#ff3b30') : '#151a21';
+      c.fillRect(14 + i * 15.3, 12, 12, 16);
+    }
+    c.strokeStyle = '#2a323d'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(170, 44); c.lineTo(170, 222); c.moveTo(342, 44); c.lineTo(342, 222); c.moveTo(10, 228); c.lineTo(502, 228); c.stroke();
+    c.textBaseline = 'middle';
+    // RPM
+    c.textAlign = 'left'; c.fillStyle = '#7f8a98'; c.font = 'bold 20px Arial'; c.fillText('RPM', 18, 60);
+    c.fillStyle = '#f2f4f7'; c.font = '900 44px Arial';
+    c.fillText(Math.round(d.rpm ?? 4000 + d.rpmFrac * 8000).toLocaleString('en-US'), 16, 106);
+    c.fillStyle = '#7f8a98'; c.font = 'bold 20px Arial'; c.fillText('DRS:', 18, 168);
+    c.fillStyle = d.drs ? '#1fd65f' : '#e8eaed'; c.fillText(d.drs ? 'OPEN' : 'OFF', 72, 168);
+    // marcha
+    c.textAlign = 'center'; c.fillStyle = '#7f8a98'; c.font = 'bold 20px Arial'; c.fillText('GEAR', 256, 60);
+    c.fillStyle = '#ffffff'; c.font = '900 150px Arial'; c.fillText(d.gear, 256, 150);
+    // velocidade e volta
+    c.textAlign = 'right'; c.fillStyle = '#7f8a98'; c.font = 'bold 20px Arial'; c.fillText('SPEED', 494, 60);
+    c.fillStyle = '#f2f4f7'; c.font = '900 52px Arial'; c.fillText(String(Math.round(d.speed)), 494, 106);
+    c.fillStyle = '#7f8a98'; c.font = 'bold 16px Arial'; c.fillText('KM/H', 494, 136);
+    c.fillStyle = '#e8eaed'; c.font = 'bold 20px Arial'; c.fillText(`LAP: ${d.lap ?? '--'}`, 494, 168);
+    c.fillStyle = d.delta.startsWith('-') ? '#1fd65f' : '#e8eaed'; c.fillText(d.delta, 494, 200);
+    c.textAlign = 'left'; c.fillStyle = '#e8eaed'; c.fillText(d.lapTime, 18, 200);
+    // rodapé
+    c.font = 'bold 22px Arial'; c.fillStyle = '#e8eaed'; c.fillText('E-26 STATUS:', 18, 262);
+    c.fillStyle = '#1fd65f'; c.fillText('READY', 168, 262);
+    c.textAlign = 'right'; c.fillStyle = '#e8eaed'; c.fillText('BIAS 54.2%', 494, 262);
     this.screenTex.needsUpdate = true;
   }
 
