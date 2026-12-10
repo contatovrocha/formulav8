@@ -1,10 +1,11 @@
 import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './types';
 import { EVO26 } from './params';
+import { lateralLeft, magic, peakSlip } from './tyre';
 
 /**
- * Modelo de monoposto simplificado (bicicleta + limite de aderência com downforce).
- * Unidades SI. Não é uma física validada: é uma base jogável e calibrada "a olho"
- * para números de ordem de grandeza corretos (≈330 km/h, ~5 g de frenagem/curva em alta).
+ * Monoposto por modelo bicicleta dinâmico com pneus de Pacejka (ver a classe abaixo).
+ * Unidades SI. Não é física validada em pista: valores de ordem de grandeza coerentes com um
+ * fórmula (≈330 km/h, ~5 g de frenagem/curva em alta), calibrados para jogo.
  */
 // parâmetros: fonte única em ./params (também exportada em public/models/evo26-params.json)
 const V = EVO26.vehicle;
@@ -59,71 +60,145 @@ export function setupCoefficients(setup: CarSetup) {
   };
 }
 
+const CH = EVO26.chassis;
+const TY = EVO26.tyre;
+const A_CG = WHEELBASE * (1 - CH.frontWeight); // centro de massa → eixo dianteiro (m)
+const B_CG = WHEELBASE * CH.frontWeight;       // centro de massa → eixo traseiro (m)
+const PEAK_F = peakSlip(TY.front);
+const PEAK_R = peakSlip(TY.rear);
+const SUB_DT = 1 / 500; // passo interno de 2 ms (estável com a inércia real de giro)
+
+/**
+ * Modelo bicicleta dinâmico com pneus de Pacejka (unidades SI):
+ *   m·(dvx/dt − vy·r) = Fx_tras + Fx_diant·cos δ − Fy_diant·sin δ − arrasto
+ *   m·(dvy/dt + vx·r) = Fy_diant·cos δ + Fx_diant·sin δ + Fy_tras
+ *   Iz·dr/dt          = a·(Fy_diant·cos δ + Fx_diant·sin δ) − b·Fy_tras
+ * Carga em cada eixo: peso parado + pressão aerodinâmica (½ρv²ClA, aqui k·v² por kg) ± transferência
+ * na aceleração/freada (m·ax·h/L). Cada eixo respeita o círculo de atrito. O volante é limitado
+ * logo abaixo do pico do pneu dianteiro (como um piloto que sente o limite); passar do limite
+ * vem de chegar rápido demais, frear em curva ou acelerar cedo: aí o carro escorrega de verdade.
+ */
 export class FormulaVehicle implements VehicleModel {
   private readonly mu: number;
   private readonly downforceK: number;
   private readonly dragK: number;
   private readonly brakeEff: number;
+  private readonly bias: number;
+  private ax = 0; // aceleração longitudinal do passo anterior (transferência de carga)
 
   constructor(setup: CarSetup = DEFAULT_SETUP) {
     const c = setupCoefficients(setup);
     this.mu = c.mu; this.downforceK = c.downforceK; this.dragK = c.dragK; this.brakeEff = c.brakeEff;
+    this.bias = setup.brakeBias;
   }
 
   step(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
+    let st = s;
+    const n = Math.max(1, Math.ceil(dt / SUB_DT));
+    for (let i = 0; i < n; i++) st = this.sub(st, input, dt / n, env);
+    return st;
+  }
+
+  private sub(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
     const throttle = clamp(input.throttle, 0, 1);
     const brake = clamp(input.brake, 0, 1);
-    const v = s.speed;
-    const absV = Math.abs(v);
+    let vx = s.speed; let vy = s.vy ?? 0; let r = s.yawRate ?? 0;
+    const absV = Math.abs(vx);
 
-    const gripAcc = this.mu * env.grip * (G + this.downforceK * (env.downMul ?? 1) * absV * absV);
+    // ---- cargas nos eixos (N)
+    const down = MASS * this.downforceK * (env.downMul ?? 1) * vx * vx;
+    const transfer = (MASS * this.ax * CH.cgHeight) / WHEELBASE; // + acelerando (traseira carrega)
+    const fz0F = MASS * G * B_CG / WHEELBASE + down * CH.aeroBalance;
+    const fz0R = MASS * G * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
+    const fzF = Math.max(0.15 * fz0F, fz0F - transfer);
+    const fzR = Math.max(0.15 * fz0R, fz0R + transfer);
+    // sensibilidade à carga: o eixo que ganha carga não ganha aderência na mesma proporção
+    const muAt = (fz: number, fz0: number) => this.mu * env.grip * (1 - TY.loadSensitivity * (fz / fz0 - 1));
+    const dF = muAt(fzF, fz0F) * fzF;
+    const dR = muAt(fzR, fz0R) * TY.rear.grip * fzR;
 
-    // direção: menos ângulo em alta, resposta rápida e retorno ao centro.
-    // Assistência: o ângulo máximo fica logo abaixo do limite de aderência (97%),
-    // então volante cheio contorna a curva no limite da aero sem arrastar a frente nem derrapar.
-    const geomSteer = 0.44 / (1 + absV / 30); // trava maior: grampos e curvas fechadas completas
-    const gripSteer = Math.atan((0.97 * gripAcc * WHEELBASE) / Math.max(absV * absV, 1)); // até o limite de aderência (a guinada é limitada abaixo, sem rodar)
-    const maxSteer = Math.min(geomSteer, gripSteer);
-    const target = clamp(input.steering, -1, 1) * maxSteer;
-    const rate = input.steering === 0 ? 5 * maxSteer + 0.1 : 4.5 * maxSteer + 0.1; // volante responde direto ao comando
-    const steer = s.steer + clamp(target - s.steer, -rate * dt, rate * dt);
+    // ---- volante: trava geométrica e limite logo abaixo do pico de deriva dianteiro
+    const geomSteer = 0.44 / (1 + absV / 30);
+    const betaF = absV > 3 ? Math.atan2(vy + A_CG * r, Math.max(vx, 0.1)) : 0;
+    let target = clamp(input.steering, -1, 1) * geomSteer;
+    if (absV > 3) target = clamp(target, betaF - 0.9 * PEAK_F, betaF + 0.9 * PEAK_F);
+    const rate = input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1;
+    const steer = clamp(s.steer + clamp(target - s.steer, -rate * dt, rate * dt), -0.5, 0.5);
 
-    let yawRate = (v * Math.tan(steer)) / WHEELBASE;
-    let scrub = 0;
-    const aLat = Math.abs(v * yawRate);
-    if (aLat > gripAcc) {
-      yawRate *= gripAcc / aLat; // saída de frente
-      scrub = (aLat - gripAcc) * 0.04;
-    }
+    let x = s.x; let z = s.z; let heading = s.heading;
+    let alphaF = 0; let alphaR = 0; let kappa = 0; let slip = 0;
 
-    let speed = v;
-    if (v >= 0) {
-      // limitador na 8ª marcha (~342 km/h): mesma velocidade final dos rivais com ou sem asa aberta
+    if (vx >= 0) {
+      // ---- forças longitudinais por eixo (freio com divisão do acerto e ABS; tração só atrás)
       const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
-      const drive = throttle * limiter * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
-      const braking = brake * gripAcc * this.brakeEff * (env.brakeMul ?? 1);
-      const drag = this.dragK * (env.dragMul ?? 1) * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
-      speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);
-      if (speed < 0.05 && brake > 0.5 && throttle === 0) speed = -0.06; // engata ré
-    } else if (throttle > 0) {
-      speed = Math.min(0, v + 14 * dt);
-    } else if (brake > 0) {
-      speed = Math.max(-7, v - 5 * brake * dt);
+      const driveWant = throttle * limiter * MASS * POWER / (MASS * Math.max(absV, 4));
+      const brakeWant = brake * (dF + dR) * this.brakeEff * (env.brakeMul ?? 1);
+      let fxF = -Math.min(brakeWant * this.bias, dF * 0.98);
+      // ---- deriva e força lateral (Pacejka), dinâmica acima de ~3 m/s
+      const dyn = clamp((absV - 2) / 3, 0, 1);
+      const u = Math.max(vx, 0.5);
+      alphaF = steer - Math.atan2(vy + A_CG * r, u);
+      alphaR = -Math.atan2(vy - B_CG * r, u);
+      let fyF = dF * magic(alphaF, TY.front);
+      let fyR = dR * magic(alphaR, TY.rear);
+      // círculo de atrito: frear/acelerar tira força lateral
+      const rearBrake = brakeWant * (1 - this.bias);
+      const fxRWant = driveWant - rearBrake;
+      // controle de tração/ABS: a traseira guarda aderência lateral; se ela começa a escorregar de
+      // lado (deriva perto do pico), o torque é cortado antes de o carro rodar
+      const tc = clamp((1.15 - Math.abs(alphaR) / PEAK_R) / 0.45, 0, 1);
+      const fxRCap = lateralLeft(dR, Math.min(Math.abs(fyR), dR * 0.9)) * (fxRWant > 0 ? tc : 1);
+      const fxR = clamp(fxRWant, -fxRCap, fxRCap);
+      // tração limitada: na largada (devagar) as traseiras patinam de verdade; andando, o controle
+      // de tração segura o escorregamento perto do pico (κ ≈ 0,12)
+      kappa = fxRWant > fxRCap ? (absV < 12 ? Math.min(0.6, TY.peakSlipRatio * (1 + 3 * (fxRWant - fxRCap) / Math.max(fxRCap, 1))) : 0.12)
+        : fxRWant < -fxRCap ? -Math.min(1, TY.peakSlipRatio * (1 + 4 * (-fxRWant - fxRCap) / Math.max(fxRCap, 1)))
+        : TY.peakSlipRatio * fxR / Math.max(dR, 1);
+      fyF = Math.sign(fyF) * Math.min(Math.abs(fyF), lateralLeft(dF, fxF));
+      fyR = Math.sign(fyR) * Math.min(Math.abs(fyR), lateralLeft(dR, fxR));
+      if (brakeWant * this.bias > dF * 0.98) fxF = -dF * 0.98;
+      const drag = MASS * (this.dragK * (env.dragMul ?? 1) * vx * vx + (vx > 0.1 ? ROLLING + env.extraDrag : 0));
+      const cs = Math.cos(steer); const sn = Math.sin(steer);
+      const fLat = fyF * cs + fxF * sn;
+      const dvx = (fxR + fxF * cs - fyF * sn - drag) / MASS + vy * r;
+      const dvy = (fLat + fyR) / MASS - vx * r;
+      const dr = (A_CG * fLat - B_CG * fyR) / CH.yawInertia;
+      this.ax = dvx - vy * r;
+      vx = Math.max(0, vx + dvx * dt);
+      vy += dvy * dt * dyn; r += dr * dt * dyn;
+      // assistência de estabilidade (jogo de teclado): o giro do carro não passa ~15% do que a
+      // aderência total sustenta (r = a_lat / v); sem isso, digital no talo roda o carro na grama
+      const rLim = ((dF + dR) / MASS / Math.max(vx, 3)) * 1.15;
+      if (Math.abs(r) > rLim) r -= Math.sign(r) * (Math.abs(r) - rLim) * Math.min(1, 10 * dt) * (env.assist ?? 1);
+      // devagar: rola como bicicleta (sem deriva), para manobrar parado sem instabilidade
+      const rKin = (vx * Math.tan(steer)) / WHEELBASE;
+      r = dyn * r + (1 - dyn) * rKin; vy *= dyn;
+      if (vx < 0.05 && brake > 0.5 && throttle === 0) vx = -0.06; // engata ré
+      slip = Math.max(0, Math.abs(alphaF) / PEAK_F - 1, Math.abs(alphaR) / PEAK_R - 1) * 1.5 + Math.max(0, Math.abs(kappa) - 0.2);
     } else {
-      speed = Math.min(0, v + 3 * dt);
+      // ré: simples e cinemática
+      if (throttle > 0) vx = Math.min(0, vx + 14 * dt);
+      else if (brake > 0) vx = Math.max(-7, vx - 5 * brake * dt);
+      else vx = Math.min(0, vx + 3 * dt);
+      vy = 0; r = (vx * Math.tan(steer)) / WHEELBASE; this.ax = 0;
     }
 
-    // direita = heading diminui (frente = (sin h, cos h), +x fica à esquerda na tela)
-    const heading = s.heading - yawRate * dt;
-    const x = s.x + Math.sin(heading) * speed * dt;
-    const z = s.z + Math.cos(heading) * speed * dt;
+    // direita = heading diminui (frente = (sin h, cos h); direita = (−cos h, sin h))
+    heading -= r * dt;
+    const fx = Math.sin(heading); const fzv = Math.cos(heading);
+    x += (fx * vx - fzv * vy) * dt;
+    z += (fzv * vx + fx * vy) * dt;
 
     let gear = 0; let rpm = 4000;
-    if (speed < -0.05) { gear = -1; rpm = 5000 + absV * 600; }
-    else if (speed > 0.3 || throttle > 0) ({ gear, rpm } = engineRpm(speed, throttle));
+    if (vx < -0.05) { gear = -1; rpm = 5000 + Math.abs(vx) * 600; }
+    else if (vx > 0.3 || throttle > 0) ({ gear, rpm } = engineRpm(vx * (1 + Math.max(0, kappa)), throttle));
 
-    const slip = Math.min(1, scrub / 10 + (brake > 0.9 && absV > 40 ? 0.1 : 0)); // menos cantada de pneu: só no limite de verdade
-    return { x, z, heading, speed, steer, rpm, gear, distance: s.distance + speed * dt, slip };
+    return {
+      x, z, heading, speed: vx, steer, rpm, gear,
+      distance: s.distance + vx * dt,
+      distanceRear: (s.distanceRear ?? s.distance) + vx * (1 + kappa) * dt + (vx < 1 && kappa > 0.2 ? 6 * kappa * dt : 0),
+      slip: Math.min(1, slip), vy, yawRate: r, wheelSlip: kappa, alphaF, alphaR,
+    };
   }
 }
 

@@ -211,6 +211,9 @@ export class RaceScene {
   /** Impulsos de batida no jogador: velocidade lateral (m/s, + = esquerda da pista) e guinada (rad/s). */
   private knockLat = 0;
   private knockYaw = 0;
+  /** segundos sem assistência de estabilidade depois de uma batida (o carro roda de verdade) */
+  private assistOff = 0;
+  private kerbGripPhase = 0;
   private contactCool = 0;
   /** Suspensão (mola + amortecedor) da carroceria: altura e rolagem extras vindas da zebra/batidas. */
   private heave = 0; private heaveV = 0;
@@ -1016,14 +1019,20 @@ export class RaceScene {
     env.grip *= this.thermal.grip;
     env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
     env.brakeMul = this.thermal.brakeMul;
+    this.assistOff = Math.max(0, this.assistOff - dt);
+    env.assist = this.assistOff > 0 ? 0 : 1;
+    // zebra: degraus a cada ~0,9 m; a carga no pneu oscila em f = v / passo e a aderência média cai
+    if (onKerb) {
+      this.kerbGripPhase += (Math.abs(this.state.speed) / EVO26.kerb.pitch) * dt * Math.PI * 2;
+      env.grip *= 1 - EVO26.kerb.bumpGripLoss * (0.5 + 0.5 * Math.sin(this.kerbGripPhase));
+    }
     const next = this.vehicle.step(this.state, input, dt, env);
-    // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
+    // impulsos de batida: viram velocidade de lado e giro do próprio carro; quem segura depois são
+    // os pneus (Pacejka), não um amortecedor artificial
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
-      next.x += q.sample.left.x * this.knockLat * dt; next.z += q.sample.left.z * this.knockLat * dt;
-      next.heading += this.knockYaw * dt;
-      const grip = 11 * env.grip * dt;
-      this.knockLat -= Math.sign(this.knockLat) * Math.min(Math.abs(this.knockLat), grip);
-      this.knockYaw *= Math.exp(-dt * 2.6);
+      this.applyImpulse(next, q.sample.left.x * this.knockLat, q.sample.left.z * this.knockLat, -this.knockYaw);
+      if (Math.abs(this.knockLat) > 1 || Math.abs(this.knockYaw) > 0.3) this.assistOff = Math.max(this.assistOff, 1.2);
+      this.knockLat = 0; this.knockYaw = 0;
     }
     this.contactCool = Math.max(0, this.contactCool - dt);
 
@@ -1032,22 +1041,36 @@ export class RaceScene {
     const limitL = nq.sample.wallL - 1.0;
     const limitR = -(nq.sample.wallR - 1.0);
     if (nq.lateral > limitL || nq.lateral < limitR) {
+      // muro: impulso de corpo rígido. Só a velocidade contra o muro leva o choque (restituição e);
+      // a paralela perde pelo atrito da raspada (μ). Batida fora do centro gira o carro (r × J / Iz).
+      // Sem "ímã": o carro não é virado para a pista, ele ricocheteia e raspa como de verdade
       const target = THREE.MathUtils.clamp(nq.lateral, limitR, limitL);
       const push = target - nq.lateral;
-      next.x += nq.sample.left.x * push;
-      next.z += nq.sample.left.z * push;
-      const trackHeading = Math.atan2(nq.sample.tan.x, nq.sample.tan.z);
-      const forward = Math.cos(next.heading - trackHeading) >= 0;
-      const align = forward ? trackHeading : trackHeading + Math.PI;
-      const diff = Math.atan2(Math.sin(align - next.heading), Math.cos(align - next.heading));
-      next.heading += diff * 0.35;
-      const before = next.speed;
-      next.speed *= 0.55 + 0.4 * Math.cos(diff);
-      const loss = Math.abs(before - next.speed);
-      if (Math.abs(before) > 3) this.scrape = 1;
-      if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.3; // ricochete no muro
-      this.kick(0, Math.min(0.05, loss * 0.004) * Math.sign(-push), loss * 0.002);
-      if (loss > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', loss), loss / 30);
+      next.x += nq.sample.left.x * push; next.z += nq.sample.left.z * push;
+      const side = Math.sign(push); // normal para dentro da pista = left × side
+      const nx = nq.sample.left.x * side, nz = nq.sample.left.z * side;
+      const h = next.heading, fX = Math.sin(h), fZ = Math.cos(h), rX = -Math.cos(h), rZ = Math.sin(h);
+      const vy0 = next.vy ?? 0;
+      const vwx = fX * next.speed + rX * vy0, vwz = fZ * next.speed + rZ * vy0;
+      const vn = vwx * nx + vwz * nz;
+      if (vn < 0) {
+        const C = EVO26.collision; const m = EVO26.vehicle.mass; const Iz = EVO26.chassis.yawInertia;
+        // ponto de contato: canto do bico ou da traseira do lado do muro
+        const nose = fX * -nx + fZ * -nz >= 0 ? 1 : -1;
+        const cx = fX * 2.0 * nose - nx * 0.9, cz = fZ * 2.0 * nose - nz * 0.9;
+        const rn = cx * nz - cz * nx;
+        const jn = (-(1 + C.restitutionWall) * vn) / (1 / m + (rn * rn) / Iz); // N·s
+        const tx = vwx - vn * nx, tz = vwz - vn * nz; const tl = Math.hypot(tx, tz) || 1;
+        const jt = Math.min(C.wallFriction * jn, (tl * m) / 2);
+        const Jx = nx * jn - (tx / tl) * jt, Jz = nz * jn - (tz / tl) * jt;
+        const before = Math.hypot(vwx, vwz);
+        this.applyImpulse(next, Jx / m, Jz / m, ((cx * Jz - cz * Jx) / Iz));
+        const dv = Math.hypot(Jx, Jz) / m;
+        if (before > 3) this.scrape = 1;
+        this.kick(0, Math.min(0.05, dv * 0.004) * -side, dv * 0.002);
+        if (dv > 4) this.assistOff = Math.max(this.assistOff, 1.2);
+        if (dv > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', dv), dv / 30);
+      }
     }
 
     // distância contínua do jogador (para posição e voltas)
@@ -1150,6 +1173,20 @@ export class RaceScene {
    * movimento. Lado a lado: empurrão lateral e guinada conforme onde a roda bateu. Traseira:
    * colisão parcialmente elástica (e = 0,3) — quem bate perde velocidade e quem é batido é empurrado.
    */
+  /**
+   * Aplica um impulso por massa (Δv no mundo, m/s) e um Δ de giro (rad/s, + = para a direita)
+   * no estado do carro: vira velocidade para a frente, de lado e giro no referencial do carro.
+   */
+  private applyImpulse(st: VehicleState, dvx: number, dvz: number, dYaw: number): void {
+    const h = st.heading;
+    const fwd = dvx * Math.sin(h) + dvz * Math.cos(h);
+    const lat = -dvx * Math.cos(h) + dvz * Math.sin(h);
+    const was = st.speed;
+    st.speed = was >= 0 ? Math.max(0, was + fwd) : was + fwd;
+    st.vy = (st.vy ?? 0) + lat;
+    st.yawRate = (st.yawRate ?? 0) + dYaw;
+  }
+
   private collideBots(index: number): void {
     const L = this.track.length;
     const wrap = this.session.kind !== 'race';
@@ -1180,7 +1217,10 @@ export class RaceScene {
           if (J > 3) this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing + J * 0.5), J / 9);
           this.contactCool = 0.18;
         }
-        this.state.speed *= 0.993; b.car.speed *= 0.993;
+        // atrito entre os pneus encostados: as velocidades se aproximam um pouco (sem "grudar")
+        const dvRel = this.state.speed - b.car.speed;
+        const fr = Math.min(Math.abs(dvRel), EVO26.collision.carFriction * 9.81 * 0.016) * Math.sign(dvRel);
+        this.state.speed -= fr / 2; b.car.speed += fr / 2;
         if (this.state.speed > 10) this.scrape = Math.max(this.scrape, 0.6);
       } else {
         const ahead = dd > 0; // bot à frente: o jogador bate na traseira dele
@@ -1593,7 +1633,8 @@ export class RaceScene {
     this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
-    this.car.update(-s.steer, s.distance, -this.steerIn);
+    this.car.update(-s.steer, s.distance, -this.steerIn, s.distanceRear ?? s.distance);
+    this.car.setRoadFeel(s.speed, this.onKerb);
     this.car.setAero(this.aeroOpen);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
     this.car.setBraking(this.braking || rainBlink);

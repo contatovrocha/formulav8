@@ -150,7 +150,7 @@ export function realTexture(file: string, srgb: boolean): Promise<THREE.Texture>
     p = texLoader.loadAsync(`${BASE}textures/${file}`).then((t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = 8;
+      t.anisotropy = 16; // o renderizador limita ao máximo da placa; chão nítido em ângulo rasante
       t.userData.shared = true;
       return t;
     });
@@ -170,6 +170,11 @@ export interface RealMatOptions {
   normalScale?: number;
   /** Quebra a repetição: mistura uma segunda amostra 7× maior (manchas de verdade, sem padrão). */
   macro?: boolean;
+  /**
+   * Pedrinhas de perto: a mesma foto em escala ~8× menor modula cor e brilho até ~25 m da câmera
+   * (agregado de 6–14 mm visível passando sob o carro; longe some, sem cintilar).
+   */
+  detail?: boolean;
   /** Multiplica a cor (tingir a grama, escurecer o asfalto). */
   tint?: THREE.ColorRepresentation;
 }
@@ -188,9 +193,31 @@ export function applyReal<M extends THREE.MeshStandardMaterial>(mat: M, o: RealM
     if (o.tint !== undefined) mat.color.set(o.tint);
     else if (o.color !== false) mat.color.set(0xffffff);
     if (o.macro) addMacroVariation(mat);
+    if (o.detail) addNearDetail(mat);
     mat.needsUpdate = true;
   }).catch(() => { /* sem rede: fica o procedural */ });
   return mat;
+}
+
+/** Agregado do asfalto de perto (ver RealMatOptions.detail). */
+function addNearDetail(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile; const prevKey = mat.customProgramCacheKey?.() ?? '';
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', /* glsl */`
+      #include <roughnessmap_fragment>
+      #ifdef USE_MAP
+        float nearK = 1.0 - smoothstep(6.0, 26.0, length(vViewPosition));
+        if (nearK > 0.0) {
+          vec3 dt = texture2D(map, mat2(0.6, 0.8, -0.8, 0.6) * vMapUv * 8.3 + 0.21).rgb;
+          float dl = dot(dt, vec3(0.333)) / max(dot(diffuseColor.rgb, vec3(0.333)) + 0.05, 0.08);
+          float pebble = clamp(dl, 0.45, 1.8);
+          diffuseColor.rgb *= mix(1.0, pebble, 0.45 * nearK);
+          roughnessFactor = clamp(roughnessFactor * mix(1.0, 1.15 - 0.25 * pebble, nearK), 0.35, 1.0);
+        }
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => prevKey + '+detail';
 }
 
 /** Antirrepetição: a cor é modulada por uma amostra da mesma textura em escala 1/7 e rodada. */
