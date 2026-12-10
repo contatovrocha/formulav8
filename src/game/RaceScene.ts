@@ -1427,8 +1427,8 @@ export class RaceScene {
       b.pDist = b.car.dist; b.pLat = lat;
     };
     const lat0 = 0;
-    if (kind === 'traseira') { setPlayer(lat0, v + 20); setBot(14, lat0, v); }
-    else if (kind === 'quina') { setPlayer(lat0, v + 20); setBot(14, lat0 + 0.6, v); }
+    if (kind === 'traseira') { setPlayer(lat0, v + 20); setBot(10, lat0, v); }
+    else if (kind === 'quina') { setPlayer(lat0, v + 20); setBot(10, lat0 + 0.6, v); }
     else if (kind === 'levou') { setPlayer(lat0, v); setBot(-14, lat0 + 0.5, v + 20); }
     else if (kind === 'lateral') { setPlayer(lat0, v); this.knockLat = 6; setBot(0.8, lat0 + 2.7, v, -3); } // jogador fecha a porta em cima do rival
     else if (kind === 'roda') { setPlayer(lat0, v + 9); setBot(4.6, lat0 + 1.58, v); } // roda dianteira 1,2 m atrás da traseira do outro
