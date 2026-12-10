@@ -99,12 +99,32 @@ export function applyPbr<M extends THREE.MeshStandardMaterial>(mat: M, key: PbrK
   return mat;
 }
 
+/**
+ * Cor de foto (calibrada pela referência onboard de dia): AgX + gradação na própria curva de tom,
+ * então vale igual no celular (sem pós) e no PC. Branco do sol neutro-quente (tira o azulado),
+ * meios-tons erguidos (a foto tem mediana ~0,5; o jogo estava em ~0,27), contraste em S suave e
+ * saturação leve. Valores em look.json → render.grade.
+ */
+const G = LOOK.render.grade;
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  /* glsl */`vec3 CustomToneMapping( vec3 color ) {
+    color *= vec3(${G.white.map((v: number) => v.toFixed(4)).join(', ')});
+    vec3 c = AgXToneMapping( color );
+    c = pow(max(c, 0.0), vec3(${G.gamma.toFixed(4)}));
+    vec3 s = c * c * (3.0 - 2.0 * c);
+    c = mix(c, s, ${G.scurve.toFixed(4)});
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, ${G.saturation.toFixed(4)});
+    return clamp(c, 0.0, 1.0);
+  }`);
+
 /** Exposição do AgX equivalente aos valores calibrados antes no ACES (AgX é mais escuro e plano). */
 export const AGX_GAIN = 1.4;
 
 export function setupRenderer(r: THREE.WebGLRenderer, exposure: number): void {
   r.outputColorSpace = THREE.SRGBColorSpace;
-  r.toneMapping = THREE.AgXToneMapping;
+  r.toneMapping = THREE.CustomToneMapping; // AgX + gradação de foto (ver acima)
   r.toneMappingExposure = exposure * AGX_GAIN * 2 ** LOOK.render.exposure;
 }
 
@@ -112,8 +132,9 @@ export function setupRenderer(r: THREE.WebGLRenderer, exposure: number): void {
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    contrast: { value: LOOK.render.contrast },
-    saturation: { value: LOOK.render.saturation },
+    // contraste/saturação agora vêm da curva de tom (render.grade), igual no celular; aqui fica neutro
+    contrast: { value: 1 },
+    saturation: { value: 1 },
     vignette: { value: LOOK.render.vignette },
     blur: { value: 0 },
   },

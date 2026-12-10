@@ -727,7 +727,7 @@ export class RaceScene {
       this.scene.backgroundIntensity = h.norm * (wet ? 0.85 : 1.0);
       this.scene.environmentIntensity = wet ? 0.75 : 0.62;
       // dia de foto: um pouco mais de exposição (a referência onboard é clara e neutra, sem estourar)
-      if (!wet) this.renderer.toneMappingExposure *= 1.12;
+      if (!wet) this.renderer.toneMappingExposure *= 1.25;
       this.scene.remove(sky);
       if (this.clouds) { this.scene.remove(this.clouds.mesh); this.clouds.dispose(); this.clouds = null; }
       hemi.intensity = 0.12;
@@ -817,7 +817,7 @@ export class RaceScene {
       // pôr do sol em ACES: o AgX desbota o laranja forte do céu para creme; o ACES segura a
       // saturação do fim de tarde (exposição compensada pelo ganho do AgX)
       if (g.exposureDay === 0) g.exposureDay = this.renderer.toneMappingExposure;
-      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.CustomToneMapping;
       this.renderer.toneMappingExposure = swap ? g.exposureDay / AGX_GAIN : g.exposureDay;
     }
   }
