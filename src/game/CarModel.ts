@@ -79,6 +79,47 @@ function mergeByMaterial(group: THREE.Group): void {
 }
 
 const DARK_LED = new THREE.Color(0x15181d);
+
+/** Face interna do tambor do duto de freio (Ø 450 mm), com aro levantado: fecha o miolo da roda. */
+let drumGeo: THREE.BufferGeometry | null = null;
+function innerDrumGeo(): THREE.BufferGeometry {
+  if (drumGeo) return drumGeo;
+  const pts = [new THREE.Vector2(0.0, 0.0), new THREE.Vector2(0.17, 0.0), new THREE.Vector2(0.205, 0.012), new THREE.Vector2(0.226, 0.05), new THREE.Vector2(0.228, 0.09)];
+  const g = new THREE.LatheGeometry(pts, 40);
+  g.rotateX(Math.PI / 2); // eixo do torno (y) → z; a peça abre para dentro da roda
+  return (drumGeo = g);
+}
+
+function roundRect(w: number, h: number, r: number): THREE.Shape {
+  const s = new THREE.Shape(); const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
+/** Retrovisor (coordenadas do carro): centro da carcaça, largura/altura da lâmina e face traseira. */
+export const MIRROR = { cx: 0.5, cy: 0.756, w: 0.15, h: 0.058, zBack: 0.63 };
+
+/** Ponto de fixação da haste no casco, achado por raio (calculado uma vez por modelo). */
+const mirrorAnchors = new Map<THREE.Object3D, THREE.Vector3[]>();
+function mirrorAnchor(body: THREE.Object3D, sx: number): THREE.Vector3 {
+  let list = mirrorAnchors.get(body);
+  if (!list) {
+    body.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    list = [1, -1].map((s) => {
+      const from = new THREE.Vector3(s * (MIRROR.cx - 0.04), MIRROR.cy - 0.028, 0.73);
+      const dir = new THREE.Vector3(-s, -0.42, 0).normalize(); // quase na horizontal: prende no ombro do chassi
+      ray.set(from, dir); ray.far = 0.6;
+      const hit = ray.intersectObject(body, true).find((h) => h.distance > 0.02);
+      return hit ? hit.point.clone().addScaledVector(dir, 0.022) : new THREE.Vector3(s * 0.3, 0.6, 0.72);
+    });
+    mirrorAnchors.set(body, list);
+  }
+  return list[sx > 0 ? 0 : 1];
+}
 const SCREEN_SCALE = 2; // tela do volante desenhada em 512×310 e gravada no dobro
 
 export class CarModel {
@@ -97,7 +138,7 @@ export class CarModel {
   private readonly steeringSpin = new THREE.Group();
   /** Volante simples (antes do GLB do cockpit carregar, ou sem ele). */
   private readonly basicWheel = new THREE.Group();
-  private cockpitLeds: { mat: THREE.MeshBasicMaterial; on: THREE.Color }[] = [];
+  private cockpitLeds: { mat: THREE.MeshBasicMaterial; on: THREE.Color; off?: THREE.Color }[] = [];
   private cockpitParts: THREE.Group | null = null;
   private readonly helmet = new THREE.Group();
   private readonly screenCtx: CanvasRenderingContext2D;
@@ -107,6 +148,10 @@ export class CarModel {
   private readonly discMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.3, roughness: 0.5, emissive: 0xff4a10, emissiveIntensity: 0 });
   readonly materials: THREE.Material[] = [];
   private rimMat: THREE.MeshStandardMaterial | null = null;
+  private drumMat: THREE.MeshStandardMaterial | null = null;
+  /** Lâminas dos retrovisores (direita do piloto = x negativo). */
+  readonly mirrorGlass: THREE.Mesh[] = [];
+  private mirrorFallback: THREE.Material | null = null;
   private rearFlap: THREE.Object3D | null = null;
   private frontFlap: THREE.Object3D | null = null;
   private lastRoll = 0;
@@ -379,6 +424,55 @@ export class CarModel {
     return m;
   }
 
+  /**
+   * Retrovisores: carcaça aberta atrás com lâmina (que vira espelho de verdade no carro do
+   * jogador, via enableMirrors) e haste aerodinâmica que nasce no casco. A carcaça cobre a gota
+   * antiga do GLB, que não tinha onde prender a lâmina e flutuava sobre o carro.
+   */
+  private buildMirrors(paint: THREE.Material, carbon: THREE.Material, dark: THREE.Material): void {
+    const S = (z: number, w: number, yb: number, yt: number, o: Partial<Section> = {}): Section => ({ z, w, yb, yt, ...o });
+    const body = this.group.children[this.group.children.length - 1];
+    this.mirrorFallback = this.mat(new THREE.MeshStandardMaterial({ color: 0x8796a6, metalness: 1, roughness: 0.04, envMapIntensity: 1.2 }));
+    const { cx, cy, w, h, zBack } = MIRROR;
+    for (const sx of [1, -1]) {
+      const x = sx * cx;
+      const shell = new THREE.Mesh(loft([
+        S(0.885, 0.012, cy - 0.004, cy + 0.006, { cx: x }), S(0.845, 0.07, cy - 0.032, cy + 0.03, { cx: x, n: 3 }),
+        S(0.78, 0.086, cy - 0.038, cy + 0.037, { cx: x, n: 3.6 }), S(0.7, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4 }),
+        S(zBack + 0.004, 0.088, cy - 0.039, cy + 0.038, { cx: x, n: 4.5 }),
+      ], 32), paint);
+      shell.castShadow = true; shell.receiveShadow = true; this.group.add(shell);
+      // moldura escura e lâmina, recuadas 3 mm dentro da carcaça
+      const frame = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(w + 0.012, h + 0.012, 0.014)), dark);
+      frame.position.set(x, cy, zBack - 0.0005); frame.rotation.y = Math.PI; this.group.add(frame);
+      const g = new THREE.ShapeGeometry(roundRect(w, h, 0.01));
+      // uv: u da esquerda para a direita como o piloto vê (o plano olha para trás: x local → −x do carro)
+      const pa = g.attributes.position; const uv = new Float32Array(pa.count * 2);
+      for (let i = 0; i < pa.count; i++) { uv[i * 2] = 1 - (pa.getX(i) / w + 0.5); uv[i * 2 + 1] = pa.getY(i) / h + 0.5; }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const glass = new THREE.Mesh(g, this.mirrorFallback);
+      glass.position.set(x, cy, zBack - 0.0015); glass.rotation.y = Math.PI;
+      glass.userData.side = sx;
+      this.group.add(glass); this.mirrorGlass.push(glass);
+      // haste: do casco até a base da carcaça, perfil achatado (aerodinâmico)
+      const a = mirrorAnchor(body, sx);
+      const b = new THREE.Vector3(x - sx * 0.01, cy - 0.025, 0.73);
+      const mid = a.clone().lerp(b, 0.5).add(new THREE.Vector3(0, 0.025, 0));
+      const stalk = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 16, 0.012, 10), carbon);
+      stalk.castShadow = true; this.group.add(stalk);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), carbon);
+      foot.position.copy(a); foot.scale.set(1.2, 0.5, 1.6); this.group.add(foot);
+    }
+  }
+
+  /** Liga/desliga o reflexo de verdade nas lâminas: `tex(lado)` é a imagem da câmera daquele espelho. */
+  setMirrorTextures(tex: ((sx: number) => THREE.Texture) | null): void {
+    for (const g of this.mirrorGlass) {
+      if (!tex) { g.material = this.mirrorFallback!; continue; }
+      g.material = this.mat(new THREE.MeshBasicMaterial({ map: tex(g.userData.side as number), color: 0xdfe3e8 }));
+    }
+  }
+
   /** Monta o carro a partir das malhas do Blender, com os materiais deste CarModel. */
   private fromGlb(src: EvoGlb, base: Record<string, THREE.Material>): void {
     // carbono do GLB: trama fina e mais escura (como no render do Blender)
@@ -404,6 +498,7 @@ export class CarModel {
       return c;
     };
     this.group.add(take(src.body));
+    this.buildMirrors(base.paint, carbon, mats.dark ?? base.dark);
     if (src.flaps.RearFlap) { this.rearFlap = take(src.flaps.RearFlap); this.group.add(this.rearFlap); }
     if (src.flaps.FrontFlap) { this.frontFlap = take(src.flaps.FrontFlap); this.group.add(this.frontFlap); }
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
@@ -412,6 +507,15 @@ export class CarModel {
       const pivot = new THREE.Group(); pivot.position.copy(w.position);
       const spin = new THREE.Group(); pivot.add(spin);
       const wc = take(w, true); wc.position.set(0, 0, 0); spin.add(wc);
+      // o aro e o pneu do GLB são cascas: com face única, vistos por dentro (do cockpit) sumiam e
+      // dava para ver através da roda. Face dupla + tampa do tambor de freio do lado de dentro
+      wc.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).side = THREE.DoubleSide; });
+      const sx = Math.sign(w.position.x) || 1;
+      const hw = (k[0] === 'F' ? W_FRONT : W_REAR) / 2;
+      const drum = new THREE.Mesh(innerDrumGeo(), this.drumMat ??= this.mat(new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.55, metalness: 0.2, side: THREE.DoubleSide })));
+      drum.position.x = -sx * (hw - 0.03); drum.rotation.y = -sx * Math.PI / 2;
+      drum.receiveShadow = true; drum.userData.shared = true;
+      pivot.add(drum);
       if (cn) { const cc = take(cn); cc.position.set(0, 0, 0); pivot.add(cc); }
       this.group.add(pivot);
       this.spinners.push(spin);
@@ -469,9 +573,11 @@ export class CarModel {
     // interior: carbono acetinado (sem verniz espelhado) e alcantara preto. Vistos de lado, quase
     // rasantes, materiais brilhantes refletiam o céu e deixavam o cockpit todo cinza
     const ct = carbonTextures();
-    // leve para a placa de vídeo: sem verniz (clearcoat) nem mapa de relevo nas peças pequenas
-    const gloss = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x5c6067, map: ct.map, roughness: 0.32, metalness: 0, envMapIntensity: 0.3 })));
-    const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x4c5056, map: ct.map, roughness: 0.7, metalness: 0, envMapIntensity: 0.18 })));
+    // carbono com trama em relevo: as ~150 peças já estão juntadas por material (poucas chamadas
+    // de desenho), então dá para voltar o mapa de normais e o verniz das peças de carbono brilhante
+    const weave = { map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.42, 0.42) };
+    const gloss = this.interior(this.mat(new THREE.MeshPhysicalMaterial({ color: 0x6a6f77, ...weave, roughness: 0.38, metalness: 0, clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 0.32 })));
+    const matte = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x585c63, ...weave, roughness: 0.62, metalness: 0, envMapIntensity: 0.2 })));
     const alcantara = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 1, envMapIntensity: 0.06 })));
     const screen = this.mat(new THREE.MeshBasicMaterial({ map: this.screenTex, toneMapped: false, side: THREE.DoubleSide }));
     this.screenTex.flipY = false; // UV do glTF
@@ -498,10 +604,20 @@ export class CarModel {
       else if (n.includes('Alcantara')) o.material = alcantara;
       else if (n.includes('OLED')) o.material = screen;
       else if (/_LED_/.test(n)) {
-        const on = m.emissive.clone().multiplyScalar(1.6);
-        const led = this.mat(new THREE.MeshBasicMaterial({ color: 0x15181d, toneMapped: false }));
-        this.cockpitLeds.push({ mat: led, on });
+        // LED atrás de lente fumê: aceso sem estourar no bloom; apagado, um resto da cor no vidro escuro
+        const on = m.emissive.clone().multiplyScalar(1.05);
+        const off = m.emissive.clone().multiplyScalar(0.035).add(DARK_LED);
+        const led = this.mat(new THREE.MeshBasicMaterial({ color: off, toneMapped: false }));
+        this.cockpitLeds.push({ mat: led, on, off });
         o.material = led;
+      } else if (/_Btn_/.test(n)) {
+        // botões de borracha emborrachada (não plástico de fliperama): cor fechada e fosca
+        if (!own.has(m)) {
+          const k = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: m.color.clone(), roughness: 0.62, metalness: 0, envMapIntensity: 0.15 })));
+          const hsl = { h: 0, s: 0, l: 0 }; k.color.getHSL(hsl); k.color.setHSL(hsl.h, hsl.s * 0.7, hsl.l * 0.55);
+          own.set(m, k);
+        }
+        o.material = own.get(m)!;
       } else {
         if (!own.has(m)) { const k = this.interior(this.mat(m.clone())); k.envMapIntensity = 0.25; own.set(m, k); }
         o.material = own.get(m)!;
@@ -604,10 +720,27 @@ export class CarModel {
     tub.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 120, 0.016, 8, true), pad));
     // coluna de direção: do cubo do volante até a antepara dianteira
     const a = new THREE.Vector3(0, 0.64, 0.47), b = new THREE.Vector3(0, 0.55, 0.72);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, a.distanceTo(b), 12), pad);
+    const metal = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x6d7178, metalness: 0.85, roughness: 0.32, envMapIntensity: 0.35 })));
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, a.distanceTo(b), 16), metal);
     col.position.copy(a).add(b).multiplyScalar(0.5);
     col.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     tub.add(col);
+    // junta universal e mancal na antepara, cubo de engate rápido atrás do volante
+    const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 16), metal);
+    joint.position.copy(a).lerp(b, 0.55); joint.quaternion.copy(col.quaternion); tub.add(joint);
+    const bearing = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 20), pad);
+    bearing.position.copy(b); bearing.quaternion.copy(col.quaternion); tub.add(bearing);
+    // cabo de dados espiralado do volante até o painel (o volante tem tela, LEDs e botões)
+    const dir = b.clone().sub(a).normalize();
+    const side = new THREE.Vector3(1, 0, 0), up2 = new THREE.Vector3().crossVectors(dir, side).normalize();
+    const coil: THREE.Vector3[] = [];
+    const c0 = a.clone().add(new THREE.Vector3(0.02, 0.025, 0.02)), c1 = b.clone().add(new THREE.Vector3(0.03, 0.035, -0.01));
+    for (let i = 0; i <= 160; i++) {
+      const t = i / 160, ang = t * Math.PI * 2 * 11;
+      coil.push(c0.clone().lerp(c1, t).addScaledVector(side, Math.cos(ang) * 0.009).addScaledVector(up2, Math.sin(ang) * 0.009));
+    }
+    const cable = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.45, envMapIntensity: 0.2 })));
+    tub.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 480, 0.0028, 6), cable));
     this.group.add(tub);
   }
 
@@ -626,7 +759,7 @@ export class CarModel {
     const flash = d.rpmFrac > 0.97 && Math.floor(performance.now() / 90) % 2 === 0;
     for (let i = 0; i < n; i++) {
       const lit = d.rpmFrac > 0.97 ? flash : d.rpmFrac * n > i + 0.5;
-      this.cockpitLeds[i].mat.color.copy(lit ? this.cockpitLeds[i].on : DARK_LED);
+      this.cockpitLeds[i].mat.color.copy(lit ? this.cockpitLeds[i].on : this.cockpitLeds[i].off ?? DARK_LED);
     }
     if (n) { this.drawOled(d); return; }
     const c = this.screenCtx; const w = 512; const h = 310;

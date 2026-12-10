@@ -305,17 +305,42 @@ export function marblesTexture() {
 let carbonCache: { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } | null = null;
 export function carbonTextures() {
   if (carbonCache) return carbonCache;
-  const S = 256, cell = 16;
+  // 512 px com a mesma escala de trama de antes (célula de 32 px), agora com os filamentos de
+  // cada feixe, brilho que muda com a direção do feixe e leve variação de tom (resina)
+  const S = 512, cell = 32;
   const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
   const n = document.createElement('canvas'); n.width = n.height = S; const h = n.getContext('2d')!;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let y = 0; y < S / cell; y++) for (let x = 0; x < S / cell; x++) {
-    const warp = ((x + y) >> 1) % 2 === 0; // sarja: muda a cada 2 células na diagonal
-    const grd = warp ? g.createLinearGradient(x * cell, 0, x * cell + cell, 0) : g.createLinearGradient(0, y * cell, 0, y * cell + cell);
-    grd.addColorStop(0, '#0d0f12'); grd.addColorStop(0.5, warp ? '#2a2e35' : '#20242a'); grd.addColorStop(1, '#0d0f12');
-    g.fillStyle = grd; g.fillRect(x * cell, y * cell, cell, cell);
-    const ng = warp ? h.createLinearGradient(x * cell, 0, x * cell + cell, 0) : h.createLinearGradient(0, y * cell, 0, y * cell + cell);
-    ng.addColorStop(0, warp ? 'rgb(60,128,255)' : 'rgb(128,60,255)'); ng.addColorStop(0.5, 'rgb(128,128,255)'); ng.addColorStop(1, warp ? 'rgb(196,128,255)' : 'rgb(128,196,255)');
-    h.fillStyle = ng; h.fillRect(x * cell, y * cell, cell, cell);
+    const warp = ((x + y) >> 1) % 2 === 0; // sarja 2×2: muda a cada 2 células na diagonal
+    const x0 = x * cell, y0 = y * cell;
+    const tone = (rnd() - 0.5) * 6;
+    const hi = warp ? 46 + tone : 37 + tone, lo = 14;
+    // feixe: abaulado (escuro nas bordas, claro no meio)
+    const grd = warp ? g.createLinearGradient(x0, 0, x0 + cell, 0) : g.createLinearGradient(0, y0, 0, y0 + cell);
+    const col = (v: number) => `rgb(${Math.round(v * 0.92)},${Math.round(v * 0.97)},${Math.round(v * 1.06)})`;
+    grd.addColorStop(0, col(lo)); grd.addColorStop(0.18, col(hi * 0.7)); grd.addColorStop(0.5, col(hi)); grd.addColorStop(0.82, col(hi * 0.7)); grd.addColorStop(1, col(lo));
+    g.fillStyle = grd; g.fillRect(x0, y0, cell, cell);
+    // filamentos ao longo do feixe
+    g.globalAlpha = 0.22;
+    for (let k = 0; k < 9; k++) {
+      const o = 2 + rnd() * (cell - 4);
+      g.fillStyle = rnd() < 0.5 ? '#050608' : '#4a5058';
+      if (warp) g.fillRect(x0 + o, y0, 1, cell); else g.fillRect(x0, y0 + o, cell, 1);
+    }
+    g.globalAlpha = 1;
+    // normal: abaulamento do feixe + sulco entre feixes
+    const ng = warp ? h.createLinearGradient(x0, 0, x0 + cell, 0) : h.createLinearGradient(0, y0, 0, y0 + cell);
+    ng.addColorStop(0, warp ? 'rgb(40,128,230)' : 'rgb(128,40,230)'); ng.addColorStop(0.5, 'rgb(128,128,255)'); ng.addColorStop(1, warp ? 'rgb(216,128,230)' : 'rgb(128,216,230)');
+    h.fillStyle = ng; h.fillRect(x0, y0, cell, cell);
+    h.globalAlpha = 0.18;
+    for (let k = 0; k < 7; k++) {
+      const o = 2 + rnd() * (cell - 4);
+      h.fillStyle = warp ? 'rgb(100,128,255)' : 'rgb(128,100,255)';
+      if (warp) h.fillRect(x0 + o, y0, 1, cell); else h.fillRect(x0, y0 + o, cell, 1);
+    }
+    h.globalAlpha = 1;
   }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   const normal = new THREE.CanvasTexture(n);

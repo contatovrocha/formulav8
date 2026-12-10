@@ -13,6 +13,7 @@ import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulatio
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
 import { loadCockpit } from './cockpit';
+import { RearMirrors } from './mirrors';
 import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
@@ -136,6 +137,7 @@ export class RaceScene {
   private readonly mechanics = new THREE.Group();
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
+  private mirrors: RearMirrors | null = null;
   private maxPixelRatio = 1;
   private minPixelRatio = 1;
   private slowWindows = 0;
@@ -265,6 +267,7 @@ export class RaceScene {
     this.field = new Field({ length: this.track.length, step: this.step, profile, line, laps: this.session.kind === 'race' ? this.session.laps : null });
 
     this.car = new CarModel(opts.look);
+    this.mirrors = new RearMirrors(this.car, mobile);
     void loadCockpit().then((g) => { if (g) this.car.attachCockpit(g); });
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
@@ -550,6 +553,7 @@ export class RaceScene {
 
   dispose(): void {
     this.renderer.setAnimationLoop(null);
+    this.mirrors?.dispose();
     this.engine?.dispose();
     this.botAudio?.dispose();
     this.fx?.dispose();
@@ -1561,6 +1565,7 @@ export class RaceScene {
     }
 
     this.adaptResolution(frameDt);
+    this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
     this.postfx.render();
   };
