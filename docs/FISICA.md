@@ -22,21 +22,22 @@ slalom).
 Velocidade máxima entre 300 e 360 km/h; 0–100 km/h entre 2 e 4 s; frenagem 300→100 km/h abaixo de 130 m;
 D vira à direita; grama tem menos aderência; simulação determinística.
 
-## Pneus (`src/simulation/tyres.ts`)
+## Pneus por roda (`src/simulation/tyres.ts`)
 
-O carro do jogador roda com quatro pneus simulados (`TyreSet`), passados ao `FormulaVehicle`. Sem eles
-(rivais e testes antigos) vale o modelo simples acima.
+O carro do jogador passa um `TyreSet` ao `FormulaVehicle` (modelo bicicleta com Pacejka de
+`tyre.ts`). Sem ele (rivais e testes antigos) a capacidade de cada eixo vem só do μ do acerto.
 
-- **Carga vertical por roda**: `Fz = m·g·cosθ·(1 + compressão) + downforce`, dividida por peso (45% na
-  frente) e aerodinâmica (45% na frente), mais transferência longitudinal `m·ax·h/L` (h = 0,30 m) e
-  lateral `m·ay·h/bitola`. Compressão = curvatura vertical·v²/g (vale +, crista −). A gravidade é
-  ajustável nos Ajustes (Terra 9,81; Marte 3,71; Lua 1,62; Júpiter 24,79 m/s²). Os rivais seguem a IA.
-- **Força do pneu**: Magic Formula `F = μ·Fz·sin(C·atan(B·s − E·(B·s − atan(B·s))))`, pico ~6° de deriva
-  e ~12% de slip ratio, elipse de atrito (a curva rouba parte da frenagem/tração), sensibilidade à carga
-  `μ ∝ (Fz/4 kN)^−0,12` normalizada para o μ do carro.
-- **Travar e patinar**: o pedal e o acelerador vão até o que um pneu bom aguenta; pneu frio, gasto, com
-  bolha, molhado com slick ou balanço de freio errado passa do limite (+10%) e trava (ω = 0, força 78%,
-  ponto chato) ou patina (ω > v/R). Pressão do freio sobe em ~60 ms; diferencial autoblocante.
+- **Carga vertical por roda**: `Fz = m·g·cosθ·(1 + compressão) + downforce`, dividida por peso e
+  balanço aerodinâmico (`params.chassis`), mais transferência longitudinal `m·ax·h/L` e lateral
+  `m·ay·h/bitola`. Compressão = curvatura vertical·v²/g (vale +, crista −). A gravidade é ajustável nos
+  Ajustes (Terra 9,81; Marte 3,71; Lua 1,62; Júpiter 24,79 m/s²). Os rivais seguem a IA.
+- **Capacidade**: `μ·Fz` por roda com sensibilidade à carga `μ ∝ (Fz/4 kN)^−0,12` (normalizada para o μ
+  do carro) vezes composto e estado do pneu. As forças (Pacejka, círculo de atrito) são as do
+  `FormulaVehicle`, que recebe a capacidade de cada eixo.
+- **Travar**: o pedal pede o que um pneu bom daria (com a curva já em uso); se o pneu real tem 10% a
+  menos (frio, gasto, bolha, slick na chuva, balanço de freio fora), a roda menos carregada trava:
+  ω = 0, força de 78%, só 40% de força lateral (sai de frente), ponto chato e fumaça.
+- **Patinar**: a tração e o κ das traseiras vêm do `FormulaVehicle`; as rodas giram a `v·(1+κ)/R`.
 - **Estado de cada pneu**: temperatura (trabalho de atrito e histerese, esfria com o vento), desgaste
   (∝ uso²·v e borracha arrastada; leve até 70%, depois "penhasco"), graining (frio arrastando, limpa
   na janela), bolhas (acima da janela, permanente).
