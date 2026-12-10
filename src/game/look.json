@@ -23,10 +23,11 @@
         0.9
       ],
       "gamma": 1.0,
-      "scurve": 0.45,
+      "scurve": 0.55,
       "saturation": 1.42,
       "vibrance": 0.35,
-      "shoulder": 0.9
+      "shoulder": 0.9,
+      "toe": 0.012
     }
   },
   "sun": {
