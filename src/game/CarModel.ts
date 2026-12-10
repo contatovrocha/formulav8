@@ -45,6 +45,7 @@ const W_REAR = 0.405;
 export const TYRE_RADIUS = 0.36;
 
 const DARK_LED = new THREE.Color(0x15181d);
+const SCREEN_SCALE = 2; // tela do volante desenhada em 512×310 e gravada no dobro
 
 export class CarModel {
   readonly group = new THREE.Group();
@@ -285,10 +286,12 @@ export class CarModel {
 
     // volante
     const canvas = document.createElement('canvas');
-    canvas.width = 512; canvas.height = 310;
+    canvas.width = 512 * SCREEN_SCALE; canvas.height = 310 * SCREEN_SCALE; // tela nítida de perto
     this.screenCtx = canvas.getContext('2d')!;
     this.screenTex = new THREE.CanvasTexture(canvas);
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
+    this.screenTex.anisotropy = 8;
+    this.screenCtx.setTransform(SCREEN_SCALE, 0, 0, SCREEN_SCALE, 0, 0); // desenho continua em 512×310
     const wheel = new THREE.Group();
     // baixo, dentro do cockpit (borda em y ≈ 0,66, abertura até z 0,53): o topo do volante
     // fica na altura da borda e a pista à frente fica livre; na câmera aparece só a parte de cima
@@ -493,6 +496,7 @@ export class CarModel {
         num.position.set(-0.0017, 0, 0); num.rotation.y = -Math.PI / 2;
         badge.add(num);
       }
+      this.mergeByMaterial(face);
       this.steeringSpin.add(face);
       this.basicWheel.visible = false;
     }
@@ -506,10 +510,56 @@ export class CarModel {
     const skip = (n: string) => n.startsWith('EVO26_Headrest') || n.startsWith('EVO26_Cockpit_SideWall');
     for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !skip(c.name)) parts.add(c.clone(true));
     dress(parts);
+    this.mergeByMaterial(parts);
     parts.visible = !this.helmet.visible;
     this.group.add(parts);
     this.cockpitParts = parts;
     this.buildCockpitTub(gloss, alcantara);
+  }
+
+  /**
+   * Junta as peças do cockpit que dividem material numa malha só (~150 peças → ~25 draw calls).
+   * Ficam soltos: LEDs (cada um acende sozinho), a tela OLED e peças com filhos (emblema do 26).
+   * Menos chamadas de desenho = fps estável, e a resolução dinâmica não precisa baixar a nitidez.
+   */
+  private mergeByMaterial(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const leds = new Set<THREE.Material>(this.cockpitLeds.map((l) => l.mat));
+    const groups = new Map<THREE.Material, THREE.Mesh[]>();
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.children.length || Array.isArray(o.material)) return;
+      const m = o.material as THREE.Material;
+      if (leds.has(m) || m instanceof THREE.MeshBasicMaterial) return;
+      const list = groups.get(m) ?? []; list.push(o); groups.set(m, list);
+    });
+    const local = new THREE.Matrix4();
+    for (const [m, list] of groups) {
+      if (list.length < 2) continue;
+      const geos = list.map((o) => {
+        const src = o.geometry as THREE.BufferGeometry;
+        const g = src.index ? src.toNonIndexed() : src.clone();
+        g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        g.morphAttributes = {};
+        return g;
+      });
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue; // atributos incompatíveis: mantém as peças soltas
+      merged.computeBoundingSphere();
+      for (const o of list) o.removeFromParent();
+      const mesh = new THREE.Mesh(merged, m);
+      mesh.name = 'EVO26_Merged_' + (m.name || list[0].name);
+      mesh.castShadow = false; mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+    // grupos que ficaram vazios depois da mescla
+    const empty: THREE.Object3D[] = [];
+    root.traverse((o) => { if (o !== root && !(o instanceof THREE.Mesh) && !o.children.length) empty.push(o); });
+    empty.forEach((o) => o.removeFromParent());
   }
 
   /**
