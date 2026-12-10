@@ -69,12 +69,12 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty) };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor }, pace: botPace(r, settings.difficulty), spread: t.spread };
   });
 
   function quickGrid(): string[] {
     const ops = opponents().sort((a, b) => b.pace - a.pace + (Math.random() - 0.5) * 0.02).map((o) => o.id);
-    ops.splice(6, 0, 'player');
+    ops.splice(Math.floor(ops.length / 2), 0, 'player'); // larga no meio do grid
     return ops;
   }
 

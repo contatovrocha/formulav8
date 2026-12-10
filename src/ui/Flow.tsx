@@ -54,7 +54,7 @@ const Next = ({ onClick, label = 'CONTINUAR' }: { onClick: () => void; label?: s
 // --------------------------------------------------------------------- modos
 export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => void; onBack: () => void; champ: Championship | null }) {
   const tiles: { m: Mode | 'online'; icon: ReactNode; t: string; s: string }[] = [
-    { m: 'quick', icon: <Zap size={34} />, t: 'CORRIDA RÁPIDA', s: '12 carros · 3 voltas' },
+    { m: 'quick', icon: <Zap size={34} />, t: 'CORRIDA RÁPIDA', s: '22 carros · 3 voltas' },
     { m: 'champ', icon: <Trophy size={34} />, t: 'CAMPEONATO', s: champ ? `Etapa ${Math.min(champ.round + 1, SEASON.length)}/${SEASON.length}` : '6 etapas' },
     { m: 'practice', icon: <Timer size={34} />, t: 'TREINO LIVRE', s: 'Sozinho na pista' },
     { m: 'online', icon: <Users size={34} />, t: 'DUELO ONLINE', s: 'Em breve' },
@@ -136,7 +136,7 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack }: {
         <div className="cs-logo">
           {t.id === 'fc'
             ? <span className="cs-evo">26</span>
-            : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'white' ? 'white' : ''} draggable={false} />}
+            : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'color' ? '' : t.logoTone} draggable={false} />}
         </div>
         <header className="cs-title">
           <h2>{t.name}</h2>

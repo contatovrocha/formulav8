@@ -511,7 +511,7 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 @keyframes csInR{from{transform:translateX(60px) scale(.97);opacity:.3}}
 @keyframes csInL{from{transform:translateX(-60px) scale(.97);opacity:.3}}
 .cs-stage{z-index:2;touch-action:pan-y;cursor:grab}
-.cs-logo{position:absolute;left:0;right:0;top:14%;bottom:30%;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.cs-logo{position:absolute;left:0;right:0;top:12%;bottom:40%;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .cs-logo img{max-width:min(58%,640px);max-height:100%;object-fit:contain;opacity:.92;filter:drop-shadow(0 10px 30px #0004)}
 .cs-logo img.white{filter:brightness(0) invert(1) drop-shadow(0 10px 30px #0003);opacity:.88}
 .cs-evo{font:italic 900 min(46vh,30vw)/.8 'Barlow Condensed',sans-serif;color:transparent;-webkit-text-stroke:3px var(--ac);opacity:.55;letter-spacing:-4px}
@@ -558,3 +558,4 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
   .cs-info{left:28px}
   .cs-drivers{top:auto;bottom:60px}
 }
+.cs-logo img.dark{filter:brightness(0);opacity:.6}
