@@ -24,6 +24,10 @@ export interface SurfaceEnv {
   downMul?: number;
   /** Eficiência do freio pela temperatura dos discos (1 = janela ideal). */
   brakeMul?: number;
+  /** Gravidade (m/s²), cosseno da inclinação e carga extra da curvatura vertical (vale +, crista −). Só no modo com pneus. */
+  gravity?: number;
+  slopeCos?: number;
+  compression?: number;
 }
 
 export interface VehicleModel {

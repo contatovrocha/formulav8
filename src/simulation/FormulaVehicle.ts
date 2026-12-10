@@ -1,5 +1,6 @@
 import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './types';
 import { EVO26 } from './params';
+import { TyreSet } from './tyres';
 
 /**
  * Modelo de monoposto simplificado (bicicleta + limite de aderência com downforce).
@@ -64,10 +65,21 @@ export class FormulaVehicle implements VehicleModel {
   private readonly downforceK: number;
   private readonly dragK: number;
   private readonly brakeEff: number;
+  private readonly muBase: number;
+  private readonly bias: number;
+  /** aceleração longitudinal e lateral do passo anterior (transferência de carga) */
+  private ax = 0;
+  private ay = 0;
 
-  constructor(setup: CarSetup = DEFAULT_SETUP) {
+  /**
+   * Com `tyres`, a aderência vem dos quatro pneus (carga vertical, Pacejka, temperatura, desgaste,
+   * travamento e patinação: ./tyres). Sem, é o modelo simples de antes (rivais e testes antigos).
+   */
+  constructor(setup: CarSetup = DEFAULT_SETUP, readonly tyres?: TyreSet) {
     const c = setupCoefficients(setup);
     this.mu = c.mu; this.downforceK = c.downforceK; this.dragK = c.dragK; this.brakeEff = c.brakeEff;
+    this.muBase = c.mu / TYRE_GRIP[setup.tyre];
+    this.bias = setup.brakeBias;
   }
 
   step(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
@@ -76,7 +88,23 @@ export class FormulaVehicle implements VehicleModel {
     const v = s.speed;
     const absV = Math.abs(v);
 
-    const gripAcc = this.mu * env.grip * (G + this.downforceK * (env.downMul ?? 1) * absV * absV);
+    const g = env.gravity ?? G;
+    const downAcc = this.downforceK * (env.downMul ?? 1) * absV * absV;
+    let gripAcc = this.mu * env.grip * (g + downAcc);
+    let tyreFx = 0;
+    const ty = this.tyres;
+    if (ty && v >= 0) {
+      const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
+      const r = ty.step(dt, this.muBase, {
+        speed: v, latAcc: this.ay, longAcc: this.ax,
+        brakePedal: brake, brakeMul: env.brakeMul ?? 1, brakeBias: this.bias,
+        engineForce: throttle * limiter * POWER / Math.max(absV, 4),
+        downforce: MASS * downAcc, gravity: g, slopeCos: env.slopeCos ?? 1, compression: env.compression ?? 0,
+        surfaceGrip: env.grip, wet: ty.wet,
+      });
+      gripAcc = r.latCap;
+      tyreFx = r.fx;
+    }
 
     // direção: menos ângulo em alta, resposta rápida e retorno ao centro.
     // Assistência: o ângulo máximo fica logo abaixo do limite de aderência (97%),
@@ -103,7 +131,9 @@ export class FormulaVehicle implements VehicleModel {
       const drive = throttle * limiter * Math.min(gripAcc * 0.8, POWER / (MASS * Math.max(absV, 4)));
       const braking = brake * gripAcc * this.brakeEff * (env.brakeMul ?? 1);
       const drag = this.dragK * (env.dragMul ?? 1) * v * v + (v > 0.1 ? ROLLING + env.extraDrag : 0);
-      speed = Math.max(0, v + (drive - braking - drag - scrub) * dt);
+      const tyreAcc = ty ? tyreFx / MASS : drive - braking;
+      speed = Math.max(0, v + (tyreAcc - drag - scrub) * dt);
+      this.ax = (speed - v) / dt;
       if (speed < 0.05 && brake > 0.5 && throttle === 0) speed = -0.06; // engata ré
     } else if (throttle > 0) {
       speed = Math.min(0, v + 14 * dt);
@@ -122,7 +152,13 @@ export class FormulaVehicle implements VehicleModel {
     if (speed < -0.05) { gear = -1; rpm = 5000 + absV * 600; }
     else if (speed > 0.3 || throttle > 0) ({ gear, rpm } = engineRpm(speed, throttle));
 
-    const slip = Math.min(1, scrub / 10 + (brake > 0.9 && absV > 40 ? 0.1 : 0)); // menos cantada de pneu: só no limite de verdade
+    this.ay = v * yawRate;
+    let slip = Math.min(1, scrub / 10 + (brake > 0.9 && absV > 40 ? 0.1 : 0));
+    if (ty) { // cantada de pneu: roda travada ou patinando
+      let lockSpin = 0;
+      for (const w of ty.wheels) if (w.locked || w.spinning) lockSpin = Math.max(lockSpin, Math.min(1, 0.45 + Math.abs(w.omega * 0.36 - absV) / 40));
+      slip = Math.max(Math.min(1, scrub / 10), lockSpin);
+    } // menos cantada de pneu: só no limite de verdade
     return { x, z, heading, speed, steer, rpm, gear, distance: s.distance + speed * dt, slip };
   }
 }

@@ -177,6 +177,18 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {tel?.post && !paused && <button className="btn-red post-next" onClick={next}>CONTINUAR ›</button>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
       {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA{touch && (tel.speed ?? 0) < 15 && <button className="offtrack-btn" onClick={() => raceRef.current?.recover()}><RotateCcw size={13} /> VOLTAR À PISTA</button>}</div>}
+      {tel?.tyres && !inIntro && (
+        <div className="tyre-hud" title="Pneus: temperatura e desgaste">
+          <span className="tyre-cmp" style={{ color: tel.tyres.color }}>{tel.tyres.label}</span>
+          <div className="tyre-grid">
+            {tel.tyres.wheels.map((w, i) => (
+              <div key={i} className={`tyre-cell${w.slide ? ' slide' : ''}`} style={{ background: w.win < -0.35 ? '#2a6fd6' : w.win > 0.6 ? '#e2352b' : w.win > 0.3 ? '#e8a11c' : '#2fb36a' }}>
+                <b>{Math.round(w.t)}°</b><i>{Math.round((1 - w.wear) * 100)}%</i>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
