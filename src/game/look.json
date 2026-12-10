@@ -14,7 +14,18 @@
       "radius": 0.35,
       "threshold": 3.5
     },
-    "game_motion_blur": false
+    "game_motion_blur": false,
+    "grade": {
+      "_doc": "gradação de foto sobre o AgX (CustomToneMapping em visual.ts), calibrada pela referência onboard de dia",
+      "white": [
+        1.04,
+        1.0,
+        0.93
+      ],
+      "gamma": 0.8,
+      "scurve": 0.25,
+      "saturation": 1.15
+    }
   },
   "sun": {
     "elevation_deg": 48.0,

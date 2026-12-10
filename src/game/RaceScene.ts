@@ -28,6 +28,9 @@ import {
 import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
 import type { BakedDamageLook, VisualPart } from './damageVisual';
 import { Debris } from './debris';
+import { TyreSet, type Compound } from '../simulation/tyres';
+import { SkidMarks } from './skidMarks';
+import type { TyreSkin } from './tyreVisual';
 import { SkyBlend, rotY } from './goldenHour';
 import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
@@ -67,6 +70,7 @@ export interface SessionConfig {
   layout: LayoutId;
   night: boolean;
   wet?: boolean;         // pista molhada (chuva fraca)
+  gravity?: number;      // m/s² (ajustes: Terra, Marte, Lua, Júpiter)
   laps: number;          // corrida
   duration: number;      // classificação (s)
   grid: string[];        // ordem de largada (ids, 'player' incluso)
@@ -120,6 +124,8 @@ export interface Telemetry {
   radio: string | null;  // mensagem do engenheiro (legenda)
   slipstream: number;    // 0..1 no vácuo do carro da frente
   aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
+  /** pneus: composto e, por roda (FL, FR, RL, RR), °C, desgaste 0..1, quão longe da janela (−1 frio … +1 quente) e travada/patinando */
+  tyres: { label: string; color: string; wheels: { t: number; wear: number; win: number; slide: boolean }[] };
   post: PostStage | null;
   postLabel: string | null;
   podium: { code: string; color: string; isPlayer: boolean }[] | null;
@@ -144,7 +150,7 @@ export interface RaceSceneOptions {
 const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
 
-interface BotView { car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number }
+interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number }
 /** Carro no resolvedor de contato: corpo rígido + base para devolver a velocidade (frente/lado). */
 interface CarRef { body: Body2D; fwd: Vec2; left: Vec2; tan: Vec2; bot: BotView | null; dmg: CarDamage }
 /** Último impacto (painel de conferência com ?debug). */
@@ -187,6 +193,8 @@ export class RaceScene {
   // efeitos visuais
   private sparks!: Sparks;
   private smoke!: Particles;
+  private skid: SkidMarks | null = null;
+  private wheelObjs: THREE.Object3D[] = [];
   private spray: Particles | null = null;
   private rain: Rain | null = null;
   private leaves: Leaves | null = null;
@@ -204,6 +212,8 @@ export class RaceScene {
   private impactQueued = 0;
   private brakeHeat = 0;
   readonly thermal = new ThermalModel();
+  readonly tyres: TyreSet;
+  private readonly gravity: number;
   /** Integridade do chassi e última batida (Etapa 6). */
   readonly chassis = new ChassisIntegrity();
   /** Dano por peça do carro do jogador (asas, suspensão, pneus...). */
@@ -300,7 +310,11 @@ export class RaceScene {
     this.track = new Track(lite, this.session.layout, this.wet);
     this.n = this.track.samples.length;
     this.step = this.track.length / this.n;
-    this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP);
+    // pneus por roda (carga, Pacejka, temperatura, desgaste) com o composto escolhido no acerto
+    this.tyres = new TyreSet((this.session.setup ?? DEFAULT_SETUP).tyre, this.wet);
+    this.thermal.tyres = this.tyres;
+    this.gravity = this.session.gravity ?? 9.81;
+    this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP, this.tyres);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
     this.mobile = mobile;
@@ -325,7 +339,7 @@ export class RaceScene {
     const line = racingLine(curv, lineParams);
     this.field = new Field({ length: this.track.length, step: this.step, profile, line, laps: this.session.kind === 'race' ? this.session.laps : null });
 
-    this.car = new CarModel(opts.look);
+    this.car = new CarModel(opts.look, { tyre: (this.session.setup ?? DEFAULT_SETUP).tyre, perWheel: true });
     this.mirrors = new RearMirrors(this.car, mobile);
     if (this.photo) { this.photo.setMirrors(this.mirrors.texture(1), this.mirrors.texture(-1)); this.scene.add(this.photo.mesh); }
     void Promise.all([loadCockpit(), loadPhotoCockpit()]).then(([g, p]) => { if (g) this.car.attachCockpit(g, p); });
@@ -628,6 +642,7 @@ export class RaceScene {
     this.fx?.dispose();
     [this.sparks, this.smoke, this.spray].forEach((p) => p?.dispose());
     this.debris.dispose(); this.crashHud?.remove();
+    this.skid?.dispose();
     this.rain?.dispose();
     this.input.detach();
     window.removeEventListener('resize', this.resize);
@@ -728,6 +743,7 @@ export class RaceScene {
     this.sparks = new Sparks(lite ? 400 : 1200);
     this.smoke = new Particles(lite ? 120 : 260, 0.8, false, -0.6, 1.8);
     this.scene.add(this.sparks.points, this.smoke.points, this.debris.group);
+    this.skid = new SkidMarks(); this.scene.add(this.skid.mesh);
     if (this.wet) {
       this.spray = new Particles(lite ? 400 : 1100, 0.9, false, 2.5, 1.2);
       this.rain = new Rain(lite ? 1200 : 2600);
@@ -761,7 +777,7 @@ export class RaceScene {
       this.scene.backgroundIntensity = h.norm * (wet ? 0.85 : 1.0);
       this.scene.environmentIntensity = wet ? 0.75 : 0.62;
       // dia de foto: um pouco mais de exposição (a referência onboard é clara e neutra, sem estourar)
-      if (!wet) this.renderer.toneMappingExposure *= 1.12;
+      if (!wet) this.renderer.toneMappingExposure *= 1.25;
       this.scene.remove(sky);
       if (this.clouds) { this.scene.remove(this.clouds.mesh); this.clouds.dispose(); this.clouds = null; }
       hemi.intensity = 0.12;
@@ -851,7 +867,7 @@ export class RaceScene {
       // pôr do sol em ACES: o AgX desbota o laranja forte do céu para creme; o ACES segura a
       // saturação do fim de tarde (exposição compensada pelo ganho do AgX)
       if (g.exposureDay === 0) g.exposureDay = this.renderer.toneMappingExposure;
-      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.CustomToneMapping;
       this.renderer.toneMappingExposure = swap ? g.exposureDay / AGX_GAIN : g.exposureDay;
     }
   }
@@ -894,8 +910,10 @@ export class RaceScene {
       if (this.session.kind !== 'race') car.speed = profile[this.field.sampleAt(dist)] * op.pace;
       this.field.cars.push(car);
       // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)
-      const far = bakedCar(op.look, !lite, true);
-      const near = lite ? null : bakedCar(op.look, true, false);
+      // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
+      const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
+      const far = bakedCar(op.look, !lite, true, compound);
+      const near = lite ? null : bakedCar(op.look, true, false, compound);
       const root = new THREE.Group(); root.add(far.group);
       if (near) { near.group.visible = false; root.add(near.group); }
       const baked = { group: root, dispose: () => { far.dispose(); near?.dispose(); } };
@@ -905,7 +923,7 @@ export class RaceScene {
       baked.group.add(label);
       this.scene.add(baked.group);
       baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
-      this.bots.push({ car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0 });
+      this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0 });
     });
   }
 
@@ -1062,8 +1080,12 @@ export class RaceScene {
     // aumenta a carga nos pneus e na crista o carro fica leve (perde aderência)
     const el = this.track.elevAt(this.along);
     const v0 = this.state.speed;
-    env.extraDrag += 9.81 * el.grade * Math.sign(v0 || 1);
-    env.grip *= THREE.MathUtils.clamp(1 + (el.vc * v0 * v0) / 9.81 * 0.6, 0.9, 1.18);
+    const g = this.gravity;
+    env.extraDrag += g * el.grade * Math.sign(v0 || 1);
+    // carga vertical nos pneus: m·g·cosθ e a compressão do vale / alívio da crista (v²·curvatura)
+    env.gravity = g;
+    env.slopeCos = 1 / Math.sqrt(1 + el.grade * el.grade);
+    env.compression = THREE.MathUtils.clamp((el.vc * v0 * v0) / g, -0.6, 0.8);
     // termoquímica: pneus fora da janela escorregam mais, disco frio/superaquecido freia menos
     env.grip *= this.thermal.grip;
     env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
@@ -1729,6 +1751,33 @@ export class RaceScene {
     for (let i = 0; i < n; i++) at(i);
   }
 
+  /**
+   * Roda travada ou patinando (tyres.ts): fumaça branca saindo do contato do pneu, mais densa quanto
+   * mais rápido a borracha arrasta, e marca preta no asfalto. Na chuva não sai fumaça nem marca.
+   */
+  private tyreSmokeAndMarks(dt: number, forward: THREE.Vector3): void {
+    if (!this.wheelObjs.length) {
+      for (const k of ['FL', 'FR', 'RL', 'RR']) { const o = this.car.group.getObjectByName('Tyre_' + k); if (o) this.wheelObjs.push(o); }
+      if (this.wheelObjs.length !== 4) { this.wheelObjs = []; return; }
+    }
+    const tw = this.tyres.wheels; const v = Math.abs(this.state.speed);
+    const ground = this.car.group.position.y;
+    tw.forEach((w, i) => {
+      const o = this.wheelObjs[i];
+      o.getWorldPosition(this.tmp); this.tmp.y = ground + 0.012;
+      const slideV = Math.abs(Math.abs(w.omega) * 0.355 - v);
+      const active = (w.locked || w.spinning) && slideV > 1.5 && !this.paused && !this.wet && !this.offTrack;
+      this.skid?.add(i, this.tmp, forward, i < 2 ? 0.3 : 0.34, active ? Math.min(1, slideV / 25) : 0);
+      if (!active) return;
+      const rate = Math.min(90, 10 + slideV * 2.2) * (w.spinning && v < 3 ? 1.6 : 1);
+      this.emitBurst(this.smoke, rate, dt, () => {
+        const p = this.tmp2.copy(this.tmp); p.y += 0.06; p.x += (Math.random() - 0.5) * 0.25; p.z += (Math.random() - 0.5) * 0.25;
+        this.tmpV.set((Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 0.9, (Math.random() - 0.5) * 1.6).addScaledVector(forward, this.state.speed * 0.25);
+        this.smoke.emit(p, this.tmpV, 1.0 + Math.random() * 1.4);
+      });
+    });
+  }
+
   /** Faíscas, fumaça, spray, chuva, torcida e sons de zebra/raspão/batida. */
   private updateEffects(dt: number, forward: THREE.Vector3): void {
     const s = this.state; const speed = Math.abs(s.speed);
@@ -1752,8 +1801,8 @@ export class RaceScene {
     });
     // fumaça de pneu: largada (patinagem leve) e travadas
     const launch = this.phase === 'racing' && this.simTime - this.sessionStart < 1.6 && this.throttle > 0.5 && this.session.kind === 'race';
-    const slip = Math.abs(this.state.slip ?? 0);
-    const smokeRate = (launch ? 18 : 0) + (slip > 0.35 && speed > 5 ? 50 * slip : 0) + (this.impactQueued > 0 ? 80 : 0) + (this.onGravel && speed > 4 ? 40 + speed * 2 : 0);
+    const smokeRate = (launch ? 18 : 0) + (this.impactQueued > 0 ? 80 : 0) + (this.onGravel && speed > 4 ? 40 + speed * 2 : 0);
+    this.tyreSmokeAndMarks(dt, forward);
     this.emitBurst(this.smoke, smokeRate, dt, () => {
       const p = local((Math.random() < 0.5 ? 1 : -1) * 0.78, 0.25, -1.7);
       this.tmpV.set((Math.random() - 0.5) * 1.5, 0.3 + Math.random() * 0.8, (Math.random() - 0.5) * 1.5).addScaledVector(forward, s.speed * 0.2);
@@ -1965,7 +2014,10 @@ export class RaceScene {
     const rz = near ? this.prevZ + (s.z - this.prevZ) * alpha : s.z;
     const rh = near ? this.prevHeading2 + dh * alpha : s.heading;
     const elv = this.track.elevAt(this.along);
-    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) + this.airY, rz);
+    // o pneu achata com a carga (tyres.ts): o carro desce o tanto que os pneus amassam
+    const tw = this.tyres.wheels;
+    const defl = (tw[0].deflection + tw[1].deflection + tw[2].deflection + tw[3].deflection) / 4;
+    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) - defl + this.airY, rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
     const slipTarget = 0; // a deriva real (vy) já vem da física; o giro visual extra fazia o carro parecer derrapar
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
@@ -1973,7 +2025,8 @@ export class RaceScene {
     this.car.group.rotation.set(this.pitch + this.kPitch + airPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
-    this.car.update(-s.steer, s.distance, -this.steerIn, s.distanceRear ?? s.distance);
+    this.car.update(-s.steer, s.distance, -this.steerIn, s.distanceRear ?? s.distance, this.paused ? [0, 0, 0, 0] : tw.map((w) => w.omega), frameDt);
+    tw.forEach((w, i) => this.car.tyreSkin.setState(i, defl, w.wear, w.graining, w.blister));
     this.car.setRoadFeel(s.speed, this.onKerb);
     this.car.setAero(this.aeroOpen);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
@@ -1990,7 +2043,13 @@ export class RaceScene {
       const rawLat = jump ? 0 : (b.car.lateral - b.pLat) / this.fixedDt;
       b.latVel += (rawLat - b.latVel) * Math.min(1, frameDt * 6);
       const be = this.track.elevAt(dist + this.track.samples[this.track.startIndex].dist);
-      b.group.position.set(p.x, be.y + b.airY, p.z);
+      // pneus dos rivais: giro pela velocidade, achatamento pela downforce e desgaste pela distância
+      const bv = Math.abs(b.car.speed);
+      const bDefl = 0.0067 + (0.0052 * bv * bv * 200) / 330000;
+      const life = { soft: 55000, mid: 80000, hard: 110000, inter: 45000, wet: 35000 }[b.compound];
+      const bWear = Math.min(1, Math.max(0, b.car.dist) / life);
+      for (const t of b.tyres) { t.spin(0, this.paused ? 0 : (bv / 0.357) * frameDt); t.setState(0, bDefl, bWear, 0, 0); }
+      b.group.position.set(p.x, be.y - bDefl + b.airY, p.z);
       b.group.rotation.x = -Math.atan(be.grade);
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
@@ -2148,6 +2207,10 @@ export class RaceScene {
         radio: this.simTime < this.radioUntil ? this.radioText : null,
         slipstream: this.slip,
         aero: this.aeroOpen,
+        tyres: {
+          label: this.tyres.spec.label, color: this.tyres.spec.color,
+          wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
+        },
         post: this.post, postLabel: null, podium: null,
       };
       this.lastTel = tel;

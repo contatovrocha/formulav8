@@ -14,7 +14,7 @@ const BASE = './';
 
 /** Céu de cada circuito (mesma hora do dia e cor do tema). */
 export const HDRI_FOR: Record<ThemeId | 'wet' | 'night', string> = {
-  vale: 'kloppenheim_06_puresky', // pôr do sol com nuvens
+  vale: 'kloofendal_48d_partly_cloudy_puresky', // tarde clara (o pôr do sol entra no meio da corrida)
   costa: 'kloofendal_48d_partly_cloudy_puresky', // meio da tarde, céu aberto
   serra: 'rustig_koppie_puresky', // manhã com nuvens altas
   dunas: 'qwantani_sunset_puresky', // sol rente, laranja

@@ -10,6 +10,7 @@
  * Ordem de grandeza coerente com um fórmula, calibrada para jogo (não é dado de pista).
  */
 import { EVO26 } from './params';
+import type { TyreSet } from './tyres';
 
 export const THERMAL = {
   ambient: 26,
@@ -46,6 +47,9 @@ export class ThermalModel {
   /** pico de temperatura de freio na sessão (telemetria) */
   discMax: number = THERMAL.disc.start;
 
+  /** Com pneus por roda (./tyres), a temperatura dos pneus vem deles: aqui ficam só os freios. */
+  tyres: TyreSet | null = null;
+
   constructor(private readonly ambient: number = THERMAL.ambient) {}
 
   step(dt: number, i: ThermalInput): void {
@@ -57,6 +61,7 @@ export class ThermalModel {
     const P = m * Math.max(0, i.brakeDecel) * v * D.absorb;
     this.disc += (P / D.heatCapacity) * dt - (D.coolBase + D.coolPerV * v) * (this.disc - this.ambient) * dt;
     this.discMax = Math.max(this.discMax, this.disc);
+    if (this.tyres) { this.tyreF = this.tyres.tempF; this.tyreR = this.tyres.tempR; return; }
     // pneus: trabalho (aceleração × velocidade) → °C; frente esquenta mais na freada/curva, traseira na tração
     const lat = Math.abs(i.latAcc), brk = Math.max(0, i.brakeDecel), drv = Math.max(0, i.driveAccel);
     const cool = (T.coolBase + T.coolPerV * v);
@@ -68,6 +73,7 @@ export class ThermalModel {
 
   /** Multiplicador de aderência pelos pneus (média dos eixos): 1 na janela, ~0,86 frio/quente. */
   get grip(): number {
+    if (this.tyres) return 1; // já entra na força de cada pneu
     const f = (t: number) => {
       const x = (t - THERMAL.tyre.window) / THERMAL.tyre.halfWidth;
       return 1 - 0.1 * Math.min(1.5, x * x);

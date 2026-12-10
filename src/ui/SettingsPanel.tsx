@@ -1,5 +1,5 @@
 import { Volume2, VolumeX } from 'lucide-react';
-import type { Settings } from '../settings';
+import { GRAVITIES, type Settings } from '../settings';
 
 export function SettingsPanel({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
   return (
@@ -26,6 +26,12 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
       <div className="seg">
         {[true, false].map((v) => (
           <button type="button" key={String(v)} className={settings.vibration === v ? 'on' : ''} onClick={() => onChange({ ...settings, vibration: v })}>{v ? 'LIGADA' : 'DESLIGADA'}</button>
+        ))}
+      </div>
+      <span className="lbl">Gravidade</span>
+      <div className="seg">
+        {GRAVITIES.map((g) => (
+          <button type="button" key={g.id} className={Math.abs(settings.gravity - g.g) < 0.01 ? 'on' : ''} onClick={() => onChange({ ...settings, gravity: g.g })}>{g.label}</button>
         ))}
       </div>
       <span className="lbl">Som</span>

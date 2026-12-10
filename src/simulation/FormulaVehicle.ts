@@ -1,6 +1,7 @@
 import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './types';
 import { EVO26 } from './params';
 import { lateralLeft, magic, peakSlip } from './tyre';
+import type { TyreSet } from './tyres';
 
 /**
  * Monoposto por modelo bicicleta dinâmico com pneus de Pacejka (ver a classe abaixo).
@@ -85,17 +86,31 @@ export class FormulaVehicle implements VehicleModel {
   private readonly brakeEff: number;
   private readonly bias: number;
   private ax = 0; // aceleração longitudinal do passo anterior (transferência de carga)
+  private readonly muBase: number;
+  /** forças por eixo do último subpasso (para o estado dos pneus) */
+  private readonly last = { speed: 0, fxF: 0, fxR: 0, fyF: 0, fyR: 0, kappaR: 0 };
 
-  constructor(setup: CarSetup = DEFAULT_SETUP) {
+  /**
+   * Com `tyres` (carro do jogador) a capacidade de cada eixo vem dos quatro pneus (./tyres: carga
+   * por roda com gravidade, composto, temperatura, desgaste) e uma roda pode travar; sem, vale o
+   * μ do acerto (rivais e testes).
+   */
+  constructor(setup: CarSetup = DEFAULT_SETUP, readonly tyres?: TyreSet) {
     const c = setupCoefficients(setup);
     this.mu = c.mu; this.downforceK = c.downforceK; this.dragK = c.dragK; this.brakeEff = c.brakeEff;
     this.bias = setup.brakeBias;
+    this.muBase = c.mu / TYRE_GRIP[setup.tyre];
   }
 
   step(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
     let st = s;
     const n = Math.max(1, Math.ceil(dt / SUB_DT));
     for (let i = 0; i < n; i++) st = this.sub(st, input, dt / n, env);
+    if (this.tyres) {
+      this.tyres.update(dt, this.last);
+      // cantada de pneu também quando uma roda trava
+      if (this.tyres.wheels.some((w) => w.locked)) st = { ...st, slip: Math.max(st.slip ?? 0, 0.6) };
+    }
     return st;
   }
 
@@ -108,14 +123,23 @@ export class FormulaVehicle implements VehicleModel {
     // ---- cargas nos eixos (N)
     const down = MASS * this.downforceK * (env.downMul ?? 1) * vx * vx;
     const transfer = (MASS * this.ax * CH.cgHeight) / WHEELBASE; // + acelerando (traseira carrega)
-    const fz0F = MASS * G * B_CG / WHEELBASE + down * CH.aeroBalance;
-    const fz0R = MASS * G * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
+    const g = env.gravity ?? G;
+    const fz0F = MASS * g * B_CG / WHEELBASE + down * CH.aeroBalance;
+    const fz0R = MASS * g * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
     const fzF = Math.max(0.15 * fz0F, fz0F - transfer);
     const fzR = Math.max(0.15 * fz0R, fz0R + transfer);
     // sensibilidade à carga: o eixo que ganha carga não ganha aderência na mesma proporção
     const muAt = (fz: number, fz0: number) => this.mu * env.grip * (1 - TY.loadSensitivity * (fz / fz0 - 1));
-    const dF = muAt(fzF, fz0F) * fzF;
-    const dR = muAt(fzR, fz0R) * TY.rear.grip * fzR;
+    let dF = muAt(fzF, fz0F) * fzF;
+    let dR = muAt(fzR, fz0R) * TY.rear.grip * fzR;
+    // pneus por roda: capacidade real (estado do pneu) e a de um pneu bom (o que o piloto dosa)
+    const ty = this.tyres;
+    let dFnom = dF, dRnom = dR;
+    if (ty) {
+      ty.prepare(this.muBase, { ax: this.ax, ay: vx * r, downforce: down, gravity: g, slopeCos: env.slopeCos ?? 1, compression: env.compression ?? 0, surfaceGrip: env.grip });
+      dF = ty.axle.capF; dR = ty.axle.capR * TY.rear.grip;
+      dFnom = ty.axle.nomF; dRnom = ty.axle.nomR * TY.rear.grip;
+    }
 
     // ---- volante: trava geométrica e limite logo abaixo do pico de deriva dianteiro
     const geomSteer = 0.44 / (1 + absV / 30);
@@ -132,7 +156,7 @@ export class FormulaVehicle implements VehicleModel {
       // ---- forças longitudinais por eixo (freio com divisão do acerto e ABS; tração só atrás)
       const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
       const driveWant = throttle * limiter * MASS * POWER / (MASS * Math.max(absV, 4));
-      const brakeWant = brake * (dF + dR) * this.brakeEff * (env.brakeMul ?? 1);
+      const brakeWant = brake * (dFnom + dRnom) * (ty ? 1 : this.brakeEff) * (env.brakeMul ?? 1);
       let fxF = -Math.min(brakeWant * this.bias, dF * 0.98);
       // ---- deriva e força lateral (Pacejka), dinâmica acima de ~3 m/s
       const dyn = clamp((absV - 2) / 3, 0, 1);
@@ -157,12 +181,28 @@ export class FormulaVehicle implements VehicleModel {
       // freio traseiro idem: com a traseira perto do pico de deriva o ABS alivia antes de ela soltar
       const absR = clamp((1.05 - Math.abs(alphaR * dyn) / PEAK_R) / 0.5, 0, 1);
       const fxRCap = lateralLeft(dR, Math.min(Math.abs(fyR), dR * 0.97)) * (fxRWant > 0 ? tc : absR);
-      const fxR = clamp(fxRWant, -fxRCap, fxRCap);
+      let fxR = clamp(fxRWant, -fxRCap, fxRCap);
       // tração limitada: na largada (devagar) as traseiras patinam de verdade; andando, o controle
       // de tração segura o escorregamento perto do pico (κ ≈ 0,12)
       kappa = fxRWant > fxRCap ? (absV < 12 ? Math.min(0.6, TY.peakSlipRatio * (1 + 3 * (fxRWant - fxRCap) / Math.max(fxRCap, 1))) : 0.12)
         : fxRWant < -fxRCap ? -Math.min(0.15, TY.peakSlipRatio * (1 + 4 * (-fxRWant - fxRCap) / Math.max(fxRCap, 1)))
         : TY.peakSlipRatio * fxR / Math.max(dR, 1);
+      if (ty) {
+        // travamento por roda: o pedal pede o que um pneu bom daria (com a curva já em uso); se o
+        // pneu real tem menos, a roda trava, arrasta a 78% e quase não segura de lado
+        if (brakeWant > 0 && absV > 2) {
+          const latF = Math.min(Math.abs(fyF), dF * 0.85);
+          const wantF = Math.min(brakeWant * this.bias, lateralLeft(dFnom, Math.min(Math.abs(fyF), dFnom * 0.85)));
+          const bf = ty.brakeAxle(0, wantF, lateralLeft(dF, latF), absV);
+          fxF = -bf.force; fyF *= bf.lateral;
+          if (fxRWant < 0) {
+            const latR = Math.min(Math.abs(fyR), dR * 0.97);
+            const wantR = Math.min(-fxRWant, lateralLeft(dRnom, Math.min(Math.abs(fyR), dRnom * 0.97)) * absR);
+            const br = ty.brakeAxle(1, wantR, lateralLeft(dR, latR), absV);
+            if (ty.wheels[2].locked || ty.wheels[3].locked) { fxR = -br.force; fyR *= br.lateral; }
+          }
+        } else ty.release();
+      }
       fyF = Math.sign(fyF) * Math.min(Math.abs(fyF), lateralLeft(dF, fxF));
       fyR = Math.sign(fyR) * Math.min(Math.abs(fyR), lateralLeft(dR, fxR));
       const drag = MASS * (this.dragK * (env.dragMul ?? 1) * vx * vx + (vx > 0.1 ? ROLLING + env.extraDrag : 0));
@@ -171,6 +211,7 @@ export class FormulaVehicle implements VehicleModel {
       const dvx = (fxR + fxF * cs - fyF * sn - drag) / MASS + vy * r;
       const dvy = (fLat + fyR) / MASS - vx * r;
       const dr = (A_CG * fLat - B_CG * fyR) / CH.yawInertia;
+      const L = this.last; L.speed = vx; L.fxF = fxF; L.fxR = fxR; L.fyF = fyF; L.fyR = fyR; L.kappaR = kappa;
       this.ax = dvx - vy * r;
       vx = Math.max(0, vx + dvx * dt);
       vy += dvy * dt * dyn; r += dr * dt * dyn;

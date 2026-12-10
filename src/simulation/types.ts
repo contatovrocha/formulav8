@@ -37,6 +37,10 @@ export interface SurfaceEnv {
   brakeMul?: number;
   /** Limite de esterço (1 = normal; asa dianteira quebrada = carro sai de frente). */
   steerMul?: number;
+  /** Gravidade (m/s²), cosseno da inclinação e carga extra da curvatura vertical (vale +, crista −). Só no modo com pneus. */
+  gravity?: number;
+  slopeCos?: number;
+  compression?: number;
   /** Assistência de estabilidade (0 = desligada logo após uma batida, para o carro rodar de verdade). */
   assist?: number;
 }
