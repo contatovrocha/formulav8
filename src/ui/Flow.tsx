@@ -87,6 +87,10 @@ export function Helmet({ color, accent, number }: { color: string; accent: strin
   );
 }
 
+/** Cor da equipe que aparece sobre fundo escuro: cores muito escuras usam o acento. */
+const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+export const readable = (t: Team) => (lum(t.color) < 0.3 ? t.accent : t.color);
+
 const ink = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
   const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
@@ -219,7 +223,7 @@ export function DriverSelect({ driver, team, onSave, onBack }: {
         <div className="swatches">
           {HELMETS.map((c) => <button key={c} className={c === helmet ? 'on' : ''} style={{ background: c }} onClick={() => setHelmet(c)} aria-label={`Capacete ${c}`} />)}
         </div>
-        <small className="team-line" style={{ color: team.color === '#f4f4f2' ? '#fff' : team.color }}>{team.name} {team.tag}</small>
+        <small className="team-line" style={{ color: readable(team) }}>{team.name} {team.tag}</small>
       </div>
     </Shell>
   );
@@ -320,8 +324,8 @@ export function TrackMap({ layout }: { layout: LayoutId }) {
         <polygon points={pts.map(pt).join(' ')} fill="none" stroke="#000" strokeWidth={Math.max(w, h) / 28} strokeLinejoin="round" opacity="0.5" />
         <polygon points={pts.map(pt).join(' ')} fill="none" stroke="#fff" strokeWidth={Math.max(w, h) / 70} strokeLinejoin="round" />
         <g transform={`translate(${sx},${sz}) rotate(${ang})`}>
-          <rect x={-Math.max(w, h) / 120} y={-Math.max(w, h) / 30} width={Math.max(w, h) / 60} height={Math.max(w, h) / 15} fill="#e10600" />
-          <path d={`M ${Math.max(w, h) / 22} 0 l ${-Math.max(w, h) / 40} ${-Math.max(w, h) / 50} v ${Math.max(w, h) / 25} z`} fill="#e10600" />
+          <rect x={-Math.max(w, h) / 120} y={-Math.max(w, h) / 30} width={Math.max(w, h) / 60} height={Math.max(w, h) / 15} fill="#ff3a12" />
+          <path d={`M ${Math.max(w, h) / 22} 0 l ${-Math.max(w, h) / 40} ${-Math.max(w, h) / 50} v ${Math.max(w, h) / 25} z`} fill="#ff3a12" />
         </g>
       </svg>
       <span>{(len / 1000).toFixed(2).replace('.', ',')} km</span>
@@ -342,6 +346,7 @@ export function ResultsScreen({ result, driver, playerTeam, champ, onNext, nextL
 }) {
   const race = result.kind === 'race';
   const me = result.rows.findIndex((r) => r.id === 'player') + 1;
+  useEffect(() => { document.querySelector('.res tr.me')?.scrollIntoView({ block: 'center' }); }, []);
   return (
     <Shell title={race ? 'RESULTADO DA CORRIDA' : 'RESULTADO DA CLASSIFICAÇÃO'} className="results"
       action={<>{onNext && <Next onClick={onNext} label={nextLabel} />}<button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
@@ -355,7 +360,7 @@ export function ResultsScreen({ result, driver, playerTeam, champ, onNext, nextL
               return (
                 <tr key={r.id} className={r.id === 'player' ? 'me' : ''}>
                   <td className="pos">{i + 1}</td>
-                  <td><i style={{ background: team.color }} /></td>
+                  <td><i style={{ background: readable(team) }} /></td>
                   <td className="nm">{who.name}<small>{team.name}</small></td>
                   <td className="tm">{race ? (i === 0 ? formatLap(r.time) : r.gap !== null ? `+${r.gap.toFixed(3)}` : 'NÃO TERMINOU') : r.time !== null ? (i === 0 ? formatLap(r.time) : `+${(r.gap ?? 0).toFixed(3)}`) : 'SEM TEMPO'}</td>
                   {race && <td className="pts">{pointsFor(i + 1, r.time !== null) || ''}</td>}

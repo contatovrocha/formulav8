@@ -501,7 +501,7 @@ export class RaceScene {
     const order = this.field.order();
     this.podiumRows = order.slice(0, 3).map((c) => {
       const b = this.bots.find((x) => x.car === c);
-      return { code: c.isPlayer ? this.session.playerCode : b?.code ?? c.id, color: c.isPlayer ? this.opts.look.color : b?.color ?? '#888', isPlayer: c.isPlayer };
+      return { code: c.isPlayer ? this.session.playerCode : b?.code ?? c.id, color: c.isPlayer ? hudColor(this.opts.look) : b ? hudColor(b.look) : '#888', isPlayer: c.isPlayer };
     });
     const win = order[0];
     const wb = this.bots.find((x) => x.car === win);
@@ -1679,7 +1679,7 @@ export class RaceScene {
 
   private tower(): TowerRow[] {
     const op = (id: string) => this.session.opponents.find((o) => o.id === id);
-    const colorOf = (id: string) => (id === 'player' ? this.opts.look.color : op(id)?.look.color ?? '#888');
+    const colorOf = (id: string) => { const l = id === 'player' ? this.opts.look : op(id)?.look; return l ? hudColor(l) : '#888'; };
     const codeOf = (id: string) => (id === 'player' ? this.session.playerCode : op(id)?.code ?? '---');
     if (this.session.kind !== 'race') {
       const order = this.field.qualiOrder();
@@ -2237,4 +2237,11 @@ export class RaceScene {
     this.postfx.render();
     if (photo) { this.car.setPhotoHidden(false); this.photo!.mesh.visible = false; }
   };
+}
+
+/** Cor da equipe na torre de tempos: cores quase pretas (fundo do HUD) usam o acento. */
+function hudColor(l: { color: string; accent?: string }): string {
+  const n = parseInt(l.color.slice(1), 16);
+  const y = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return y < 0.3 && l.accent ? l.accent : l.color;
 }

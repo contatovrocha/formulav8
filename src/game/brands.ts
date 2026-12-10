@@ -74,7 +74,7 @@ export function sponsorBanner(): THREE.CanvasTexture {
       const img = i === 0 ? null : loaded[i - 1];
       if (i === 0) {
         ctx.fillStyle = '#ffd700'; ctx.font = '900 64px "Barlow Condensed", Arial Narrow, sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('FORMULA CAREER', x + w / 2, H / 2 + 2, w - 40);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('FORMULA V8', x + w / 2, H / 2 + 2, w - 40);
       } else if (img) fitDraw(ctx, img, x + 30, 26, w - 60, H - 52);
     }
     ctx.fillStyle = '#ffd700'; ctx.fillRect(0, 0, W, 5); ctx.fillRect(0, H - 5, W, 5);
