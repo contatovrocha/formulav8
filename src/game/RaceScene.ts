@@ -516,7 +516,16 @@ export class RaceScene {
     this.winner.group.position.set(0, 0.56, 0.55);
     this.winnerGroup.add(this.winner.group);
     this.car.setCockpit(false);
-    if (wb) { wb.label.visible = false; const n = wb.group.userData.near as THREE.Group | null; if (n) { n.visible = true; (wb.group.userData.far as THREE.Group).visible = false; } }
+    if (win.isPlayer) this.car.setDriverVisible(false); // o piloto saiu do carro e está de pé em cima dele
+    if (wb) {
+      wb.label.visible = false;
+      // carro do rival sem o piloto sentado (o boneco mesclado sai junto)
+      const empty = bakedCar(wb.look, true, false, wb.compound, true);
+      for (const k of ['near', 'far']) { const g = wb.group.userData[k] as THREE.Group | null; if (g) g.visible = false; }
+      wb.group.userData.near = null; // sem troca de LOD daqui em diante
+      wb.group.add(empty.group);
+      const old = wb.dispose; wb.dispose = () => { empty.dispose(); old(); };
+    }
     this.fireworks = new Fireworks(this.scene, spot.pos.clone().addScaledVector(spot.left, 60), new THREE.Vector3(120, 25, 120));
     this.post = 'car'; this.postT = 0; this.camInit = false;
     this.fx?.roar(1, 4);
@@ -623,6 +632,13 @@ export class RaceScene {
     if (this.phase !== 'intro' || !this.crew) return;
     const step = 1 / 30;
     while (this.phaseTime < t) { this.phaseTime += step; this.crew.update(step, this.camera.position); }
+  }
+
+  /** Só para conferência (?debug): vencedor no carro / pódio avançados até t (s). */
+  debugPost(kind: 'car' | 'podium', t: number): void {
+    if (kind === 'car' && this.post !== 'car') this.startWinnerCar();
+    if (kind === 'podium' && this.post !== 'podium') this.startPodium();
+    while (this.postT < t) this.cinematic(1 / 30);
   }
 
   skipIntro(): void {

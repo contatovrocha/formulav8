@@ -203,6 +203,37 @@ def climb_in(seed=6):
     return keys, 4.8, [breathing(0.35, 0.6)], False
 
 
+def climb_out(seed=11):
+    """Fim da corrida: levanta do cockpit apoiado nas bordas e sobe no chassi à frente (y=-0.55, z=0.56),
+    terminando com os punhos para o alto na mesma pose do início de 'celebrate'."""
+    R5 = (0.0, 0.0, 0.0); RT = (0.0, -0.55, 0.0); top = 0.56
+    rim = ((0.27, -0.36, 0.76), (-0.27, -0.36, 0.76))
+    push = dict(curl_l=0.6, curl_r=0.6, palm_l=(0, 0, -1), palm_r=(0, 0, -1), fing_l=(0, -1, -0.3), fing_r=(0, -1, -0.3),
+                elbow_l=(1, 0.3, 0), elbow_r=(-1, 0.3, 0))
+    keys = [
+        (0.0, carkey(R5, **SEATED)),
+        (0.35, carkey(R5, **dict(SEATED, head=(-4.0, 0.0, 0.0)))),
+        (0.85, carkey(R5, pelvis=(0.0, -0.34, 0.50), feet=((0.09, -0.78, 0.22), (-0.09, -0.78, 0.22)), hands=rim,
+                      prot=(-10.0, 0.0, 0.0), spine=(14.0, 0.0, 0.0), head=(-4.0, 0.0, 0.0),
+                      knee_l=(0.2, -0.5, 1.0), knee_r=(-0.2, -0.5, 1.0), **push)),
+        (1.4, carkey(R5, pelvis=(0.0, -0.30, 1.04), feet=((0.10, -0.40, 0.22), (-0.10, -0.40, 0.22)), hands=rim,
+                     prot=(12.0, 0.0, 0.0), head=(-6.0, 0.0, 0.0), knee_l=(0.1, -1, 0), knee_r=(-0.1, -1, 0), **push)),
+        (2.0, carkey(R5, pelvis=(0.0, -0.42, 1.26), feet=((0.11, -0.60, 0.65), (-0.10, -0.40, 0.22)),
+                     hands=((0.34, -0.50, 0.80), (-0.27, -0.36, 0.76)), prot=(18.0, 0.0, 0.0), head=(-8.0, 0.0, 0.0),
+                     knee_l=(0.1, -1, 0.5), knee_r=(-0.1, -1, 0), **push)),
+        (2.6, carkey(RT, pelvis=(0.0, -0.56, top + REST_PELVIS.z - 0.03), feet=((0.115, -0.57, top + 0.075), (-0.115, -0.57, top + 0.075)),
+                     hands=((0.30, -0.62, top + 1.05), (-0.30, -0.62, top + 1.05)), prot=(4.0, 0.0, 0.0), head=(-8.0, 0.0, 0.0),
+                     curl_l=0.9, curl_r=0.9, fing_l=(0.1, 0, 1), fing_r=(-0.1, 0, 1), palm_l=(0, -1, 0), palm_r=(0, -1, 0),
+                     elbow_l=(1, 0.3, -0.4), elbow_r=(-1, 0.3, -0.4))),
+        (3.1, carkey(RT, pelvis=(REST_PELVIS.x, REST_PELVIS.y - 0.55, REST_PELVIS.z + top),
+                     feet=((0.115, -0.57, top + 0.075), (-0.115, -0.57, top + 0.075)),
+                     hands=((0.26, -0.65, top + 2.02), (-0.26, -0.65, top + 2.02)), head=(-12.0, 0.0, 0.0), spine=(-6.0, 0.0, 0.0),
+                     fing_l=(0.1, 0.0, 1.0), fing_r=(-0.1, 0.0, 1.0), palm_l=(0.0, -1.0, 0.0), palm_r=(0.0, -1.0, 0.0),
+                     curl_l=1.0, curl_r=1.0, thumb_l=0.9, thumb_r=0.9, elbow_l=(1.0, 0.3, -0.2), elbow_r=(-1.0, 0.3, -0.2))),
+    ]
+    return keys, 3.1, [breathing(0.4, 0.7)], False
+
+
 # ------------------------------------------------------------------ comemoração
 FISTS = dict(hand_l=(0.26, -0.10, 2.02), hand_r=(-0.26, -0.10, 2.02), fing_l=(0.1, 0.0, 1.0), fing_r=(-0.1, 0.0, 1.0),
              palm_l=(0.0, -1.0, 0.0), palm_r=(0.0, -1.0, 0.0), curl_l=1.0, curl_r=1.0, thumb_l=0.9, thumb_r=0.9,
@@ -311,6 +342,7 @@ def mech_clap(seed=14):
 CLIPS = {
     'seated': seated,
     'climb_in': climb_in,
+    'climb_out': climb_out,
     'celebrate': celebrate,
     'wave': wave,
     'anthem': anthem,

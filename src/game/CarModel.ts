@@ -1218,14 +1218,17 @@ const bakedRanges = new Map<string, BakedRange[]>();
  * animado). `lod` usa o modelo simplificado (longe da câmera). A geometria é compartilhada
  * entre todos os carros; cada um só cria seus materiais.
  */
-export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Compound = 'mid'): { group: THREE.Group; tyres: TyreSkin; dispose: () => void; damage: BakedDamageLook } {
+export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Compound = 'mid', noDriver = false): { group: THREE.Group; tyres: TyreSkin; dispose: () => void; damage: BakedDamageLook } {
   const full = new CarModel(look, { lod, tyre });
+  if (noDriver) full.setDriverVisible(false); // carro vazio: o vencedor sobe nele
   full.group.updateMatrixWorld(true);
+  const hidden = (o: THREE.Object3D): boolean => { for (let p: THREE.Object3D | null = o; p && p !== full.group; p = p.parent) if (!p.visible) return true; return false; };
   const skip = new Set<THREE.Object3D>();
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) skip.add(o); });
   const meshes: THREE.Mesh[] = [];
   full.group.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || skip.has(o) || o.userData.dmgEmpty) return;
+    if (noDriver && hidden(o)) return;
     let p: THREE.Object3D | null = o; let inWheel = false;
     while (p) { if (p.position.z === 0.6 && p.position.y === 0.67) inWheel = true; p = p.parent; } // volante
     if (!inWheel) meshes.push(o);
@@ -1249,7 +1252,7 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
   for (const p of pieces) if (!order.includes(p.mat)) order.push(p.mat);
-  const key = (lod ? 'lod' : 'full') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
+  const key = (lod ? 'lod' : 'full') + (noDriver ? ':nd' : '') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
     const ranges: BakedRange[] = [];
