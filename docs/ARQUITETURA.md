@@ -24,6 +24,11 @@ Mapa dos sistemas, quem é dono de quê e onde ficam os números. Estrutura do j
 `EVO26_SteeringWheel_Root`, `EVO26_SW_OLED_Screen` (material `Man_OLED`, UV 0..1),
 `EVO26_SW_RPM_LED_01..15` (materiais `Man_LED_*`), `EVO26_SW_Badge_26` (cockpit.glb).
 
+Carros das equipes (`tools/blender/teamcar.py` + `carkit.py` → `public/models/teams/<id>.glb` e `<id>-lod.glb`, Draco):
+`Body` (filho `Halo`, retirado no modelo completo), `FrontFlap`, `RearFlap`; rodas e cantos vêm do evo26.glb.
+Extras do `Body`: `podDecal`, `wingDecal`, `noseNumber`, `sideNumber`, `mirror` (pontos medidos na carroceria).
+`CarLook.model` = id da equipe; `evoGlb.carGlb/loadTeamGlb` carregam, com o EVO-26 como reserva.
+
 ## Achados da auditoria
 
 - Números físicos estavam espalhados em três arquivos: agora vêm de `params.ts` (teste trava geometria e JSON).

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LOOK, setupRenderer } from './visual';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, type CarLook } from './CarModel';
-import { evoGlb, loadEvoGlb } from './evoGlb';
+import { carGlb, evoGlb, loadEvoGlb, loadTeamGlb, TEAM_MODELS } from './evoGlb';
 import { makeFigure, type FigureLook } from './Figure';
 import { loadPeople, makeDriver, peopleReady } from './people';
 
@@ -74,7 +74,9 @@ export class ShowroomScene {
 
     this.car = new CarModel(look);
     this.look = look;
-    if (!evoGlb('full')) void loadEvoGlb('full').then((g) => { if (g && !this.disposed) this.setLook(this.look); });
+    this.ensureModel(look);
+    // tela de escolha: baixa os carros das outras equipes em segundo plano (troca instantânea no swipe)
+    if (this.view === 'card') setTimeout(() => { for (const m of TEAM_MODELS) void loadTeamGlb(m, 'full'); }, 1200);
     this.car.group.rotation.y = 0;
     this.scene.add(this.car.group);
 
@@ -103,6 +105,14 @@ export class ShowroomScene {
     this.car = new CarModel(look);
     this.car.group.rotation.y = rot;
     this.scene.add(this.car.group);
+    this.ensureModel(look);
+  }
+
+  /** Carrega a carroceria da equipe (e o EVO-26 por baixo) e remonta o carro quando chegar. */
+  private ensureModel(look: CarLook): void {
+    if (look.model ? carGlb('full', look.model) : evoGlb('full')) return;
+    const p = look.model ? loadTeamGlb(look.model, 'full') : loadEvoGlb('full');
+    void p.then((g) => { if (g && !this.disposed && this.look === look) this.setLook(look); });
   }
 
   setFigure(look: FigureLook): void {

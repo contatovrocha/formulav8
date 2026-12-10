@@ -1,0 +1,292 @@
+{
+ "kestrel": {
+  "tris": 123178,
+  "lod_tris": 27092,
+  "kb": 203,
+  "lod_kb": 88,
+  "pod": "ramp",
+  "anchors": {
+   "podDecal": [
+    0.6783,
+    0.46,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.452,
+    1.75
+   ],
+   "sideNumber": [
+    0.1584,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "vantor": {
+  "tris": 121510,
+  "lod_tris": 26723,
+  "kb": 188,
+  "lod_kb": 84,
+  "pod": "slim",
+  "anchors": {
+   "podDecal": [
+    0.4971,
+    0.44,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4554,
+    1.75
+   ],
+   "sideNumber": [
+    0.184,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "ignis": {
+  "tris": 122590,
+  "lod_tris": 26964,
+  "kb": 195,
+  "lod_kb": 86,
+  "pod": "high",
+  "anchors": {
+   "podDecal": [
+    0.697,
+    0.47,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4535,
+    1.75
+   ],
+   "sideNumber": [
+    0.1989,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "aurum": {
+  "tris": 129344,
+  "lod_tris": 28448,
+  "kb": 214,
+  "lod_kb": 93,
+  "pod": "bathtub",
+  "anchors": {
+   "podDecal": [
+    0.7831,
+    0.45,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.453,
+    1.75
+   ],
+   "sideNumber": [
+    0.2025,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "nordlys": {
+  "tris": 120342,
+  "lod_tris": 26467,
+  "kb": 199,
+  "lod_kb": 87,
+  "pod": "downwash",
+  "anchors": {
+   "podDecal": [
+    0.7196,
+    0.46,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4521,
+    1.75
+   ],
+   "sideNumber": [
+    0.1874,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "halcyon": {
+  "tris": 122944,
+  "lod_tris": 27041,
+  "kb": 192,
+  "lod_kb": 86,
+  "pod": "slim",
+  "anchors": {
+   "podDecal": [
+    0.4971,
+    0.44,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4552,
+    1.75
+   ],
+   "sideNumber": [
+    0.1797,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "solaris": {
+  "tris": 119866,
+  "lod_tris": 26363,
+  "kb": 192,
+  "lod_kb": 85,
+  "pod": "ramp",
+  "anchors": {
+   "podDecal": [
+    0.6783,
+    0.46,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4523,
+    1.75
+   ],
+   "sideNumber": [
+    0.195,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "atlas": {
+  "tris": 126890,
+  "lod_tris": 27907,
+  "kb": 209,
+  "lod_kb": 91,
+  "pod": "high",
+  "anchors": {
+   "podDecal": [
+    0.697,
+    0.47,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4538,
+    1.75
+   ],
+   "sideNumber": [
+    0.2167,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "cinder": {
+  "tris": 122824,
+  "lod_tris": 27014,
+  "kb": 195,
+  "lod_kb": 87,
+  "pod": "bathtub",
+  "anchors": {
+   "podDecal": [
+    0.7831,
+    0.45,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.454,
+    1.75
+   ],
+   "sideNumber": [
+    0.2236,
+    0.6,
+    -0.75
+   ]
+  }
+ },
+ "korven": {
+  "tris": 121210,
+  "lod_tris": 26660,
+  "kb": 190,
+  "lod_kb": 84,
+  "pod": "downwash",
+  "anchors": {
+   "podDecal": [
+    0.7196,
+    0.46,
+    0.08
+   ],
+   "wingDecal": [
+    0.533,
+    0.74,
+    -2.45
+   ],
+   "noseNumber": [
+    0.0,
+    0.4521,
+    1.75
+   ],
+   "sideNumber": [
+    0.2182,
+    0.6,
+    -0.75
+   ]
+  }
+ }
+}

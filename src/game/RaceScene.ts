@@ -7,7 +7,7 @@ import type { SurfaceEnv, VehicleState } from '../simulation/types';
 import { GRAVEL_FROM, GRAVEL_TO, HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } from './Track';
 import { CarModel, bakedCar, type CarLook } from './CarModel';
 import { makeFigure } from './Figure';
-import { peopleReady } from './people';
+import { makeDriver, peopleReady } from './people';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
@@ -827,7 +827,8 @@ export class RaceScene {
     const look = this.opts.look;
     const spots: [number, number, number][] = [[1.6, 2.4, -2.4], [-1.6, 2.2, 2.6], [1.7, -2.2, -0.7], [-1.7, -1.9, 1.2], [0, 4.2, Math.PI]];
     for (const [x, z, ry] of spots) {
-      const f = makeFigure({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: '#15171b', mechanic: true });
+      // mecânicos com o macacão modelado no Blender (boné e cores da equipe); o boneco simples só se o arquivo faltar
+      const f = makeDriver({ suit: look.color, accent: look.accent ?? '#ffffff', sponsor: look.sponsor }, 'Stand') ?? makeFigure({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: '#15171b', mechanic: true });
       f.group.position.set(x, 0, z); f.group.rotation.y = ry;
       this.mechanics.add(f.group); this.extras.push(f);
     }
