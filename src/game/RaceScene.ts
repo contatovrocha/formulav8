@@ -15,6 +15,7 @@ import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
 import { loadCockpit } from './cockpit';
 import { RearMirrors } from './mirrors';
+import { PhotoCockpit } from './photoCockpit';
 import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { ChassisIntegrity, impactEvent, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
@@ -29,6 +30,12 @@ import { formatLap } from './format';
 import { Fireworks, PodiumStage, WinnerOnCar } from './Celebration';
 
 export { formatLap };
+
+/** Volante 3D no lugar do volante da foto do cockpit (olho do piloto a ~0,5 m, como na foto). */
+const PHOTO_WHEEL = new THREE.Vector3(0, 0.668, 0.603);
+const PHOTO_WHEEL_TILT = -16 * Math.PI / 180;
+/** Brilho da foto depois do tone mapping AgX (1 = valor da foto dividido pela exposição). */
+const PHOTO_GAIN = 1.9;
 
 export type CameraMode = 'onboard' | 'tcam' | 'chase' | 'cockpit' | 'tv';
 export type RacePhase = 'intro' | 'grid' | 'lights' | 'racing' | 'finished';
@@ -144,6 +151,9 @@ export class RaceScene {
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
   private mirrors: RearMirrors | null = null;
+  /** Visão do piloto com a moldura fotográfica (desligue com ?cockpit3d na URL). */
+  private readonly photo = location.search.includes('cockpit3d') ? null : new PhotoCockpit();
+  private photoOn = false;
   private maxPixelRatio = 1;
   private minPixelRatio = 1;
   private slowWindows = 0;
@@ -285,6 +295,7 @@ export class RaceScene {
 
     this.car = new CarModel(opts.look);
     this.mirrors = new RearMirrors(this.car, mobile);
+    if (this.photo) { this.photo.setMirrors(this.mirrors.texture(1), this.mirrors.texture(-1)); this.scene.add(this.photo.mesh); }
     void loadCockpit().then((g) => { if (g) this.car.attachCockpit(g); });
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
@@ -572,6 +583,7 @@ export class RaceScene {
   dispose(): void {
     this.renderer.setAnimationLoop(null);
     this.mirrors?.dispose();
+    this.photo?.dispose();
     this.engine?.dispose();
     this.botAudio?.dispose();
     this.fx?.dispose();
@@ -1668,6 +1680,19 @@ export class RaceScene {
     this.adaptResolution(frameDt);
     this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
+    const photo = !!this.photo?.loaded && this.cameraMode === 'cockpit' && this.phase !== 'intro';
+    if (photo !== this.photoOn) {
+      this.photoOn = photo;
+      const dbg = (window as unknown as { __fcPhotoWheel?: { pos: number[]; tilt: number } }).__fcPhotoWheel;
+      this.car.setPhotoWheel(photo, dbg ? new THREE.Vector3().fromArray(dbg.pos) : PHOTO_WHEEL, dbg?.tilt ?? PHOTO_WHEEL_TILT);
+    }
+    if (photo) {
+      this.photo!.place(this.camera);
+      this.photo!.setGain(PHOTO_GAIN / this.renderer.toneMappingExposure);
+      this.photo!.mesh.visible = true;
+      this.car.setPhotoHidden(true);
+    }
     this.postfx.render();
+    if (photo) { this.car.setPhotoHidden(false); this.photo!.mesh.visible = false; }
   };
 }
