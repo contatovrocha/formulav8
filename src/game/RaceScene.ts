@@ -16,9 +16,10 @@ import { FxAudio } from './audio/FxAudio';
 import { loadCockpit, loadPhotoCockpit } from './cockpit';
 import { RearMirrors } from './mirrors';
 import { PhotoCockpit } from './photoCockpit';
-import { LOOK, PostFX, setupRenderer, socket } from './visual';
+import { AGX_GAIN, LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { ChassisIntegrity, impactEvent, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
+import { SkyBlend, rotY } from './goldenHour';
 import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
@@ -607,6 +608,7 @@ export class RaceScene {
     this.disposed = true;
     this.scene.environment?.dispose();
     this.hdri?.texture.dispose();
+    if (this.golden) { this.golden.sky.dispose(); this.golden.gold.texture.dispose(); if (this.scene.environment !== this.golden.gold.env) this.golden.gold.env.dispose(); }
     this.clouds?.dispose();
     this.postfx.dispose();
     this.renderer.dispose();
@@ -741,7 +743,76 @@ export class RaceScene {
         if (!wet) { fog.near *= 1.3; fog.far *= 1.3; } // ar limpo de foto: névoa só lá longe
       }
       this.car.setEnvironment(this.scene.environment);
+      if (!wet) this.prepareGoldenHour(h, sunIntensity);
     }).catch(() => { /* sem rede: fica o céu procedural */ });
+  }
+
+  // ------------------------------------------------------------------ hora dourada
+  private golden: { sky: SkyBlend; gold: HdriSky; day: HdriSky; sunDay: THREE.Vector3; sunGold: THREE.Vector3; colDay: THREE.Color; colGold: THREE.Color; intDay: number; intGold: number; fogDay: THREE.Color; fogGold: THREE.Color; swapped: boolean; exposureDay: number } | null = null;
+  private goldenK = 0;
+  /** ?pordosol na URL: já começa no pôr do sol (teste/print). */
+  private readonly goldenNow = location.search.includes('pordosol');
+
+  /**
+   * Carrega o céu de pôr do sol recolorido (hora dourada) e o gira para o sol ficar baixo e de
+   * frente na reta principal. A troca acontece no meio da corrida (ou após 2 min de treino).
+   */
+  private prepareGoldenHour(day: HdriSky, sunIntensity: number): void {
+    loadHdriSky(this.renderer, 'kloppenheim_06_puresky', { golden: true }).then((gold) => {
+      if (this.disposed) { gold.texture.dispose(); gold.env.dispose(); return; }
+      const st = this.track.samples[this.track.startIndex].tan;
+      // sol na direção em que se corre a reta principal (de frente para o piloto), a ~5° de altura
+      const yaw = Math.atan2(st.z, st.x) - Math.atan2(gold.sunDir.z, gold.sunDir.x);
+      // sol baixo (~4°) bem na frente da reta, como na foto; a cor do céu continua a do HDRI
+      const sunGold = rotY(gold.sunDir, yaw);
+      sunGold.y = 0; sunGold.normalize(); sunGold.y = Math.tan(THREE.MathUtils.degToRad(4)); sunGold.normalize();
+      const sky = new SkyBlend(day.texture, gold.texture, day.norm, gold.norm * 0.13, yaw); // céu em meio-tom: o AgX desbota o que passa do branco
+      sky.mat.uniforms.sunG.value.copy(sunGold);
+      this.scene.background = null;
+      this.scene.add(sky.mesh);
+      const fogGold = gold.horizon.clone().multiplyScalar(gold.norm * 0.42);
+      const m = Math.max(fogGold.r, fogGold.g, fogGold.b); if (m > 1) fogGold.multiplyScalar(1 / m);
+      this.golden = {
+        sky, gold, day, swapped: false, exposureDay: 0,
+        sunDay: this.sunDir.clone(), sunGold,
+        colDay: this.sun.color.clone(), colGold: new THREE.Color(1, 0.56, 0.26),
+        intDay: this.sun.intensity, intGold: sunIntensity * 0.85,
+        fogDay: ((this.scene.fog as THREE.Fog | null)?.color ?? new THREE.Color()).clone(), fogGold,
+      };
+      (this.scene as THREE.Scene & { environmentRotation: THREE.Euler }).environmentRotation.set(0, 0, 0);
+      if (this.goldenNow) this.goldenK = 1;
+    }).catch(() => { /* sem o céu dourado: fica o de dia */ });
+  }
+
+  private updateGoldenHour(dt: number): void {
+    const g = this.golden; if (!g) return;
+    const race = this.session.kind === 'race';
+    const progress = race ? (this.player.laps + Math.max(0, this.along) / this.track.length) / Math.max(1, this.session.laps) : this.simTime / 240;
+    const target = this.goldenNow || progress >= 0.5 ? 1 : 0;
+    this.goldenK = THREE.MathUtils.clamp(this.goldenK + Math.sign(target - this.goldenK) * dt / 30, 0, 1);
+    const k = THREE.MathUtils.smoothstep(this.goldenK, 0, 1);
+    g.sky.k = k;
+    g.sky.mesh.position.copy(this.camera.position);
+    this.sunDir.copy(g.sunDay).lerp(g.sunGold, k).normalize();
+    this.sun.color.copy(g.colDay).lerp(g.colGold, k);
+    this.sun.intensity = THREE.MathUtils.lerp(g.intDay, g.intGold, k);
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) fog.color.copy(g.fogDay).lerp(g.fogGold, k);
+    // fim de tarde: menos luz de céu nas sombras (contraluz como na foto)
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.4, k);
+    const swap = k > 0.5;
+    if (swap !== g.swapped) {
+      g.swapped = swap;
+      this.scene.environment = swap ? g.gold.env : g.day.env;
+      const sc = this.scene as THREE.Scene & { environmentRotation: THREE.Euler };
+      sc.environmentRotation.set(0, swap ? (g.sky.mat.uniforms.yaw.value as number) : 0, 0); // Euler Y(+yaw) = rotY(−yaw)
+      this.car.setEnvironment(this.scene.environment);
+      // pôr do sol em ACES: o AgX desbota o laranja forte do céu para creme; o ACES segura a
+      // saturação do fim de tarde (exposição compensada pelo ganho do AgX)
+      if (g.exposureDay === 0) g.exposureDay = this.renderer.toneMappingExposure;
+      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+      this.renderer.toneMappingExposure = swap ? g.exposureDay / AGX_GAIN : g.exposureDay;
+    }
   }
 
   /** Batida com física (energia, impulso, pico de G): soma no chassi e enfileira faísca/som/tranco do tipo. */
@@ -1567,13 +1638,15 @@ export class RaceScene {
       const cf = this.tmp2.set(Math.sin(this.camHeading), 0, Math.cos(this.camHeading));
       // altura e lente de câmera onboard real: logo atrás do capacete, ~1,5 m do chão,
       // lente de ~82° na horizontal (antes era grande-angular e "encolhia" a pista)
-      const eye = this.tmpV.set(carPos.x - cf.x * 1.35, carPos.y + 1.5 + this.heave * 0.2, carPos.z - cf.z * 1.35);
+      // calibrada pela foto de referência onboard: logo atrás do capacete, Halo no pé do quadro e
+      // horizonte alto (olha quase reto, a pista ocupa a tela)
+      const eye = this.tmpV.set(carPos.x - cf.x * 1.0, carPos.y + 1.36 + this.heave * 0.2, carPos.z - cf.z * 1.0);
       this.camera.position.copy(eye);
       // sensação de velocidade sem borrão: vibração fina do asfalto que cresce com a velocidade
       // e a lente abrindo um pouco (82° parado → ~92° a 340 km/h)
       const v01 = Math.min(1, Math.abs(s.speed) / 95);
       this.camera.position.y += Math.sin(this.simTime * 53) * 0.006 * v01 + Math.sin(this.simTime * 31.7) * 0.004 * v01;
-      this.camera.lookAt(carPos.x + cf.x * 20, carPos.y - 0.2, carPos.z + cf.z * 20);
+      this.camera.lookAt(carPos.x + cf.x * 20, carPos.y + 0.15, carPos.z + cf.z * 20);
       fov = this.hfov(82 + 10 * v01 * v01);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
@@ -1633,6 +1706,7 @@ export class RaceScene {
     this.sun.position.copy(carPos).addScaledVector(this.sunDir, 250);
     this.sun.target.position.copy(carPos);
     this.clouds?.update(this.simTime, this.camera.position);
+    this.updateGoldenHour(frameDt);
 
     this.botAudio?.update(
       { x: s.x, z: s.z, heading: s.heading, speed: this.paused ? 0 : s.speed },

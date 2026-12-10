@@ -40,7 +40,7 @@ export interface HdriSky {
 const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /** Carrega um HDRI equirretangular e prepara fundo, ambiente (sem o disco do sol) e o sol. */
-export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): Promise<HdriSky> {
+export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, opts: { golden?: boolean } = {}): Promise<HdriSky> {
   const loader = new RGBELoader().setDataType(THREE.FloatType);
   const tex = await loader.loadAsync(`${BASE}hdri/${name}.hdr`);
   tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -67,6 +67,7 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): 
   const u = (sx + 0.5) / W, v = 1 - (sy + 0.5) / H;
   const phi = (u - 0.5) * 2 * Math.PI, el = (v - 0.5) * Math.PI;
   const sunDir = new THREE.Vector3(Math.cos(el) * Math.cos(phi), Math.sin(el), Math.cos(el) * Math.sin(phi)).normalize();
+  if (opts.golden) goldenGrade(data, W, H, ch, sunDir, skyAvg);
   // cor do sol: média dos pixels ao redor do disco (antes de cortar)
   const sc = new THREE.Color(0, 0, 0);
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
@@ -105,6 +106,37 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): 
   const env = pmrem.fromEquirectangular(envTex).texture;
   pmrem.dispose(); envTex.dispose();
   return { texture: bg, env, sunDir, sunColor: sc, horizon: hz, norm };
+}
+
+/**
+ * "Hora dourada": recolore a foto do céu de pôr do sol para o laranja intenso de fim de tarde
+ * (horizonte laranja-avermelhado, alto do céu âmbar, amarelo em volta do sol, nuvens acesas),
+ * mantendo o brilho de cada pixel da foto: a luz continua física, só a cor muda.
+ */
+function goldenGrade(data: Float32Array, W: number, H: number, ch: number, sun: THREE.Vector3, skyAvg: number): void {
+  const hor = [1.0, 0.27, 0.03], high = [1.0, 0.25, 0.07], near = [1.0, 0.55, 0.14], shade = [0.6, 0.12, 0.1];
+  const norm = (c: number[]) => { const l = lum(c[0], c[1], c[2]); return c.map((x) => x / l); };
+  const nh = norm(hor), nhi = norm(high), nn = norm(near), ns = norm(shade);
+  const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  for (let y = 0; y < H; y++) {
+    const el = (1 - (y + 0.5) / H - 0.5) * Math.PI;
+    const ce = Math.cos(el), se = Math.sin(el);
+    const tHigh = THREE.MathUtils.smoothstep(el, 0.02, 0.7);
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * ch;
+      const L = lum(data[i], data[i + 1], data[i + 2]);
+      const phi = ((x + 0.5) / W - 0.5) * 2 * Math.PI;
+      const cosSun = ce * Math.cos(phi) * sun.x + se * sun.y + ce * Math.sin(phi) * sun.z;
+      let w = mix(nh, nhi, tHigh);
+      w = mix(w, nn, Math.pow(Math.max(0, cosSun), 10));
+      const rel = L / skyAvg;
+      if (rel < 0.8) w = mix(w, ns, (0.8 - rel) * 0.6); // sombra das nuvens puxa para o vermelho
+      const k = 0.96, boost = 1.2;
+      data[i] = data[i] * (1 - k) + L * w[0] * boost * k;
+      data[i + 1] = data[i + 1] * (1 - k) + L * w[1] * boost * k;
+      data[i + 2] = data[i + 2] * (1 - k) + L * w[2] * boost * k;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ texturas PBR
