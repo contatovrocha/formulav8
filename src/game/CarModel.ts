@@ -132,22 +132,30 @@ const SCREEN_SCALE = 2; // tela do volante desenhada em 512×310 e gravada no do
 
 export class CarModel {
   readonly group = new THREE.Group();
-  /** Olhos do piloto (capacete em z 0,18): à frente da entrada de ar sobre o piloto. */
   /**
-   * Câmera do rig de capacete (base (−0,06; 0; 0,68) → alvo (1,60; 0; 0,48), lente 18 mm) no
-   * referencial do carro: mesma altura e mesma direção do olhar. Só o ponto avança (z 0,03 → 0,12)
-   * porque ali, no carro do jogo, fica a entrada de ar sobre o piloto.
+   * Olhos do piloto, calibrados pela foto de referência do cockpit (public/cockpit/frame.webp):
+   * com olho em (0; 0,91; 0,08), olhar 19° para baixo e FOV horizontal de 94°, topo do halo, topo
+   * dos pneus dianteiros e retrovisores caem nos mesmos pixels da foto. O cockpit 3D reconstruído
+   * dela (tools/blender/cockpit_photo.py) foi medido com esta mesma câmera.
    */
-  readonly cockpitEye = new THREE.Vector3(0, 0.84, 0.12);
-  readonly cockpitTarget = new THREE.Vector3(0, 0.84 - 0.2, 0.12 + 1.66);
-  static readonly COCKPIT_HFOV = 2 * Math.atan(18 / 18) * 180 / Math.PI; // lente de 18 mm do rig de capacete (90°)
+  readonly cockpitEye = new THREE.Vector3(0, 0.91, 0.08);
+  readonly cockpitTarget = new THREE.Vector3(0, 0.91 - 0.5405, 0.08 + 1.5696); // 19° para baixo
+  static readonly COCKPIT_HFOV = 94; // câmera calibrada pela foto de referência do cockpit (halo, pneus e espelhos batem)
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
+  /** rodas traseiras (giram pela tração: patinam na largada, travam na freada) */
+  private readonly rearSpinners: THREE.Group[] = [];
+  private readonly wheelPivots: THREE.Group[] = [];
+  private visRollRear = 0; private lastRollRear = 0; private hop = 0;
   private readonly steeringSpin = new THREE.Group();
   /** Volante simples (antes do GLB do cockpit carregar, ou sem ele). */
   private readonly basicWheel = new THREE.Group();
   private cockpitLeds: { mat: THREE.MeshBasicMaterial; on: THREE.Color; off?: THREE.Color }[] = [];
   private cockpitParts: THREE.Group | null = null;
+  /** Peças da foto (cockpit_photo.glb) e a banheira simples que elas substituem na visão do piloto. */
+  private photoParts: THREE.Group | null = null;
+  private tub: THREE.Group | null = null;
+  private paintMat: THREE.Material | null = null;
   private readonly helmet = new THREE.Group();
   private readonly screenCtx: CanvasRenderingContext2D;
   private readonly screenTex: THREE.CanvasTexture;
@@ -177,6 +185,7 @@ export class CarModel {
     paint.roughness = 0.34; paint.metalness = 0.06; paint.clearcoat = 1; paint.clearcoatRoughness = 0.03;
     // reflexo do céu na medida: com 0,55 o azul-marinho virava prata contra o sol baixo
     paint.envMapIntensity = 0.2;
+    this.paintMat = paint;
     // cor viva de pintura de corrida: o AgX tira saturação, então a base ganha ~18%; cores vivas
     // recebem flocos metálicos leves que tingem o reflexo com a própria cor (tinta de equipe sob
     // verniz). Pretos e o azul-marinho do EVO-26 ficam sólidos, com verniz profundo
@@ -362,7 +371,8 @@ export class CarModel {
         // [14] disco de freio carbono-carbono 270 mm
         add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), this.discMat, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
         this.group.add(pivot);
-        this.spinners.push(spin);
+        if (z === FRONT_Z) this.spinners.push(spin); else this.rearSpinners.push(spin);
+        this.wheelPivots.push(pivot); pivot.userData.y0 = pivot.position.y;
         if (z === FRONT_Z) {
           this.frontPivots.push(pivot);
           // aleta sobre a roda dianteira
@@ -585,7 +595,8 @@ export class CarModel {
       pivot.add(drum);
       if (cn) { const cc = take(cn); cc.position.set(0, 0, 0); pivot.add(cc); }
       this.group.add(pivot);
-      this.spinners.push(spin);
+      if (k[0] === 'F') this.spinners.push(spin); else this.rearSpinners.push(spin);
+      this.wheelPivots.push(pivot); pivot.userData.y0 = pivot.position.y;
       if (k[0] === 'F') this.frontPivots.push(pivot);
     }
   }
@@ -694,7 +705,21 @@ export class CarModel {
     this.helmet.position.z = 0.18 + this.bodyFwd;
   }
 
-  update(steerAngle: number, rollDistance: number, steerInput = 0): void {
+  /**
+   * Rodas "trabalhando" no chão: o pneu treme com a rugosidade do asfalto (cresce com a velocidade)
+   * e pula forte na zebra, como nas câmeras de bordo. Sem isso o carro parece flutuar.
+   */
+  setRoadFeel(speed: number, kerb: boolean): void {
+    const v = Math.min(1, Math.abs(speed) / 70);
+    const amp = (kerb ? 0.012 : 0.0035 * v) * (speed > 1 ? 1 : 0);
+    this.hop += 1;
+    this.wheelPivots.forEach((p, i) => {
+      const n = Math.sin(this.hop * (1.7 + i * 0.37) + i * 2.1) * Math.sin(this.hop * (0.9 + i * 0.23));
+      p.position.y = (p.userData.y0 as number) + amp * n;
+    });
+  }
+
+  update(steerAngle: number, rollDistance: number, steerInput = 0, rollRear = rollDistance): void {
     // esterço visível: as rodas acompanham o volante (até ~25°) mesmo em alta, quando o ângulo
     // físico é pequeno; em baixa usa o ângulo real ampliado, se for maior
     const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
@@ -710,8 +735,15 @@ export class CarModel {
       const want = Math.abs(dRoll) > 0.5 ? rimTexture(true) : rimTexture(false);
       if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
     }
-    this.visRoll += fast ? Math.sign(dRoll) * (0.19 + 0.03 * Math.min(1, Math.abs(dRoll) / 3)) : dRoll;
+    const apparent = (d: number) => (Math.abs(d) > 0.18 ? Math.sign(d) * (0.19 + 0.03 * Math.min(1, Math.abs(d) / 3)) : d);
+    void fast;
+    this.visRoll += apparent(dRoll);
     for (const s of this.spinners) s.rotation.x = this.visRoll;
+    // traseiras pela própria distância rodada: na largada patinam (giram mais rápido que as da
+    // frente) e numa travada param, o que se vê em baixa velocidade
+    const dRear = (rollRear - this.lastRollRear) / TYRE_RADIUS; this.lastRollRear = rollRear;
+    this.visRollRear += Math.abs(dRear) > 2 ? apparent(dRoll) : apparent(dRear);
+    for (const s of this.rearSpinners) s.rotation.x = this.visRollRear;
     this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
     this.poseArms();
   }
@@ -757,6 +789,13 @@ export class CarModel {
     // paredes laterais, banco, painel, cinto e footbox dos scripts: só na visão do piloto (as paredes
     // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
     if (this.cockpitParts) this.cockpitParts.visible = on;
+    if (this.photoParts) {
+      // cockpit da foto: borda, paredes e banco próprios (a banheira simples ficaria por dentro
+      // das paredes) e o banco vazio com o cinto, como na foto: sem tronco e ombros do piloto
+      this.photoParts.visible = on;
+      if (this.tub) this.tub.visible = !on;
+      for (const b of this.body) b.o.visible = !on;
+    }
   }
 
   /**
@@ -764,7 +803,7 @@ export class CarModel {
    * frente, y para cima, z para a direita; o do carro: x à esquerda, z para a frente (giro de −90°).
    * O volante fica dentro do grupo que gira com o esterço; cinto, painel e apoios ficam fixos.
    */
-  attachCockpit(src: THREE.Object3D): void {
+  attachCockpit(src: THREE.Object3D, photo: THREE.Object3D | null = null): void {
     if (this.cockpitParts) return;
     // interior: carbono acetinado (sem verniz espelhado) e alcantara preto. Vistos de lado, quase
     // rasantes, materiais brilhantes refletiam o céu e deixavam o cockpit todo cinza
@@ -859,14 +898,48 @@ export class CarModel {
     // apoios de cabeça: a carroceria já tem os seus (evita peça duplicada)
     // as paredes laterais do script (EVO26_Cockpit_SideWall_L/R) sobem acima da borda do cockpit e
     // tampavam a visão: num fórmula a borda fica na altura do ombro, então ficam só nas renders
-    const skip = (n: string) => n.startsWith('EVO26_Headrest') || n.startsWith('EVO26_Cockpit_SideWall');
+    // com as peças da foto, banco, cinto e painel de chaves vêm de lá
+    const fromPhoto = /^EVO26_(Buckle_Pin|Harness_|Left_SwitchConsole|SwitchPanel_|SeatTub|Footbox|Pedal)/;
+    const skip = (n: string) => n.startsWith('EVO26_Headrest') || n.startsWith('EVO26_Cockpit_SideWall') || (!!photo && fromPhoto.test(n));
     for (const c of src.children) if (c !== root && c.name !== 'EVO26_SteeringWheel_Root' && !skip(c.name)) parts.add(c.clone(true));
     dress(parts);
     mergeByMaterial(parts);
-    parts.visible = !this.helmet.visible;
+    const on = !this.helmet.visible;
+    parts.visible = on;
     this.group.add(parts);
     this.cockpitParts = parts;
     this.buildCockpitTub(gloss, alcantara);
+    if (photo) {
+      const pp = new THREE.Group();
+      for (const c of photo.children) pp.add(c.clone(true));
+      // materiais próprios, calibrados pela foto: carbono escuro com trama visível (o brilhante das
+      // peças pequenas espelhava o céu na borda grande), alcantara cinza-grafite, banco e cinto azul-marinho
+      const orig = new Map<THREE.Mesh, string>();
+      pp.traverse((o) => { if (o instanceof THREE.Mesh) orig.set(o, (o.material as THREE.Material).name); });
+      dress(pp);
+      const pw = { map: ct.map, normalMap: ct.normal, normalScale: new THREE.Vector2(0.55, 0.55) };
+      const rim = this.interior(this.mat(new THREE.MeshPhysicalMaterial({ color: 0x50555e, ...pw, roughness: 0.4, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.22, envMapIntensity: 0.2 })));
+      const pad = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x4a4d54, roughness: 1, envMapIntensity: 0.35 })));
+      applyReal(pad, { name: 'suede', repeat: [4, 4], color: false, rough: true, normalScale: 1 });
+      const seat = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.95, envMapIntensity: 0.18 })));
+      applyReal(seat, { name: 'fabric', repeat: [6, 6], color: false, normalScale: 0.8 });
+      const web = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x1c2640, roughness: 0.75, envMapIntensity: 0.2 })));
+      applyReal(web, { name: 'fabric', repeat: [14, 14], color: false, normalScale: 0.6 });
+      const pick: Record<string, THREE.Material | null> = {
+        Photo_Carbon_2x2_Gloss: rim, Photo_Alcantara: pad, Photo_SeatFabric: seat, Photo_Webbing: web, Photo_BodyNavy: this.paintMat,
+      };
+      for (const [o, n] of orig) {
+        const m = pick[n]; if (m) o.material = m;
+        // o fundo do cockpit fica na sombra das próprias paredes e virava um poço preto; a foto é
+        // de estúdio, com banco e cinto legíveis: só a tampa externa recebe sombra (do halo)
+        o.receiveShadow = n === 'Photo_BodyNavy';
+      }
+      mergeByMaterial(pp);
+      pp.visible = on;
+      this.group.add(pp);
+      this.photoParts = pp;
+      this.setCockpit(on);
+    }
   }
 
   /**
@@ -912,14 +985,16 @@ export class CarModel {
     })));
     void carbon;
     const tub = new THREE.Group();
-    const wm = new THREE.Mesh(walls, wallMat); wm.receiveShadow = true; tub.add(wm);
+    const shell = new THREE.Group(); // paredes, assoalho e coaming (o cockpit da foto tem os seus)
+    tub.add(shell);
+    const wm = new THREE.Mesh(walls, wallMat); wm.receiveShadow = true; shell.add(wm);
     // assoalho
     const floorShape = new THREE.Shape(ring.map((v) => new THREE.Vector2(v.x, -v.y)));
     const floor = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.9, envMapIntensity: 0 }))));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = BOT; tub.add(floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.y = BOT; shell.add(floor);
     // coaming: borda acolchoada em volta da abertura
     const lip = new THREE.CatmullRomCurve3(ring.map((v) => new THREE.Vector3(v.x * 1.02, TOP, v.y)), true);
-    tub.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 120, 0.016, 8, true), pad));
+    shell.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 120, 0.016, 8, true), pad));
     // coluna de direção: do cubo do volante até a antepara dianteira
     const a = new THREE.Vector3(0, 0.64, 0.47), b = new THREE.Vector3(0, 0.55, 0.72);
     const metal = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x6d7178, metalness: 0.85, roughness: 0.32, envMapIntensity: 0.35 })));
@@ -944,6 +1019,7 @@ export class CarModel {
     const cable = this.interior(this.mat(new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.45, envMapIntensity: 0.2 })));
     tub.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 480, 0.0028, 6), cable));
     this.group.add(tub);
+    this.tub = shell;
   }
 
   /** 0..1: temperatura dos discos (brilho laranja sob frenagem forte). */

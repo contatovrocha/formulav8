@@ -60,8 +60,8 @@ export class ThermalModel {
     // pneus: trabalho (aceleração × velocidade) → °C; frente esquenta mais na freada/curva, traseira na tração
     const lat = Math.abs(i.latAcc), brk = Math.max(0, i.brakeDecel), drv = Math.max(0, i.driveAccel);
     const cool = (T.coolBase + T.coolPerV * v);
-    const qF = (T.heatLat * lat + T.heatBrake * brk * 1.2 + T.heatSlip * i.slip * 10) * v * 0.01;
-    const qR = (T.heatLat * lat * 0.9 + T.heatBrake * brk * 0.6 + T.heatDrive * drv * 1.6 + T.heatSlip * i.slip * 8) * v * 0.01;
+    const qF = (T.heatLat * lat + T.heatBrake * brk * 1.2 + T.heatSlip * i.slip * 10) * v * 0.04;
+    const qR = (T.heatLat * lat * 0.9 + T.heatBrake * brk * 0.6 + T.heatDrive * drv * 1.6 + T.heatSlip * i.slip * 8) * v * 0.04;
     this.tyreF += (qF - cool * (this.tyreF - this.ambient)) * dt;
     this.tyreR += (qR - cool * (this.tyreR - this.ambient)) * dt;
   }
