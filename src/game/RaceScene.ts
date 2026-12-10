@@ -1482,7 +1482,9 @@ export class RaceScene {
         this.camera.rotateZ((Math.random() - 0.5) * k2);
         this.camera.position.y += (Math.random() - 0.5) * 0.02 * this.camShake;
       }
-      fov = this.hfov(CarModel.COCKPIT_HFOV);
+      // lente abre levemente com a velocidade (+7° a ~300 km/h): a pista "estica" nas retas
+      const vf = Math.min(1, Math.abs(s.speed) / 85);
+      fov = this.hfov(CarModel.COCKPIT_HFOV + 7 * vf * vf);
     } else {
       const back = this.cameraMode === 'tv' ? 4.6 : 6.2;
       const up = this.cameraMode === 'tv' ? 0.95 : 1.75;

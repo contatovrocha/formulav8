@@ -355,9 +355,11 @@ export class EngineAudio {
     this.growl.gain.setTargetAtTime(on ? 0.04 + 0.07 * throttle * rpmN : 0.015, t, 0.05);
 
     // acelerador: abre filtro e volume; sem pé: som abafado de desaceleração
-    this.tone.frequency.setTargetAtTime(on ? 3200 + rpmN * 9000 : 1000 + rpmN * 1400, t, on ? 0.03 : 0.08);
+    this.tone.frequency.setTargetAtTime(on ? 2600 + 1800 * throttle + rpmN * rpmN * 11000 : 900 + rpmN * 1300, t, on ? 0.025 : 0.08);
     // potência cresce com o acelerador e com o giro (o som "estica" conforme a velocidade sobe)
-    this.engineBus.gain.setTargetAtTime((on ? 0.5 + 0.45 * throttle : 0.22) * (0.65 + 0.45 * rpmN + 0.35 * spd), t, 0.05);
+    // curva agressiva: com o pé no fundo o volume e o brilho crescem forte com o giro em cada marcha
+    // (rpmN² dá o "grito" no fim da marcha); sem pé cai para o ronco de desaceleração
+    this.engineBus.gain.setTargetAtTime((on ? 0.45 + 0.55 * throttle : 0.2) * (0.55 + 0.35 * rpmN + 0.45 * rpmN * rpmN + 0.25 * spd), t, 0.04);
     // corte de giro: no limitador o motor "engasga" em pulsos rápidos com papocos
     if (on && rawRpm >= REDLINE * 0.985 && t >= this.nextLimiter) {
       this.cut.gain.cancelScheduledValues(t);
@@ -374,6 +376,13 @@ export class EngineAudio {
       this.cut.gain.linearRampToValueAtTime(1, t + 0.16);
       this.pop(t + 0.005);
     }
+    // redução de marcha na freada: o giro sobe de uma vez sem pé (blip do câmbio) + papoco
+    if (throttle < 0.05 && rawRpm - this.lastRpm > 700) {
+      this.cut.gain.cancelScheduledValues(t);
+      this.cut.gain.setValueAtTime(1.35, t); this.cut.gain.linearRampToValueAtTime(1, t + 0.09);
+      this.pop(t + 0.01, 0.9); this.pop(t + 0.06 + Math.random() * 0.03, 0.6);
+      this.nextPop = t + 0.1;
+    }
     // estalos ao tirar o pé em alta rotação
     if (throttle < 0.05 && rpm > 7000) {
       if (this.lastThrottle > 0.4) this.popBurst(t, rpmN);              // tirou o pé: rajada de papocos
@@ -384,11 +393,11 @@ export class EngineAudio {
     }
     this.lastRpm = rawRpm; this.lastThrottle = throttle;
 
-    // dentro: filtro do capacete abre com acelerador e giro (1,6 kHz em lenta → ~6 kHz no pé no fundo em alta)
+    // dentro: o capacete tira só o brilho de cima (3 kHz em lenta → ~14 kHz no pé no fundo em alta)
     if (this.interior) {
-      this.cabinLp.frequency.setTargetAtTime(on ? 1800 + 2600 * throttle + 1800 * rpmN : 1300 + 600 * rpmN, t, 0.05);
+      this.cabinLp.frequency.setTargetAtTime(on ? 5200 + 4000 * throttle + 5000 * rpmN : 3200 + 1800 * rpmN, t, 0.05);
       this.rumbleOsc.frequency.setTargetAtTime(freq * 0.25, t, 0.012);
-      this.rumble.gain.setTargetAtTime((on ? 0.05 + 0.07 * throttle : 0.03) * (0.6 + 0.6 * rpmN), t, 0.05);
+      this.rumble.gain.setTargetAtTime((on ? 0.025 + 0.035 * throttle : 0.015) * (0.6 + 0.6 * rpmN), t, 0.05);
     }
     // vento: dentro do cockpit é o turbilhão no capacete (mais alto e mais grave que fora)
     this.windGain.gain.setTargetAtTime(Math.min(this.interior ? 0.42 : 0.3, (speed / 90) ** 2 * (this.interior ? 0.42 : 0.3)), t, 0.2);
@@ -400,7 +409,7 @@ export class EngineAudio {
     if (this.disposed || on === this.interior) return;
     this.interior = on;
     const t = this.ctx.currentTime;
-    this.cabinLow.gain.setTargetAtTime(on ? 7 : 0, t, 0.15);
+    this.cabinLow.gain.setTargetAtTime(on ? 3.5 : 0, t, 0.15);
     if (!on) { this.cabinLp.frequency.setTargetAtTime(20000, t, 0.15); this.rumble.gain.setTargetAtTime(0, t, 0.1); }
   }
 

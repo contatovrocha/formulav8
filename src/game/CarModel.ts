@@ -109,6 +109,7 @@ export class CarModel {
   private rearFlap: THREE.Object3D | null = null;
   private frontFlap: THREE.Object3D | null = null;
   private lastRoll = 0;
+  private visRoll = 0;
 
   constructor(look: CarLook, opts: { lod?: boolean } = {}) {
     // valores PBR de look.json (os mesmos do Blender); a cor é a da equipe
@@ -408,7 +409,17 @@ export class CarModel {
       glass: this.mat(new THREE.MeshStandardMaterial({ color: 0x9fb5c8, metalness: 1, roughness: 0.05 })),
       disc: this.discMat, rainlight: this.rainLight,
     };
-    const band = this.mat(new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55 }));
+    // faixa do composto com marcações (6 vãos): sem elas o anel é simétrico e o pneu parece parado
+    const bc = document.createElement('canvas'); bc.width = bc.height = 256;
+    const bg = bc.getContext('2d')!;
+    bg.fillStyle = '#f2c200'; bg.fillRect(0, 0, 256, 256);
+    bg.fillStyle = '#1a1a1a';
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      bg.beginPath(); bg.moveTo(128, 128); bg.arc(128, 128, 200, a, a + 0.22); bg.closePath(); bg.fill();
+    }
+    const bandTex = new THREE.CanvasTexture(bc); bandTex.colorSpace = THREE.SRGBColorSpace;
+    const band = this.mat(new THREE.MeshStandardMaterial({ map: bandTex, roughness: 0.55, envMapIntensity: 0.2 }));
     this.rimMat = this.mat(new THREE.MeshStandardMaterial({ map: rimTexture(false), metalness: 0.6, roughness: 0.35 }));
     const take = (root: THREE.Object3D, wheel = false) => {
       const c = root.clone(true);
@@ -525,14 +536,18 @@ export class CarModel {
     const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
     const vis = Math.max(-0.55, Math.min(0.55, Math.abs(cmd) > Math.abs(phys) ? cmd : phys));
     for (const p of this.frontPivots) p.rotation.y = vis;
-    // aro rodando rápido vira borrão de anéis (como na câmera), devagar mostra os raios
+    // rodas: a 300 km/h o aro gira ~3,8 rad por quadro e os raios (a cada 0,63 rad) aparecem em
+    // posição aleatória (efeito "roda de carroça": parece parado, como numa esteira). Como na
+    // câmera real: acima de ~0,18 rad/quadro os raios viram borrão de movimento e a rotação
+    // aparente segue sempre para frente, num passo que o olho lê como giro rápido
+    const dRoll = (rollDistance - this.lastRoll) / TYRE_RADIUS; this.lastRoll = rollDistance;
+    const fast = Math.abs(dRoll) > 0.18;
     if (this.rimMat) {
-      const d = Math.abs(rollDistance - this.lastRoll); this.lastRoll = rollDistance;
-      const want = d > 0.22 ? rimTexture(true) : rimTexture(false);
+      const want = Math.abs(dRoll) > 0.5 ? rimTexture(true) : rimTexture(false);
       if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
     }
-    const rot = rollDistance / TYRE_RADIUS;
-    for (const s of this.spinners) s.rotation.x = rot;
+    this.visRoll += fast ? Math.sign(dRoll) * (0.19 + 0.03 * Math.min(1, Math.abs(dRoll) / 3)) : dRoll;
+    for (const s of this.spinners) s.rotation.x = this.visRoll;
     this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
     this.poseArms();
   }

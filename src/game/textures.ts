@@ -88,6 +88,23 @@ export function asphaltTexture() {
     noise(ctx, w, h, 110000, ['#3a3d41', '#55595e', '#666a6f', '#43464a', '#74787d', '#2f3134'], 2.4, 3);
     // remendos e marcas de pneu longitudinais
     for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(15,15,18,${0.05 + r() * 0.06})`; ctx.fillRect(r() * w, 0, 2 + r() * 6, h); }
+    // referências que passam por baixo do carro (sem elas a pista parece uma esteira lisa):
+    // emendas transversais da pavimentação, trincas seladas com piche e remendos retangulares
+    for (const y0 of [h * 0.18, h * 0.66]) {
+      ctx.fillStyle = 'rgba(18,19,21,0.55)'; ctx.fillRect(0, y0, w, 5);
+      ctx.fillStyle = 'rgba(120,124,130,0.18)'; ctx.fillRect(0, y0 + 5, w, 2);
+    }
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      ctx.strokeStyle = `rgba(10,10,12,${0.35 + r() * 0.25})`; ctx.lineWidth = 3 + r() * 3;
+      ctx.beginPath(); let x = r() * w, y = r() * h; ctx.moveTo(x, y);
+      for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 140; y += (r() - 0.3) * 60; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = `rgba(${r() > 0.5 ? '28,30,33' : '92,95,99'},0.32)`;
+      ctx.fillRect(r() * w * 0.8, r() * h * 0.8, 90 + r() * 160, 60 + r() * 120);
+    }
   });
 }
 
@@ -345,7 +362,17 @@ export function rimTexture(blur: boolean): THREE.CanvasTexture {
       ctx.strokeStyle = '#6b7178'; ctx.lineWidth = 2;
       for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * R * 0.34, c + Math.sin(a) * R * 0.34); ctx.lineTo(c + Math.cos(a) * R * 0.86, c + Math.sin(a) * R * 0.86); ctx.stroke(); }
     } else {
-      for (let r = R * 0.34; r < R * 0.86; r += 3) { ctx.strokeStyle = `rgba(${Math.random() > 0.5 ? '70,75,82' : '15,16,18'},0.5)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
+      // borrão de movimento: cada raio vira uma cunha esfumada (arrastada no sentido do giro),
+      // não um disco liso; com a rotação aparente o olho lê o aro girando rápido
+      for (let k = 0; k < 10; k++) {
+        const a0 = (k / 10) * Math.PI * 2;
+        for (let j = 0; j < 14; j++) {
+          const a = a0 - j * 0.035; const alpha = 0.55 * (1 - j / 14);
+          ctx.strokeStyle = `rgba(105,112,120,${alpha.toFixed(3)})`; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * R * 0.34, c + Math.sin(a) * R * 0.34); ctx.lineTo(c + Math.cos(a) * R * 0.86, c + Math.sin(a) * R * 0.86); ctx.stroke();
+        }
+      }
+      for (let r = R * 0.34; r < R * 0.86; r += 4) { ctx.strokeStyle = `rgba(${Math.random() > 0.5 ? '70,75,82' : '15,16,18'},0.25)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
     }
     ctx.fillStyle = '#ffd700'; ctx.beginPath(); ctx.arc(c, c, R * 0.12, 0, Math.PI * 2); ctx.fill(); // trava central
     ctx.fillStyle = '#1a1b1e'; ctx.beginPath(); ctx.arc(c, c, R * 0.06, 0, Math.PI * 2); ctx.fill();
