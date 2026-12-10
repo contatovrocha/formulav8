@@ -159,37 +159,42 @@ describe('raspadas', () => {
 });
 
 describe('dano por peça', () => {
-  it('asa dianteira: 2 kJ não danifica, 5 kJ avaria, 9 kJ quebra', () => {
+  it('asa dianteira: 8 kJ não danifica, 18 kJ entorta, 32 kJ quebra', () => {
     const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWingL', energy: 2000 }); expect(d.level.wingFL).toBe(0);
-    d.hit({ zone: 'frontWingL', energy: 5000 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
-    const r = d.hit({ zone: 'frontWingL', energy: 9000 });
+    d.hit({ zone: 'frontWingL', energy: 8000 }); expect(d.level.wingFL).toBe(0);
+    d.hit({ zone: 'frontWingL', energy: 18_000 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
+    const r = d.hit({ zone: 'frontWingL', energy: 32_000 });
     expect(d.level.wingFL).toBe(1); expect(r.changes.find((c) => c.part === 'wingFL')?.broke).toBe(true);
     expect(d.frontLoss).toBeGreaterThanOrEqual(0.3); expect(d.downMul).toBeLessThan(1);
   });
 
-  it('a batida traseira do exemplo 1 (36 kJ para cada carro) quebra a asa da frente de um e a de trás do outro', () => {
+  it('toque leve (5 m/s de diferença, ~2,5 kJ cada) não estraga nada; o exemplo 1 (36 kJ) só entorta as asas', () => {
+    const t = new CarDamage(() => 1);
+    t.hit({ zone: 'nose', energy: 2_500 }); t.hit({ zone: 'frontWingL', energy: 6_000 });
+    expect(t.any).toBe(false);
     const a = new CarDamage(() => 1), b = new CarDamage(() => 1);
     a.hit({ zone: 'nose', energy: 36_400 }); b.hit({ zone: 'rearWing', energy: 36_400 });
-    expect(a.level.wingFL).toBe(1); expect(a.level.wingFR).toBe(1); expect(a.level.nose).toBeLessThan(1);
-    expect(b.level.wingR).toBe(1); expect(b.rearLoss).toBeGreaterThanOrEqual(0.6);
+    expect(a.level.wingFL).toBeGreaterThan(0); expect(a.level.wingFL).toBeLessThan(1); expect(a.level.nose).toBeLessThan(1);
+    expect(b.level.wingR).toBeGreaterThan(0); expect(b.level.wingR).toBeLessThan(1);
+    const c = new CarDamage(() => 1); c.hit({ zone: 'frontWingL', energy: 40_000 }); expect(c.level.wingFL).toBe(1);
   });
 
-  it('pneu: lâmina de asa passando a mais de 15 m/s fura (60%); vazamento exponencial derruba a aderência daquele canto', () => {
+  it('pneu: lâmina de asa passando a mais de 25 m/s fura (30%); vazamento exponencial derruba a aderência daquele canto', () => {
     const d = new CarDamage(() => 0.1);
-    const r = d.hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'frontWingR', slide: 20 });
+    const r = d.hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'frontWingR', slide: 30 });
     expect(r.puncture).toBe('FL');
     for (let t = 0; t < 600; t++) d.step(0.1);
     expect(d.pressure.FL).toBeLessThan(0.05);
     expect(d.cornerGrip('FL')).toBeLessThan(0.33); expect(d.steerPull).toBeGreaterThan(0);
     const safe = new CarDamage(() => 0.1);
     expect(safe.hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'sideR', slide: 5 }).puncture).toBeNull();
+    expect(new CarDamage(() => 0.1).hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'frontWingR', slide: 20 }).puncture).toBeNull();
   });
 
   it('suspensão quebrada = abandono; rival danificado anda mais devagar', () => {
     const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWheelR', energy: 30_000 }); expect(d.retired).toBe(false); expect(d.steerPull).toBeLessThan(0);
+    d.hit({ zone: 'frontWheelR', energy: 70_000 }); expect(d.retired).toBe(false); expect(d.steerPull).toBeLessThan(0);
     expect(d.paceMul).toBeLessThan(1);
-    d.hit({ zone: 'frontWheelR', energy: 45_000 }); expect(d.retired).toBe(true); expect(d.paceMul).toBe(0.3);
+    d.hit({ zone: 'frontWheelR', energy: 105_000 }); expect(d.retired).toBe(true); expect(d.paceMul).toBe(0.3);
   });
 });
