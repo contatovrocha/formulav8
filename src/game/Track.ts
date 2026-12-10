@@ -290,7 +290,7 @@ export class Track {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     if (look.ground === 'grass') applyPbr(ground.material, 'grass_field', { repeat: 260, bump: false });
     // chão fotografado: grama aparada (tingida de verde de gramado) ou areia; placa de 4 m com antirrepetição
-    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : new THREE.Color(0.78, 1.22, 0.42) }); // verde de gramado ao sol (foto de referência)
+    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : new THREE.Color(0.4, 0.76, 0.38) }); // verde de gramado aparado ao sol, sem puxar para o limão (referência onboard)
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     if (this.hasElevation) { // terreno acompanha o relevo da pista
       ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
@@ -309,7 +309,7 @@ export class Track {
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
     applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
     // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
-    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : new THREE.Color(4.3, 4.15, 3.95) }); // asfalto de dia claro e quente, como na foto (antes escuro e azulado)
+    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : new THREE.Color(5.5, 6.0, 5.95) }); // a foto do Poly Haven é marrom (66/59/53): tinta que neutraliza para o cinza claro de pista em uso (referência onboard de Monza)
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
@@ -491,6 +491,30 @@ export class Track {
       if (near < 32 * 32) continue;
       if (Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) continue; // área da arquibancada/boxes
       spots.push(new THREE.Vector3(x, this.heightAt(x, z), z));
+    }
+    // cinturão de árvores atrás do alambrado (como em circuito de parque): fileiras densas dos dois
+    // lados a 34–80 m da pista, em grupos de 1–3; dá a parede verde do horizonte que faltava.
+    // Instanciado: não muda o número de chamadas de desenho, só ~4 triângulos por árvore
+    const step = Math.max(1, Math.round(14 / (this.length / this.samples.length)));
+    const beltMax = this.lite ? 380 : 1300;
+    let belt = 0;
+    for (let i = 0; i < this.samples.length && belt < beltMax; i += step) {
+      const sm = this.samples[i];
+      if (Math.abs(sm.pos.x - start.pos.x) < 75 && sm.pos.z > start.pos.z - 80 && sm.pos.z < start.pos.z + 160) continue;
+      for (const side of [1, -1]) {
+        if (r() < 0.18) continue; // clareiras
+        const wall = side > 0 ? sm.wallL : sm.wallR;
+        const n = 1 + Math.floor(r() * 3);
+        for (let k = 0; k < n; k++) {
+          const off = Math.max(wall + 14, 34) + r() * 46;
+          const x = sm.pos.x + sm.left.x * off * side + (r() - 0.5) * 10;
+          const z = sm.pos.z + sm.left.z * off * side + (r() - 0.5) * 10;
+          let near = Infinity;
+          for (const q of probe) { const d = (q.pos.x - x) ** 2 + (q.pos.z - z) ** 2; if (d < near) near = d; }
+          if (near < 30 * 30) continue; // outra perna da pista passa perto
+          spots.push(new THREE.Vector3(x, this.heightAt(x, z), z)); belt++;
+        }
+      }
     }
     // árvores de verdade: impostores (dois planos cruzados) renderizados dos modelos 3D do Poly Haven
     // (island_tree_02 e tree_small_02, ~300 mil polígonos cada) → public/models/trees.webp

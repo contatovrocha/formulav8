@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { contactShadow } from './contactShadow';
 import { applyPbr } from './visual';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { applyReal } from './realAssets';
@@ -433,6 +434,7 @@ export class CarModel {
     add(new THREE.BoxGeometry(0.31, 0.03, 0.2), paint, [0, 0.06, -0.02], [0, 0, 0], [1, 1, 1], this.helmet);
     this.helmet.position.set(0, 0.74, 0.18);
     this.group.add(this.helmet);
+    this.group.add(contactShadow()); // escurecimento sob o assoalho e pneus (sem passe extra)
 
     // volante
     const canvas = document.createElement('canvas');

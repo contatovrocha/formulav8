@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { contactShadow } from './contactShadow';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { CloudDome, cloudLookFor } from './sky';
 import { InputController } from './InputController';
@@ -938,6 +939,7 @@ export class RaceScene {
       const label = this.label(op.code, op.look.color);
       const looks = near ? [far.damage, near.damage] : [far.damage];
       baked.group.add(label);
+      baked.group.add(contactShadow());
       this.scene.add(baked.group);
       baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
       this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0 });
