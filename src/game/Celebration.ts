@@ -140,7 +140,7 @@ function backdropTexture(title: string, entries: PodiumEntry[]): THREE.CanvasTex
   for (let y = 0; y < 1024; y += 6) g.fillRect(0, y, 2048, 2);
   g.fillStyle = '#ffd700'; g.fillRect(0, 70, 2048, 8); g.fillRect(0, 946, 2048, 8);
   g.font = '900 92px system-ui, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffffff';
-  g.fillText('FORMULA CAREER', 1024, 190);
+  g.fillText('FORMULA V8', 1024, 190);
   g.font = '600 46px system-ui, sans-serif'; g.fillStyle = '#c9d4ea';
   g.fillText(title.toUpperCase(), 1024, 262);
   // faixas com as cores das equipes no lugar das bandeiras (2º, 1º, 3º)

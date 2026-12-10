@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { V8Mark } from './Brand';
 import { Gamepad2, Pause, RotateCcw, Video, Flag, Radio } from 'lucide-react';
 import type { RaceScene, CameraMode, Telemetry, SessionConfig, SessionResult } from '../game/RaceScene';
 import type { CarLook } from '../game/CarModel';
@@ -105,7 +106,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
     <div className={`race ${inIntro ? 'is-intro' : ''}`}>
       <div className="race-canvas" ref={mountRef} onClick={() => raceRef.current?.skipIntro()} />
       <RefOverlay />
-      {loading && <div className="loading"><span className="series-F1">FC</span><i /><small>CARREGANDO</small></div>}
+      {loading && <div className="loading"><V8Mark size={64} /><i /><small>CARREGANDO</small></div>}
 
       {!inIntro && (
         <>

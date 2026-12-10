@@ -9,18 +9,20 @@ import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '.
 import { CATEGORY_LABEL, CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { SEASON } from '../career/calendar';
 import { CATEGORY_ORDER } from '../career/progression';
-import { botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { TEAMS, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { Logo, V8Mark } from './Brand';
 import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
 import { setMusicAllowed } from './MusicPlayer';
 import { RaceView, type IntroCard } from './RaceView';
-import { CarSelect, DriverSelect, ModesScreen, ResultsScreen, RoundIntro, SetupScreen, type Mode } from './Flow';
+import { CarSelect, DriverSelect, ModesScreen, ResultsScreen, RoundIntro, SetupScreen, TrackMap, type Mode } from './Flow';
 
 type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results';
 type Modal = null | 'driver' | 'calendar' | 'settings';
 
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
 const PARTNERS = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
+const PARTNER_NAMES: Record<string, string> = { falume: 'Falume', v8: 'V8', million: 'E-commerce Million', hallschool: 'Hall School', clubedoroi: 'Clube do RØI' };
 const RACE_LAPS = 3;
 const QUALI_TIME = 180;
 
@@ -52,6 +54,7 @@ export default function App() {
   const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id }), [teamObj, driver]);
   const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
   const event = SEASON[eventIdx];
+  const nextRound = Math.min(champ?.round ?? 0, SEASON.length - 1);
   const night = mode === 'champ' ? event.night : quickNight;
   const wet = mode === 'champ' ? event.layout === 'lago' : quickWet; // Lago Frio: chuva no fim de semana
 
@@ -146,14 +149,11 @@ export default function App() {
     <div className="stage">
       <div className="slash slash-a" /><div className="slash slash-b" />
       <main className="site">
-        <div className="strip">
-          <span className="strip-logo">FC</span>
-          <nav><a className="tv"><b>FC</b> TV</a></nav>
-        </div>
-        <header className="mainbar">
+        <header className="topbar">
+          <Logo size={30} />
           <div className="series">
             {CATEGORY_ORDER.slice().reverse().map((c) => (
-              <span key={c} className={`series-${c} ${driver?.category === c ? 'on' : ''}`}>{c === 'F1' ? 'FC' : c}</span>
+              <span key={c} className={`series-${c} ${driver?.category === c ? 'on' : ''}`}>{c === 'F1' ? 'V8' : c}</span>
             ))}
           </div>
           <nav className="mainnav">
@@ -162,25 +162,27 @@ export default function App() {
         </header>
 
         <section className="hero">
+          <div className="hero-ghost" aria-hidden>{teamObj.model.replace('-', '')}</div>
           <div className="hero-left">
-            <span className="tag">TEMPORADA 2027</span>
+            <span className="tag">TEMPORADA 2027 · {CATEGORY_LABEL[driver?.category ?? 'F4']}</span>
             <h1><span className="outline">FEITO PARA</span><b>Dominar</b></h1>
             <p className="sub">{CATEGORY_NAME[driver?.category ?? 'F4']}</p>
             <div className="ctas">
               <button className="btn-red btn-play" onClick={play} autoFocus>JOGAR</button>
-              <button className="btn-live" onClick={() => setModal('driver')}><i>FC</i> PILOTO</button>
+              <button className="btn-live" onClick={() => setModal('driver')}><V8Mark size={14} /> PILOTO</button>
             </div>
-            <article className="news">
-              <p className="date">PRÓXIMA ETAPA</p>
-              <h3>{SEASON[0].short.toUpperCase()}</h3>
-              <p>{SEASON[0].date}</p>
-            </article>
+            <dl className="hero-stats">
+              <div><dt>22</dt><dd>CARROS</dd></div>
+              <div><dt>11</dt><dd>EQUIPES</dd></div>
+              <div><dt>{SEASON.length}</dt><dd>ETAPAS</dd></div>
+              <div><dt>350</dt><dd>KM/H</dd></div>
+            </dl>
           </div>
 
           <Showroom look={look} />
 
           <aside className="hero-right">
-            <div className="team"><b>{teamObj.name}</b><span>{teamObj.tag}</span></div>
+            <div className="team" style={{ ['--tc' as string]: teamObj.id === 'fc' ? teamObj.accent : teamObj.color }}><b>{teamObj.name}</b><span>{teamObj.id === 'fc' ? 'FORMULA V8' : teamObj.tag}</span></div>
             {driver ? (
               <>
                 <button className="driver-card" onClick={() => setModal('driver')}>
@@ -193,18 +195,50 @@ export default function App() {
               </>
             ) : (
               <button className="driver-card empty" onClick={() => setModal('driver')}>
-                <span className="big-num">?</span>
-                <span className="who"><b>Criar piloto</b><small>F4</small></span>
-                <Star size={14} className="star" />
+                <span className="big-num">+</span>
+                <span className="who"><b>Criar piloto</b><small>Comece na F4</small></span>
               </button>
             )}
           </aside>
         </section>
 
-        <div className="hint"><kbd>ENTER</kbd> Jogar</div>
+        <section className="bcast">
+          <article className="bc-card bc-next">
+            <header><span className="bc-tag">PRÓXIMA ETAPA</span><span className="bc-round">R{String(SEASON[nextRound].round).padStart(2, '0')}</span></header>
+            <div className="bc-next-body">
+              <div className="bc-map"><TrackMap layout={SEASON[nextRound].layout} /></div>
+              <div>
+                <h3>{SEASON[nextRound].short.toUpperCase()}</h3>
+                <p>{SEASON[nextRound].place}</p>
+                <p className="dim">{SEASON[nextRound].date}</p>
+              </div>
+            </div>
+          </article>
+          <article className="bc-card bc-tower">
+            <header><span className="bc-tag">GRID 2027</span><span className="bc-round">RITMO</span></header>
+            <ol>
+              {[...TEAMS].sort((x, y) => x.gap - y.gap).slice(0, 5).map((t, k) => (
+                <li key={t.id} className={t.id === team ? 'me' : ''}><span className="p">{k + 1}</span><i style={{ background: t.id === 'fc' ? t.accent : t.color }} /><b>{t.name}</b><em>{k === 0 ? 'LÍDER' : `+${(t.gap * 0.9).toFixed(3)}`}</em></li>
+              ))}
+            </ol>
+          </article>
+          <article className="bc-card bc-car">
+            <header><span className="bc-tag">SEU CARRO</span><span className="bc-round">{teamObj.model}</span></header>
+            <div className="bc-gauges">
+              {([['MOTOR', teamObj.stats.motor], ['AERO', teamObj.stats.aero], ['FREIO', teamObj.stats.freio]] as const).map(([l, v]) => (
+                <div key={l} className="gauge" style={{ ['--v' as string]: v }}><b>{v}</b><small>{l}</small></div>
+              ))}
+            </div>
+          </article>
+        </section>
+
         <footer className="partners">
-          {PARTNERS.map((p) => <span key={p} className="partner-logo"><img src={`./brands/${p}.png`} alt={p} /></span>)}
+          <span className="partners-label">PATROCINADORES OFICIAIS</span>
+          <div className="partners-row">
+            {PARTNERS.map((p) => <span key={p} className="partner-logo"><img src={`./brands/${p}.png`} alt={PARTNER_NAMES[p]} /></span>)}
+          </div>
         </footer>
+        <div className="hint"><kbd>ENTER</kbd> Jogar</div>
       </main>
 
       {modal === 'driver' && (

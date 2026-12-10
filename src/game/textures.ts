@@ -178,7 +178,7 @@ export function wallTexture() {
       ctx.font = '900 58px "Barlow Condensed", Arial Narrow, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('FORMULA CAREER', x + w / panels / 2, h / 2 + 2, w / panels - 36);
+      ctx.fillText('FORMULA V8', x + w / panels / 2, h / 2 + 2, w / panels - 36);
     }
     ctx.fillStyle = '#9a9a96';
     ctx.fillRect(0, 0, w, 6);

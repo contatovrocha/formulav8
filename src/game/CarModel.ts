@@ -353,7 +353,7 @@ export class CarModel {
     }
     // número
     const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), this.mat(new THREE.MeshStandardMaterial({ map: numberTexture(look.number), transparent: true, roughness: 0.4 })));
-    num.position.set(0, an ? an.noseNumber[1] + 0.006 : 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, Math.PI); this.group.add(num);
+    num.position.set(0, an ? an.noseNumber[1] + 0.006 : 0.47, 1.75); num.rotation.set(-Math.PI / 2 + 0.07, 0, 0); this.group.add(num); // lê de frente, como nos carros reais
     for (const sx of [1, -1]) {
       const side = num.clone();
       side.position.set(sx * (an ? an.sideNumber[0] + 0.005 : 0.265), 0.6, -0.75); side.rotation.set(0, sx * Math.PI / 2, 0); side.scale.setScalar(0.9);

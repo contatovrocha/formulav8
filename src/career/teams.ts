@@ -47,7 +47,7 @@ export interface Rival {
 }
 
 export const TEAMS: Team[] = [
-  { id: 'fc', name: 'EVO-26', tag: 'FORMULA CAREER', model: 'EVO-26', color: '#1e293b', accent: '#ffd700', sponsor: 'v8', gap: 0.55, spread: 0.011, rating: 0.878,
+  { id: 'fc', name: 'EVO-26', tag: 'FORMULA V8', model: 'EVO-26', color: '#1e293b', accent: '#ffd700', sponsor: 'v8', gap: 0.55, spread: 0.011, rating: 0.878,
     card: ['#ffd84a', '#e3a400'], logoTone: 'color', stats: { motor: 92, aero: 93, freio: 95 } },
   { id: 'kestrel', name: 'V8', tag: 'RACING TEAM', model: 'V8-R26', color: '#ff6a00', accent: '#e4e6e9', sponsor: 'v8', gap: 0.0, spread: 0.01, rating: 1.0,
     card: ['#f4f5f7', '#b9bfc8'], logoTone: 'color', stats: { motor: 97, aero: 95, freio: 93 } },

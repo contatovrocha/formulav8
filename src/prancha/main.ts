@@ -210,7 +210,7 @@ const REV_B = `{
 
 document.getElementById('sheet')!.innerHTML = `
 <header class="tb">
-  <div><b>FORMULA CAREER</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM · REV. B</span></h1>
+  <div><b>FORMULA V8</b><h1>EVO-26 <span>PRANCHA DE ENGENHARIA E PROTOCOLO DE MONTAGEM · REV. B</span></h1>
   <p class="sub">Desenho técnico milimétrico · vista explodida · sequência de montagem · escala 1:10 (mm) · referência ISO 2768-mK</p></div>
   <div class="stamp">CONCEITUAL<br/><small>PENDENTE DE VALIDAÇÃO</small></div>
 </header>
@@ -244,7 +244,7 @@ document.getElementById('sheet')!.innerHTML = `
 ${physicsSection()}
 <section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
 <section class="p revb"><h2>REVISÃO B · ESPECIFICAÇÃO ATUALIZADA (CÓDIGO)</h2><pre>${REV_B.replace(/</g, '&lt;')}</pre></section>
-<footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
+<footer class="tb foot"><span>PROJETO EVO-26 · FORMULA V8</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;
 // cockpit do Blender (volante OLED, LEDs, cinto de 6 pontos): refaz a vista do piloto com ele
 void loadCockpit().then((g) => {
   if (g) {
