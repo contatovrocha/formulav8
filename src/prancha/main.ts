@@ -5,6 +5,7 @@ import { makeFigure } from '../game/Figure';
 import { loadCockpit } from '../game/cockpit';
 import { setupRenderer } from '../game/visual';
 import './prancha.css';
+import { physicsSection } from './physics';
 
 /**
  * Prancha EVO-26 gerada a partir do MESMO modelo 3D usado no jogo.
@@ -240,6 +241,7 @@ document.getElementById('sheet')!.innerHTML = `
     <figure><img src="./prancha/cockpit-assembled.jpg"/><figcaption><b>MONTADO + MULTIPLICADOR</b> · 90 estrias nos seletores e 48 rebites no chassi</figcaption></figure>
   </div>
 </section>
+${physicsSection()}
 <section class="p tr"><h2>HIERARQUIA PARA BLENDER / GLB</h2><pre>${tree.join('\n')}</pre></section>
 <section class="p revb"><h2>REVISÃO B · ESPECIFICAÇÃO ATUALIZADA (CÓDIGO)</h2><pre>${REV_B.replace(/</g, '&lt;')}</pre></section>
 <footer class="tb foot"><span>PROJETO EVO-26 · FORMULA CAREER</span><span>Sem resultados de CFD, estrutura ou cinemática: tudo marcado como conceitual.</span><span>REV. B</span></footer>`;

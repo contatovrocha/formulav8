@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETUP, FormulaVehicle } from '../FormulaVehicle';
-import { TyreSet, pacejka, PEAK_ALPHA, PEAK_KAPPA, TYRE_PHYS } from '../tyres';
+import { TyreSet, TYRE_PHYS } from '../tyres';
 import type { VehicleState } from '../types';
 
 const DT = 1 / 120;
@@ -9,14 +9,6 @@ const start = (): VehicleState => ({ x: 0, z: 0, heading: 0, speed: 0, steer: 0,
 const warm = (t: TyreSet) => { t.wheels.forEach((w) => (w.temp = t.spec.window)); return t; };
 
 describe('pneus (carga vertical, Pacejka, temperatura, desgaste)', () => {
-  it('Magic Formula tem pico de deriva entre 4° e 9° e de slip ratio entre 6% e 16%', () => {
-    expect(PEAK_ALPHA * 180 / Math.PI).toBeGreaterThan(4);
-    expect(PEAK_ALPHA * 180 / Math.PI).toBeLessThan(9);
-    expect(PEAK_KAPPA).toBeGreaterThan(0.06);
-    expect(PEAK_KAPPA).toBeLessThan(0.16);
-    expect(pacejka(PEAK_ALPHA, TYRE_PHYS.lat)).toBeCloseTo(1, 2);
-  });
-
   it('carga: soma = m·g·cosθ + downforce; freada joga peso para a frente, curva para fora', () => {
     const out = [0, 0, 0, 0];
     TyreSet.loads(800, 9.81, 1, 0, 10000, 0, 0, out);
@@ -69,13 +61,13 @@ describe('pneus (carga vertical, Pacejka, temperatura, desgaste)', () => {
   });
 
   it('superaquecido faz bolha; frio arrastando faz graining', () => {
+    const load = { ax: 0, ay: 30, downforce: 15000, gravity: 9.81, slopeCos: 1, compression: 0, surfaceGrip: 1 };
+    const f = { speed: 60, fxF: 0, fxR: 0, fyF: 12000, fyR: 14000, kappaR: 0 };
     const ty = new TyreSet('soft');
-    const inp = { speed: 60, latAcc: 30, brakePedal: 0, brakeMul: 1, brakeBias: 0.56, engineForce: 0, longAcc: 0, downforce: 15000, gravity: 9.81, slopeCos: 1, compression: 0, surfaceGrip: 1, wet: false };
-    ty.wheels.forEach((w) => (w.temp = 160));
-    for (let i = 0; i < 240; i++) ty.step(DT, 1.35, inp);
+    for (let i = 0; i < 240; i++) { ty.wheels.forEach((w) => (w.temp = 160)); ty.prepare(1.35, load).update(DT, f); }
     expect(ty.wheels[0].blister).toBeGreaterThan(0);
-    const c = new TyreSet('hard'); c.wheels.forEach((w) => (w.temp = 40));
-    for (let i = 0; i < 240; i++) { c.step(DT, 1.35, inp); c.wheels.forEach((w) => (w.temp = 40)); }
+    const c = new TyreSet('hard');
+    for (let i = 0; i < 240; i++) { c.wheels.forEach((w) => (w.temp = 40)); c.prepare(1.35, load).update(DT, f); }
     expect(c.wheels[0].graining).toBeGreaterThan(0);
   });
 

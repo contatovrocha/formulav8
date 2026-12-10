@@ -14,6 +14,17 @@ export interface VehicleState {
   gear: number;    // -1 ré, 0 neutro, 1..8
   distance: number; // distância rodada (m), usada para girar as rodas
   slip?: number;    // 0..1 quanto passou do limite de aderência (som de pneu)
+  /** velocidade lateral no referencial do carro (m/s, + = para a direita): o carro desliza de lado */
+  vy?: number;
+  /** velocidade de giro do carro (rad/s, + = girando para a direita) */
+  yawRate?: number;
+  /** distância rodada pelas rodas traseiras (patinam na largada, travam na freada) */
+  distanceRear?: number;
+  /** escorregamento das traseiras κ = (ω·r − v)/v (+ patinando, − travando) */
+  wheelSlip?: number;
+  /** ângulos de deriva dianteiro e traseiro (rad), para telemetria/prancha */
+  alphaF?: number;
+  alphaR?: number;
 }
 
 export interface SurfaceEnv {
@@ -28,6 +39,8 @@ export interface SurfaceEnv {
   gravity?: number;
   slopeCos?: number;
   compression?: number;
+  /** Assistência de estabilidade (0 = desligada logo após uma batida, para o carro rodar de verdade). */
+  assist?: number;
 }
 
 export interface VehicleModel {

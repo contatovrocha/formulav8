@@ -13,15 +13,16 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
-import { loadCockpit } from './cockpit';
+import { loadCockpit, loadPhotoCockpit } from './cockpit';
 import { RearMirrors } from './mirrors';
 import { PhotoCockpit } from './photoCockpit';
-import { LOOK, PostFX, setupRenderer, socket } from './visual';
+import { AGX_GAIN, LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { TyreSet, type Compound } from '../simulation/tyres';
 import { SkidMarks } from './skidMarks';
 import type { TyreSkin } from './tyreVisual';
 import { ChassisIntegrity, impactEvent, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
+import { SkyBlend, rotY } from './goldenHour';
 import { HDRI_FOR, loadHdriSky, type HdriSky } from './realAssets';
 import { Scenery, THEMES } from './Scenery';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
@@ -34,9 +35,9 @@ import { Fireworks, PodiumStage, WinnerOnCar } from './Celebration';
 
 export { formatLap };
 
-/** Volante 3D no lugar do volante da foto do cockpit (olho do piloto a ~0,5 m, como na foto). */
-const PHOTO_WHEEL = new THREE.Vector3(0, 0.668, 0.603);
-const PHOTO_WHEEL_TILT = -16 * Math.PI / 180;
+/** Volante na visão do piloto: no lugar do volante da foto de referência (a ~0,47 m do olho, de frente). */
+const PHOTO_WHEEL = new THREE.Vector3(0, 0.701, 0.501);
+const PHOTO_WHEEL_TILT = -24 * Math.PI / 180;
 /** Brilho da foto depois do tone mapping AgX (1 = valor da foto dividido pela exposição). */
 const PHOTO_GAIN = 1.9;
 
@@ -159,9 +160,9 @@ export class RaceScene {
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
   private mirrors: RearMirrors | null = null;
-  /** Visão do piloto com a moldura fotográfica (desligue com ?cockpit3d na URL). */
-  private readonly photo = location.search.includes('cockpit3d') ? null : new PhotoCockpit();
-  private photoOn = false;
+  /** Moldura fotográfica antiga da visão do piloto: só com ?cockpitfoto na URL (o padrão é o cockpit 3D). */
+  private readonly photo = location.search.includes('cockpitfoto') ? new PhotoCockpit() : null;
+  private cockpitOn = false;
   private maxPixelRatio = 1;
   private minPixelRatio = 1;
   private slowWindows = 0;
@@ -220,6 +221,9 @@ export class RaceScene {
   /** Impulsos de batida no jogador: velocidade lateral (m/s, + = esquerda da pista) e guinada (rad/s). */
   private knockLat = 0;
   private knockYaw = 0;
+  /** segundos sem assistência de estabilidade depois de uma batida (o carro roda de verdade) */
+  private assistOff = 0;
+  private kerbGripPhase = 0;
   private contactCool = 0;
   /** Suspensão (mola + amortecedor) da carroceria: altura e rolagem extras vindas da zebra/batidas. */
   private heave = 0; private heaveV = 0;
@@ -312,7 +316,7 @@ export class RaceScene {
     this.car = new CarModel(opts.look, { tyre: (this.session.setup ?? DEFAULT_SETUP).tyre, perWheel: true });
     this.mirrors = new RearMirrors(this.car, mobile);
     if (this.photo) { this.photo.setMirrors(this.mirrors.texture(1), this.mirrors.texture(-1)); this.scene.add(this.photo.mesh); }
-    void loadCockpit().then((g) => { if (g) this.car.attachCockpit(g); });
+    void Promise.all([loadCockpit(), loadPhotoCockpit()]).then(([g, p]) => { if (g) this.car.attachCockpit(g, p); });
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
@@ -622,6 +626,7 @@ export class RaceScene {
     this.disposed = true;
     this.scene.environment?.dispose();
     this.hdri?.texture.dispose();
+    if (this.golden) { this.golden.sky.dispose(); this.golden.gold.texture.dispose(); if (this.scene.environment !== this.golden.gold.env) this.golden.gold.env.dispose(); }
     this.clouds?.dispose();
     this.postfx.dispose();
     this.renderer.dispose();
@@ -683,6 +688,7 @@ export class RaceScene {
         this.scene.add(new THREE.HemisphereLight(0xc9d2dc, 0x3a4048, 1.1));
       }
     }
+    if (night) this.track.setDusk(1);
     if (night && this.wet) this.scene.fog = new THREE.Fog(0x070a10, 70, 520);
     this.sun.castShadow = true;
     const shadowSize = lite || this.mobile ? 1024 : 2048;
@@ -736,6 +742,8 @@ export class RaceScene {
       const wet = key === 'wet';
       this.scene.backgroundIntensity = h.norm * (wet ? 0.85 : 1.0);
       this.scene.environmentIntensity = wet ? 0.75 : 0.62;
+      // dia de foto: um pouco mais de exposição (a referência onboard é clara e neutra, sem estourar)
+      if (!wet) this.renderer.toneMappingExposure *= 1.12;
       this.scene.remove(sky);
       if (this.clouds) { this.scene.remove(this.clouds.mesh); this.clouds.dispose(); this.clouds = null; }
       hemi.intensity = 0.12;
@@ -757,7 +765,77 @@ export class RaceScene {
         if (!wet) { fog.near *= 1.3; fog.far *= 1.3; } // ar limpo de foto: névoa só lá longe
       }
       this.car.setEnvironment(this.scene.environment);
+      if (!wet) this.prepareGoldenHour(h, sunIntensity);
     }).catch(() => { /* sem rede: fica o céu procedural */ });
+  }
+
+  // ------------------------------------------------------------------ hora dourada
+  private golden: { sky: SkyBlend; gold: HdriSky; day: HdriSky; sunDay: THREE.Vector3; sunGold: THREE.Vector3; colDay: THREE.Color; colGold: THREE.Color; intDay: number; intGold: number; fogDay: THREE.Color; fogGold: THREE.Color; swapped: boolean; exposureDay: number } | null = null;
+  private goldenK = 0;
+  /** ?pordosol na URL: já começa no pôr do sol (teste/print). */
+  private readonly goldenNow = location.search.includes('pordosol');
+
+  /**
+   * Carrega o céu de pôr do sol recolorido (hora dourada) e o gira para o sol ficar baixo e de
+   * frente na reta principal. A troca acontece no meio da corrida (ou após 2 min de treino).
+   */
+  private prepareGoldenHour(day: HdriSky, sunIntensity: number): void {
+    loadHdriSky(this.renderer, 'kloppenheim_06_puresky', { golden: true }).then((gold) => {
+      if (this.disposed) { gold.texture.dispose(); gold.env.dispose(); return; }
+      const st = this.track.samples[this.track.startIndex].tan;
+      // sol na direção em que se corre a reta principal (de frente para o piloto), a ~5° de altura
+      const yaw = Math.atan2(st.z, st.x) - Math.atan2(gold.sunDir.z, gold.sunDir.x);
+      // sol baixo (~4°) bem na frente da reta, como na foto; a cor do céu continua a do HDRI
+      const sunGold = rotY(gold.sunDir, yaw);
+      sunGold.y = 0; sunGold.normalize(); sunGold.y = Math.tan(THREE.MathUtils.degToRad(4)); sunGold.normalize();
+      const sky = new SkyBlend(day.texture, gold.texture, day.norm, gold.norm * 0.13, yaw); // céu em meio-tom: o AgX desbota o que passa do branco
+      sky.mat.uniforms.sunG.value.copy(sunGold);
+      this.scene.background = null;
+      this.scene.add(sky.mesh);
+      const fogGold = gold.horizon.clone().multiplyScalar(gold.norm * 0.42);
+      const m = Math.max(fogGold.r, fogGold.g, fogGold.b); if (m > 1) fogGold.multiplyScalar(1 / m);
+      this.golden = {
+        sky, gold, day, swapped: false, exposureDay: 0,
+        sunDay: this.sunDir.clone(), sunGold,
+        colDay: this.sun.color.clone(), colGold: new THREE.Color(1, 0.56, 0.26),
+        intDay: this.sun.intensity, intGold: sunIntensity * 0.85,
+        fogDay: ((this.scene.fog as THREE.Fog | null)?.color ?? new THREE.Color()).clone(), fogGold,
+      };
+      (this.scene as THREE.Scene & { environmentRotation: THREE.Euler }).environmentRotation.set(0, 0, 0);
+      if (this.goldenNow) this.goldenK = 1;
+    }).catch(() => { /* sem o céu dourado: fica o de dia */ });
+  }
+
+  private updateGoldenHour(dt: number): void {
+    const g = this.golden; if (!g) return;
+    const race = this.session.kind === 'race';
+    const progress = race ? (this.player.laps + Math.max(0, this.along) / this.track.length) / Math.max(1, this.session.laps) : this.simTime / 240;
+    const target = this.goldenNow || progress >= 0.5 ? 1 : 0;
+    this.goldenK = THREE.MathUtils.clamp(this.goldenK + Math.sign(target - this.goldenK) * dt / 30, 0, 1);
+    const k = THREE.MathUtils.smoothstep(this.goldenK, 0, 1);
+    g.sky.k = k;
+    g.sky.mesh.position.copy(this.camera.position);
+    this.sunDir.copy(g.sunDay).lerp(g.sunGold, k).normalize();
+    this.sun.color.copy(g.colDay).lerp(g.colGold, k);
+    this.sun.intensity = THREE.MathUtils.lerp(g.intDay, g.intGold, k);
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) fog.color.copy(g.fogDay).lerp(g.fogGold, k);
+    // fim de tarde: menos luz de céu nas sombras (contraluz como na foto)
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.4, k);
+    this.track.setDusk(k);
+    const swap = k > 0.5;
+    if (swap !== g.swapped) {
+      g.swapped = swap;
+      this.scene.environment = swap ? g.gold.env : g.day.env;
+      const sc = this.scene as THREE.Scene & { environmentRotation: THREE.Euler };
+      sc.environmentRotation.set(0, swap ? (g.sky.mat.uniforms.yaw.value as number) : 0, 0); // Euler Y(+yaw) = rotY(−yaw)
+      this.car.setEnvironment(this.scene.environment);
+      // pôr do sol em ACES: o AgX desbota o laranja forte do céu para creme; o ACES segura a
+      // saturação do fim de tarde (exposição compensada pelo ganho do AgX)
+      if (g.exposureDay === 0) g.exposureDay = this.renderer.toneMappingExposure;
+      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+      this.renderer.toneMappingExposure = swap ? g.exposureDay / AGX_GAIN : g.exposureDay;
+    }
   }
 
   /** Batida com física (energia, impulso, pico de G): soma no chassi e enfileira faísca/som/tranco do tipo. */
@@ -963,14 +1041,20 @@ export class RaceScene {
     env.grip *= this.thermal.grip;
     env.downMul = (env.downMul ?? 1) * this.chassis.aeroMul; // carenagem amassada perde pressão
     env.brakeMul = this.thermal.brakeMul;
+    this.assistOff = Math.max(0, this.assistOff - dt);
+    env.assist = this.assistOff > 0 ? 0 : 1;
+    // zebra: degraus a cada ~0,9 m; a carga no pneu oscila em f = v / passo e a aderência média cai
+    if (onKerb) {
+      this.kerbGripPhase += (Math.abs(this.state.speed) / EVO26.kerb.pitch) * dt * Math.PI * 2;
+      env.grip *= 1 - EVO26.kerb.bumpGripLoss * (0.5 + 0.5 * Math.sin(this.kerbGripPhase));
+    }
     const next = this.vehicle.step(this.state, input, dt, env);
-    // impulsos de batida: o carro é deslocado de lado e gira, e os pneus seguram aos poucos (~1,1 g)
+    // impulsos de batida: viram velocidade de lado e giro do próprio carro; quem segura depois são
+    // os pneus (Pacejka), não um amortecedor artificial
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
-      next.x += q.sample.left.x * this.knockLat * dt; next.z += q.sample.left.z * this.knockLat * dt;
-      next.heading += this.knockYaw * dt;
-      const grip = 11 * env.grip * dt;
-      this.knockLat -= Math.sign(this.knockLat) * Math.min(Math.abs(this.knockLat), grip);
-      this.knockYaw *= Math.exp(-dt * 2.6);
+      this.applyImpulse(next, q.sample.left.x * this.knockLat, q.sample.left.z * this.knockLat, -this.knockYaw);
+      if (Math.abs(this.knockLat) > 1 || Math.abs(this.knockYaw) > 0.3) this.assistOff = Math.max(this.assistOff, 1.2);
+      this.knockLat = 0; this.knockYaw = 0;
     }
     this.contactCool = Math.max(0, this.contactCool - dt);
 
@@ -979,22 +1063,36 @@ export class RaceScene {
     const limitL = nq.sample.wallL - 1.0;
     const limitR = -(nq.sample.wallR - 1.0);
     if (nq.lateral > limitL || nq.lateral < limitR) {
+      // muro: impulso de corpo rígido. Só a velocidade contra o muro leva o choque (restituição e);
+      // a paralela perde pelo atrito da raspada (μ). Batida fora do centro gira o carro (r × J / Iz).
+      // Sem "ímã": o carro não é virado para a pista, ele ricocheteia e raspa como de verdade
       const target = THREE.MathUtils.clamp(nq.lateral, limitR, limitL);
       const push = target - nq.lateral;
-      next.x += nq.sample.left.x * push;
-      next.z += nq.sample.left.z * push;
-      const trackHeading = Math.atan2(nq.sample.tan.x, nq.sample.tan.z);
-      const forward = Math.cos(next.heading - trackHeading) >= 0;
-      const align = forward ? trackHeading : trackHeading + Math.PI;
-      const diff = Math.atan2(Math.sin(align - next.heading), Math.cos(align - next.heading));
-      next.heading += diff * 0.35;
-      const before = next.speed;
-      next.speed *= 0.55 + 0.4 * Math.cos(diff);
-      const loss = Math.abs(before - next.speed);
-      if (Math.abs(before) > 3) this.scrape = 1;
-      if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.3; // ricochete no muro
-      this.kick(0, Math.min(0.05, loss * 0.004) * Math.sign(-push), loss * 0.002);
-      if (loss > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', loss), loss / 30);
+      next.x += nq.sample.left.x * push; next.z += nq.sample.left.z * push;
+      const side = Math.sign(push); // normal para dentro da pista = left × side
+      const nx = nq.sample.left.x * side, nz = nq.sample.left.z * side;
+      const h = next.heading, fX = Math.sin(h), fZ = Math.cos(h), rX = -Math.cos(h), rZ = Math.sin(h);
+      const vy0 = next.vy ?? 0;
+      const vwx = fX * next.speed + rX * vy0, vwz = fZ * next.speed + rZ * vy0;
+      const vn = vwx * nx + vwz * nz;
+      if (vn < 0) {
+        const C = EVO26.collision; const m = EVO26.vehicle.mass; const Iz = EVO26.chassis.yawInertia;
+        // ponto de contato: canto do bico ou da traseira do lado do muro
+        const nose = fX * -nx + fZ * -nz >= 0 ? 1 : -1;
+        const cx = fX * 2.0 * nose - nx * 0.9, cz = fZ * 2.0 * nose - nz * 0.9;
+        const rn = cx * nz - cz * nx;
+        const jn = (-(1 + C.restitutionWall) * vn) / (1 / m + (rn * rn) / Iz); // N·s
+        const tx = vwx - vn * nx, tz = vwz - vn * nz; const tl = Math.hypot(tx, tz) || 1;
+        const jt = Math.min(C.wallFriction * jn, (tl * m) / 2);
+        const Jx = nx * jn - (tx / tl) * jt, Jz = nz * jn - (tz / tl) * jt;
+        const before = Math.hypot(vwx, vwz);
+        this.applyImpulse(next, Jx / m, Jz / m, ((cx * Jz - cz * Jx) / Iz));
+        const dv = Math.hypot(Jx, Jz) / m;
+        if (before > 3) this.scrape = 1;
+        this.kick(0, Math.min(0.05, dv * 0.004) * -side, dv * 0.002);
+        if (dv > 4) this.assistOff = Math.max(this.assistOff, 1.2);
+        if (dv > 6) this.registerImpact(impactEvent('BARRIER_WALL_HIT', dv), dv / 30);
+      }
     }
 
     // distância contínua do jogador (para posição e voltas)
@@ -1097,6 +1195,20 @@ export class RaceScene {
    * movimento. Lado a lado: empurrão lateral e guinada conforme onde a roda bateu. Traseira:
    * colisão parcialmente elástica (e = 0,3) — quem bate perde velocidade e quem é batido é empurrado.
    */
+  /**
+   * Aplica um impulso por massa (Δv no mundo, m/s) e um Δ de giro (rad/s, + = para a direita)
+   * no estado do carro: vira velocidade para a frente, de lado e giro no referencial do carro.
+   */
+  private applyImpulse(st: VehicleState, dvx: number, dvz: number, dYaw: number): void {
+    const h = st.heading;
+    const fwd = dvx * Math.sin(h) + dvz * Math.cos(h);
+    const lat = -dvx * Math.cos(h) + dvz * Math.sin(h);
+    const was = st.speed;
+    st.speed = was >= 0 ? Math.max(0, was + fwd) : was + fwd;
+    st.vy = (st.vy ?? 0) + lat;
+    st.yawRate = (st.yawRate ?? 0) + dYaw;
+  }
+
   private collideBots(index: number): void {
     const L = this.track.length;
     const wrap = this.session.kind !== 'race';
@@ -1127,7 +1239,10 @@ export class RaceScene {
           if (J > 3) this.registerImpact(impactEvent('CAR_TO_CAR_CONTACT', closing + J * 0.5), J / 9);
           this.contactCool = 0.18;
         }
-        this.state.speed *= 0.993; b.car.speed *= 0.993;
+        // atrito entre os pneus encostados: as velocidades se aproximam um pouco (sem "grudar")
+        const dvRel = this.state.speed - b.car.speed;
+        const fr = Math.min(Math.abs(dvRel), EVO26.collision.carFriction * 9.81 * 0.016) * Math.sign(dvRel);
+        this.state.speed -= fr / 2; b.car.speed += fr / 2;
         if (this.state.speed > 10) this.scrape = Math.max(this.scrape, 0.6);
       } else {
         const ahead = dd > 0; // bot à frente: o jogador bate na traseira dele
@@ -1565,13 +1680,14 @@ export class RaceScene {
     const defl = (tw[0].deflection + tw[1].deflection + tw[2].deflection + tw[3].deflection) / 4;
     this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) - defl, rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
-    const slipTarget = this.phase === 'racing' ? -this.steerIn * 0.025 * Math.min(1, Math.abs(s.speed) / 30) : 0;
+    const slipTarget = 0; // a deriva real (vy) já vem da física; o giro visual extra fazia o carro parecer derrapar
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
     this.car.group.rotation.set(this.pitch + this.kPitch - Math.atan(elv.grade), rh + this.bodySlip, this.roll + this.kRoll);
     this.sparks.ground = elv.y; this.smoke.ground = elv.y;
     this.car.group.updateMatrixWorld();
-    this.car.update(-s.steer, s.distance, -this.steerIn, this.paused ? [0, 0, 0, 0] : tw.map((w) => w.omega), frameDt);
+    this.car.update(-s.steer, s.distance, -this.steerIn, s.distanceRear ?? s.distance, this.paused ? [0, 0, 0, 0] : tw.map((w) => w.omega), frameDt);
     tw.forEach((w, i) => this.car.tyreSkin.setState(i, defl, w.wear, w.graining, w.blister));
+    this.car.setRoadFeel(s.speed, this.onKerb);
     this.car.setAero(this.aeroOpen);
     const rainBlink = this.wet && Math.sin(this.simTime * 9) > 0.2;
     this.car.setBraking(this.braking || rainBlink);
@@ -1626,13 +1742,15 @@ export class RaceScene {
       const cf = this.tmp2.set(Math.sin(this.camHeading), 0, Math.cos(this.camHeading));
       // altura e lente de câmera onboard real: logo atrás do capacete, ~1,5 m do chão,
       // lente de ~82° na horizontal (antes era grande-angular e "encolhia" a pista)
-      const eye = this.tmpV.set(carPos.x - cf.x * 1.35, carPos.y + 1.5 + this.heave * 0.2, carPos.z - cf.z * 1.35);
+      // calibrada pela foto de referência onboard: logo atrás do capacete, Halo no pé do quadro e
+      // horizonte alto (olha quase reto, a pista ocupa a tela)
+      const eye = this.tmpV.set(carPos.x - cf.x * 1.0, carPos.y + 1.36 + this.heave * 0.2, carPos.z - cf.z * 1.0);
       this.camera.position.copy(eye);
       // sensação de velocidade sem borrão: vibração fina do asfalto que cresce com a velocidade
       // e a lente abrindo um pouco (82° parado → ~92° a 340 km/h)
       const v01 = Math.min(1, Math.abs(s.speed) / 95);
       this.camera.position.y += Math.sin(this.simTime * 53) * 0.006 * v01 + Math.sin(this.simTime * 31.7) * 0.004 * v01;
-      this.camera.lookAt(carPos.x + cf.x * 20, carPos.y - 0.2, carPos.z + cf.z * 20);
+      this.camera.lookAt(carPos.x + cf.x * 20, carPos.y + 0.15, carPos.z + cf.z * 20);
       fov = this.hfov(82 + 10 * v01 * v01);
     } else if (this.cameraMode === 'tcam') {
       // câmera sobre a cabeça do piloto (T-cam): capacete e halo no quadro, pista à frente
@@ -1692,6 +1810,7 @@ export class RaceScene {
     this.sun.position.copy(carPos).addScaledVector(this.sunDir, 250);
     this.sun.target.position.copy(carPos);
     this.clouds?.update(this.simTime, this.camera.position);
+    this.updateGoldenHour(frameDt);
 
     this.botAudio?.update(
       { x: s.x, z: s.z, heading: s.heading, speed: this.paused ? 0 : s.speed },
@@ -1746,11 +1865,12 @@ export class RaceScene {
     this.adaptResolution(frameDt);
     this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
-    const photo = !!this.photo?.loaded && this.cameraMode === 'cockpit' && this.phase !== 'intro';
-    if (photo !== this.photoOn) {
-      this.photoOn = photo;
+    const cockpit = this.cameraMode === 'cockpit' && this.phase !== 'intro';
+    const photo = !!this.photo?.loaded && cockpit;
+    if (cockpit !== this.cockpitOn) {
+      this.cockpitOn = cockpit;
       const dbg = (window as unknown as { __fcPhotoWheel?: { pos: number[]; tilt: number } }).__fcPhotoWheel;
-      this.car.setPhotoWheel(photo, dbg ? new THREE.Vector3().fromArray(dbg.pos) : PHOTO_WHEEL, dbg?.tilt ?? PHOTO_WHEEL_TILT);
+      this.car.setPhotoWheel(cockpit, dbg ? new THREE.Vector3().fromArray(dbg.pos) : PHOTO_WHEEL, dbg?.tilt ?? PHOTO_WHEEL_TILT);
     }
     if (photo) {
       this.photo!.place(this.camera);
