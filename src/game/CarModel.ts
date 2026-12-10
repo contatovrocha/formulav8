@@ -145,6 +145,10 @@ export class CarModel {
   static readonly COCKPIT_HFOV = 94; // câmera calibrada pela foto de referência do cockpit (halo, pneus e espelhos batem)
   private readonly frontPivots: THREE.Group[] = [];
   private readonly spinners: THREE.Group[] = [];
+  /** rodas traseiras (giram pela tração: patinam na largada, travam na freada) */
+  private readonly rearSpinners: THREE.Group[] = [];
+  private readonly wheelPivots: THREE.Group[] = [];
+  private visRollRear = 0; private lastRollRear = 0; private hop = 0;
   private readonly steeringSpin = new THREE.Group();
   /** Volante simples (antes do GLB do cockpit carregar, ou sem ele). */
   private readonly basicWheel = new THREE.Group();
@@ -373,7 +377,8 @@ export class CarModel {
         // [14] disco de freio carbono-carbono 270 mm
         add(new THREE.CylinderGeometry(EVO.brake / 2000, EVO.brake / 2000, 0.032, 32), this.discMat, [-sx * 0.06, 0, 0], [0, 0, Math.PI / 2], [1, 1, 1], pivot);
         this.group.add(pivot);
-        this.spinners.push(spin);
+        if (z === FRONT_Z) this.spinners.push(spin); else this.rearSpinners.push(spin);
+        this.wheelPivots.push(pivot); pivot.userData.y0 = pivot.position.y;
         if (z === FRONT_Z) {
           this.frontPivots.push(pivot);
           // aleta sobre a roda dianteira
@@ -613,8 +618,9 @@ export class CarModel {
       pivot.add(drum);
       if (cn) { const cc = take(cn); cc.position.set(0, 0, 0); pivot.add(cc); }
       this.group.add(pivot);
+      if (k[0] === 'F') this.spinners.push(spin); else this.rearSpinners.push(spin);
+      this.wheelPivots.push(pivot); pivot.userData.y0 = pivot.position.y;
       pivot.userData.dmgPart = 'wheel' + k; this.dmgParts.set(('wheel' + k) as VisualPart, pivot);
-      this.spinners.push(spin);
       if (k[0] === 'F') this.frontPivots.push(pivot);
     }
   }
@@ -723,7 +729,21 @@ export class CarModel {
     this.helmet.position.z = 0.18 + this.bodyFwd;
   }
 
-  update(steerAngle: number, rollDistance: number, steerInput = 0): void {
+  /**
+   * Rodas "trabalhando" no chão: o pneu treme com a rugosidade do asfalto (cresce com a velocidade)
+   * e pula forte na zebra, como nas câmeras de bordo. Sem isso o carro parece flutuar.
+   */
+  setRoadFeel(speed: number, kerb: boolean): void {
+    const v = Math.min(1, Math.abs(speed) / 70);
+    const amp = (kerb ? 0.012 : 0.0035 * v) * (speed > 1 ? 1 : 0);
+    this.hop += 1;
+    this.wheelPivots.forEach((p, i) => {
+      const n = Math.sin(this.hop * (1.7 + i * 0.37) + i * 2.1) * Math.sin(this.hop * (0.9 + i * 0.23));
+      p.position.y = (p.userData.y0 as number) + amp * n;
+    });
+  }
+
+  update(steerAngle: number, rollDistance: number, steerInput = 0, rollRear = rollDistance): void {
     // esterço visível: as rodas acompanham o volante (até ~25°) mesmo em alta, quando o ângulo
     // físico é pequeno; em baixa usa o ângulo real ampliado, se for maior
     const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
@@ -739,8 +759,15 @@ export class CarModel {
       const want = Math.abs(dRoll) > 0.5 ? rimTexture(true) : rimTexture(false);
       if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
     }
-    this.visRoll += fast ? Math.sign(dRoll) * (0.19 + 0.03 * Math.min(1, Math.abs(dRoll) / 3)) : dRoll;
+    const apparent = (d: number) => (Math.abs(d) > 0.18 ? Math.sign(d) * (0.19 + 0.03 * Math.min(1, Math.abs(d) / 3)) : d);
+    void fast;
+    this.visRoll += apparent(dRoll);
     for (const s of this.spinners) s.rotation.x = this.visRoll;
+    // traseiras pela própria distância rodada: na largada patinam (giram mais rápido que as da
+    // frente) e numa travada param, o que se vê em baixa velocidade
+    const dRear = (rollRear - this.lastRollRear) / TYRE_RADIUS; this.lastRollRear = rollRear;
+    this.visRollRear += Math.abs(dRear) > 2 ? apparent(dRoll) : apparent(dRear);
+    for (const s of this.rearSpinners) s.rotation.x = this.visRollRear;
     this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
     this.poseArms();
   }
@@ -778,8 +805,20 @@ export class CarModel {
     else { this.wheelMount.position.set(0, 0.66, 0.45); this.wheelMount.rotation.x = -16 * Math.PI / 180; }
   }
 
+  /** Piloto dentro do carro (capacete, tronco e braços): some enquanto o humano animado está fora. */
+  setDriverVisible(on: boolean): void {
+    this.driverHidden = !on;
+    this.helmet.visible = on && !this.cockpitOn;
+    for (const b of this.body) b.o.visible = on;
+    for (const a of this.driverArms) { a.upper.visible = on; a.fore.visible = on; }
+  }
+
+  private driverHidden = false;
+  private cockpitOn = false;
+
   setCockpit(on: boolean): void {
-    this.helmet.visible = !on;
+    this.cockpitOn = on;
+    this.helmet.visible = !on && !this.driverHidden;
     // paredes laterais, banco, painel, cinto e footbox dos scripts: só na visão do piloto (as paredes
     // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
     if (this.cockpitParts) this.cockpitParts.visible = on;

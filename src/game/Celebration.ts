@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { makeDriver, propClone, type DriverFigure, type DriverLook, type DriverPose } from './people';
+import { humansReady, makeHuman, seedOf, type Human } from './humans';
 
 // ------------------------------------------------------------------ partículas simples (pool)
 class Burst {
@@ -83,21 +84,37 @@ export class WinnerOnCar {
   readonly group = new THREE.Group();
   private readonly fig: DriverFigure | null;
   private readonly alt: DriverFigure | null;
-  constructor(look: DriverLook) {
+  /** Piloto humano animado (humans.glb): pula com os punhos para o alto e depois acena. */
+  private readonly human: Human | null;
+  private waving = false;
+  constructor(look: DriverLook, code = '') {
+    this.human = humansReady() ? makeHuman({ suit: look.suit, accent: look.accent, helmet: look.helmet, helmetAccent: look.suit, kind: 'driver', seed: seedOf(code || look.suit) }) : null;
+    if (this.human) {
+      this.fig = null; this.alt = null;
+      this.group.add(this.human.group);
+      this.human.play('celebrate', { fade: 0 });
+      return;
+    }
     this.fig = makeDriver(look, 'Car');
     this.alt = makeDriver(look, 'Wave');
     if (this.fig) this.group.add(this.fig.group);
     if (this.alt) { this.alt.group.visible = false; this.group.add(this.alt.group); }
   }
-  get ok(): boolean { return this.fig !== null; }
+  get ok(): boolean { return this.fig !== null || this.human !== null; }
   /** Pula de alegria e alterna punhos erguidos / aceno para a torcida. */
-  update(t: number): void {
+  update(t: number, dt = 1 / 60): void {
+    if (this.human) {
+      const wave = t % 8 > 4.8;
+      if (wave !== this.waving) { this.waving = wave; this.human.play(wave ? 'wave' : 'celebrate', { fade: 0.4 }); }
+      this.human.update(dt);
+      return;
+    }
     const jump = Math.max(0, Math.sin(t * 5.2)) * 0.06 * (Math.sin(t * 0.7) > -0.3 ? 1 : 0);
     this.group.children.forEach((c) => { c.position.y = jump; });
     if (this.fig && this.alt) { const wave = t % 7 > 5; this.fig.group.visible = !wave; this.alt.group.visible = wave; }
     this.group.rotation.y = Math.sin(t * 0.5) * 0.25;
   }
-  dispose(): void { this.fig?.dispose(); this.alt?.dispose(); }
+  dispose(): void { this.fig?.dispose(); this.alt?.dispose(); this.human?.dispose(); }
 }
 
 // ------------------------------------------------------------------ pódio
@@ -130,7 +147,7 @@ function backdropTexture(title: string, entries: PodiumEntry[]): THREE.CanvasTex
   return t;
 }
 
-interface Stand { figs: Partial<Record<DriverPose, DriverFigure>>; trophy: THREE.Object3D | null; bottle: THREE.Object3D | null; root: THREE.Group; tip: THREE.Object3D }
+interface Stand { figs: Partial<Record<DriverPose, DriverFigure>>; trophy: THREE.Object3D | null; bottle: THREE.Object3D | null; root: THREE.Group; tip: THREE.Object3D; human: Human | null }
 
 export class PodiumStage {
   readonly group = new THREE.Group();
@@ -141,6 +158,7 @@ export class PodiumStage {
   private readonly v = new THREE.Vector3();
   private readonly foam = new THREE.Color(0xfff6dc);
   private stage = -1;
+  private sprayT = 0;
   constructor(scene: THREE.Scene, title: string, entries: PodiumEntry[]) {
     scene.add(this.spray.points);
     // piso (carpete) e painel ao fundo, para o palco não depender do cenário em volta
@@ -158,6 +176,15 @@ export class PodiumStage {
       // os de fora ficam levemente virados para o centro
       root.rotation.y = i === 1 ? 0.18 : i === 2 ? -0.18 : 0;
       const figs: Stand['figs'] = {};
+      const human = humansReady() ? makeHuman({ suit: e.look.suit, accent: e.look.accent, kind: 'driver', seed: seedOf(e.code) }) : null;
+      if (human) {
+        human.setHelmet(false); // no pódio já sem capacete
+        human.play('anthem', { fade: 0 });
+        root.add(human.group); this.disposables.push(human);
+        this.group.add(root);
+        this.stands.push({ figs, trophy: null, bottle: null, root, tip: new THREE.Object3D(), human });
+        return;
+      }
       for (const pose of ['Stand', 'Trophy', 'Spray'] as DriverPose[]) {
         const f = makeDriver(e.look, pose);
         if (!f) continue;
@@ -170,7 +197,7 @@ export class PodiumStage {
       const tip = new THREE.Object3D(); tip.position.set(0, 0.35, 0);
       if (bottle) { bottle.add(tip); root.add(bottle); }
       this.group.add(root);
-      this.stands.push({ figs, trophy, bottle, root, tip });
+      this.stands.push({ figs, trophy, bottle, root, tip, human: null });
     });
     this.setStage(0);
   }
@@ -181,6 +208,7 @@ export class PodiumStage {
     this.stage = n;
     const pose: DriverPose = n === 0 ? 'Stand' : n === 1 ? 'Trophy' : 'Spray';
     for (const s of this.stands) {
+      if (s.human) { s.human.play(n === 0 ? 'anthem' : n === 1 ? 'trophy' : 'spray', { fade: 0.5, at: 0 }); continue; }
       for (const [p, f] of Object.entries(s.figs)) f!.group.visible = p === pose;
       const fig = s.figs[pose];
       const hands = fig?.hands ?? [];
@@ -202,8 +230,23 @@ export class PodiumStage {
       // troféus sobem e descem (comemorando)
       for (const s of this.stands) if (s.trophy) s.trophy.position.y += Math.sin(t * 6) * 0.004;
     }
+    for (const s of this.stands) s.human?.update(dt);
     if (this.stage === 2) {
       this.stands.forEach((s, i) => {
+        if (s.human) {
+          // espumante sai da boca da garrafa depois de sacudir (o clipe aponta a garrafa a partir de ~1 s)
+          const ct = (this.sprayT += dt / 3);
+          if (ct < 1.0) return;
+          s.root.updateMatrixWorld(true);
+          const p = s.human.bottleTip(this.tmp);
+          const base = s.human.bottleBone.getWorldPosition(new THREE.Vector3());
+          const dir = p.clone().sub(base).normalize();
+          for (let k = 0; k < 14; k++) {
+            this.v.copy(dir).multiplyScalar(5.5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4));
+            this.spray.emit(p, this.v, this.foam, 0.9 + Math.random() * 0.6);
+          }
+          return;
+        }
         if (!s.bottle) return;
         // cada um mira num companheiro, balançando a garrafa
         const aim = i === 0 ? Math.sin(t * 1.3) * 0.6 : i === 1 ? -0.5 + Math.sin(t * 1.7) * 0.25 : 0.5 + Math.sin(t * 1.5) * 0.25;

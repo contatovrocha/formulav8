@@ -32,9 +32,35 @@
     ],
     "redline": 12000
   },
+  "chassis": {
+    "frontWeight": 0.45,
+    "cgHeight": 0.3,
+    "yawInertia": 2350,
+    "aeroBalance": 0.42,
+    "track": 1.6
+  },
+  "tyre": {
+    "front": {
+      "B": 10,
+      "C": 1.9,
+      "E": 0.3
+    },
+    "rear": {
+      "B": 11,
+      "C": 1.9,
+      "E": 0.3,
+      "grip": 1.1
+    },
+    "loadSensitivity": 0.1,
+    "peakSlipRatio": 0.1
+  },
+  "kerb": {
+    "pitch": 0.9,
+    "bumpGripLoss": 0.05
+  },
   "surfaces": {
     "kerb": {
-      "grip": 0.93
+      "grip": 0.98
     },
     "runoff": {
       "grip": 0.9,
@@ -56,7 +82,10 @@
   },
   "collision": {
     "restitutionRear": 0.3,
-    "yawInertia": 1150,
+    "restitutionWall": 0.22,
+    "wallFriction": 0.4,
+    "restitutionSide": 0.35,
+    "carFriction": 0.3,
     "pitchInertia": 1300,
     "outline": [
       [
@@ -144,6 +173,7 @@
       "side": 0.25,
       "rear": 0.4
     },
+    "restingSpeed": 2,
     "tyreLift": {
       "mu": 0.9,
       "contactTime": 0.03,

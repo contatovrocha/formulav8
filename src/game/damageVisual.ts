@@ -153,6 +153,7 @@ export class GroupDamageLook {
       }
       o.visible = true;
       o.position.set(base.x, base.y + pose.dy, base.z);
+      if (o.userData.y0 !== undefined) o.userData.y0 = base.y + pose.dy; // CarModel.setRoadFeel sacode a roda em torno de y0
       // rodas dianteiras: rotation.y é o esterço (CarModel.update); só mexe em x e z
       if (p.startsWith('wheel')) { o.rotation.z = br.z + pose.rz; }
       else o.rotation.set(br.x + pose.rx, br.y + pose.ry, br.z + pose.rz);

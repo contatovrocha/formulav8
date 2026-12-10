@@ -6,7 +6,7 @@ import {
 import { CarDamage } from '../damage';
 import { EVO26 } from '../params';
 
-const M = EVO26.vehicle.mass; const I = EVO26.collision.yawInertia;
+const M = EVO26.vehicle.mass; const I = EVO26.chassis.yawInertia;
 const car = (x: number, z: number, heading: number, vx: number, vz: number, w = 0): Body2D => ({ x, z, heading, vx, vz, w, m: M, I });
 const momentum = (bs: Body2D[]) => bs.reduce((a, b) => ({ x: a.x + b.m * b.vx, z: a.z + b.m * b.vz }), { x: 0, z: 0 });
 /** momento angular em torno da origem: I·ω + r × m·v (mesma convenção do cross de contact.ts) */
@@ -24,7 +24,7 @@ describe('colisão carro com carro (impulso de corpo rígido)', () => {
     expect(r.dwA).toBeCloseTo(0, 9); expect(r.dwB).toBeCloseTo(0, 9);
   });
 
-  it('exemplo 2: mesma batida 0,6 m fora do eixo → jn ≈ 8.317 N·s e o da frente gira a 4,3 rad/s', () => {
+  it('exemplo 2: mesma batida 0,6 m fora do eixo → jn ≈ 9.265 N·s e o da frente gira a 2,4 rad/s', () => {
     const A = car(0.6, 0, 0, 0, 40); const B = car(0, 5.5, 0, 0, 20);
     const c = { n: { x: 0, z: 1 }, p: { x: 0.6, z: 2.75 }, depth: 0.05 };
     // braço só lateral para B (0,6 m) e nenhum para A (bate com o centro do bico)
@@ -35,8 +35,9 @@ describe('colisão carro com carro (impulso de corpo rígido)', () => {
     const r2 = collisionImpulse({ ...A, x: 0 }, { ...B, x: -0.6, z: 2.75 }, { ...c, p: { x: 0, z: 2.75 } }, { e: 0.3, mu: 0 });
     void r2;
     const kn2 = 2 / M + 2 * 0.36 / I; const jn2 = 1.3 * 20 / kn2;
-    expect(jn2).toBeCloseTo(8317, -1);
-    expect(0.6 * jn2 / I).toBeCloseTo(4.34, 2);
+    expect(I).toBe(2350); // EVO26.chassis.yawInertia (mesma fonte da física do carro)
+    expect(jn2).toBeCloseTo(9265, -1);
+    expect(0.6 * jn2 / I).toBeCloseTo(2.37, 2);
   });
 
   it('conserva quantidade de movimento linear e angular em batidas aleatórias, e a energia nunca aumenta', () => {

@@ -9,6 +9,7 @@ import type { Settings } from '../settings';
 import { setHapticsEnabled } from '../game/haptics';
 import { SettingsPanel } from './SettingsPanel';
 import { TouchWheel } from './TouchWheel';
+import { RefOverlay } from './RefOverlay';
 
 function sectorClass(t: number | null | undefined, best: number | null | undefined): string {
   if (t === null || t === undefined) return '';
@@ -50,7 +51,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   useEffect(() => {
     let alive = true;
     // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
-    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))])), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople())]).then(([{ RaceScene: Scene }]) => {
+    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))])), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople()), import('../game/humans').then((m) => m.loadHumans())]).then(([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
         look, bestLap, session, quality: settings.quality, audio, volume: settings.volume, title,
@@ -103,6 +104,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   return (
     <div className={`race ${inIntro ? 'is-intro' : ''}`}>
       <div className="race-canvas" ref={mountRef} onClick={() => raceRef.current?.skipIntro()} />
+      <RefOverlay />
       {loading && <div className="loading"><span className="series-F1">FC</span><i /><small>CARREGANDO</small></div>}
 
       {!inIntro && (

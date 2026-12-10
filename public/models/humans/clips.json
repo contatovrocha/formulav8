@@ -1,0 +1,62 @@
+{
+ "seated": {
+  "duration": 4.0,
+  "loop": true
+ },
+ "climb_in": {
+  "duration": 4.8,
+  "loop": false
+ },
+ "celebrate": {
+  "duration": 1.6,
+  "loop": true
+ },
+ "wave": {
+  "duration": 2.4,
+  "loop": true
+ },
+ "anthem": {
+  "duration": 8.0,
+  "loop": true
+ },
+ "trophy": {
+  "duration": 4.0,
+  "loop": true
+ },
+ "spray": {
+  "duration": 4.2,
+  "loop": false
+ },
+ "mech_idle": {
+  "duration": 8.0,
+  "loop": true
+ },
+ "mech_kneel": {
+  "duration": 4.0,
+  "loop": true
+ },
+ "mech_clap": {
+  "duration": 2.0,
+  "loop": true
+ },
+ "idle": {
+  "duration": 8.0,
+  "loop": true
+ },
+ "idle_helmet": {
+  "duration": 9.0,
+  "loop": true
+ },
+ "talk": {
+  "duration": 7.0,
+  "loop": true
+ },
+ "helmet_on": {
+  "duration": 4.4,
+  "loop": false
+ },
+ "helmet_off": {
+  "duration": 3.3,
+  "loop": false
+ }
+}

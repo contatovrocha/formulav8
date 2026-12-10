@@ -34,9 +34,32 @@ export const EVO26 = {
     gearTop: [0, 22, 32, 42, 52, 62, 72, 83, 95], // m/s no corte de cada marcha (8 marchas)
     redline: 12000,           // rpm
   },
+  /**
+   * Chassi para o modelo bicicleta dinâmico (velocidade para a frente, de lado e giro próprio).
+   * a/b: distância do centro de massa aos eixos; Iz ≈ m·(C² + L²)/12 com C 5,63 m e L 1,9 m.
+   */
+  chassis: {
+    frontWeight: 0.45,        // fração do peso no eixo dianteiro (parado)
+    cgHeight: 0.3,            // m, altura do centro de massa
+    yawInertia: 2350,         // kg·m²
+    aeroBalance: 0.42,        // fração da pressão aerodinâmica no eixo dianteiro
+    track: 1.6,               // m, bitola (transferência lateral)
+  },
+  /**
+   * Pneu: Fórmula Mágica de Pacejka, Fy = D·sin(C·atan(B·α − E·(B·α − atan(B·α)))), D = μ·Fz.
+   * Com B 10 / C 1,9 o pico vem com α ≈ 6°; a traseira é um pouco mais firme (carro sai de frente).
+   */
+  tyre: {
+    front: { B: 10, C: 1.9, E: 0.3 },
+    rear: { B: 11, C: 1.9, E: 0.3, grip: 1.1 },
+    loadSensitivity: 0.1,     // μ = μ0·(1 − k·(Fz/Fz0 − 1)) na transferência de carga
+    peakSlipRatio: 0.1,       // κ = (ω·r − v)/v no pico de tração/frenagem
+  },
+  /** zebra: concreto pintado com degraus; aderência oscila com a carga a f = v / passo */
+  kerb: { pitch: 0.9, bumpGripLoss: 0.05 },
   /** aderência (multiplicador do mu) e arrasto extra (m/s²) por superfície */
   surfaces: {
-    kerb: { grip: 0.93 },
+    kerb: { grip: 0.98 },
     runoff: { grip: 0.9, extraDrag: 0.2 },                                  // área de escape asfaltada
     grass: { grip: 0.72, dragMax: 0.9, dragPerV: 0.3, dragPerV2: 0.0009 },
     gravel: { grip: 0.68, dragMax: 1.5, dragPerV: 0.4, dragPerV2: 0.0011 },
@@ -50,7 +73,12 @@ export const EVO26 = {
   collision: {
     /** restituição da batida traseira (0 = plástica, 1 = elástica) */
     restitutionRear: 0.3,
-    yawInertia: 1150,         // kg·m² (raio de giração ≈ 1,2 m: massa concentrada no centro)
+    /** muro (barreira): restituição e atrito da raspada */
+    restitutionWall: 0.22,
+    wallFriction: 0.4,
+    /** carro com carro de lado (roda com roda) */
+    restitutionSide: 0.35,
+    carFriction: 0.3,
     pitchInertia: 1300,       // kg·m²
     /** contorno em planta, convexo, no referencial do carro: [esquerda (m), frente (m)] a partir do centro entre-eixos */
     outline: [[0.99, 2.62], [0.62, 2.94], [-0.62, 2.94], [-0.99, 2.62], [-0.99, -2.08], [-0.5, -2.69], [0.5, -2.69], [0.99, -2.08]],
@@ -73,6 +101,8 @@ export const EVO26 = {
     },
     /** deformação do próprio carro (m) conforme onde bate */
     crushDepth: { nose: 0.7, side: 0.25, rear: 0.4 },
+    /** abaixo desta velocidade contra o muro (m/s) é contato de repouso: desliza, não quica nem trava */
+    restingSpeed: 2,
     /** roda com roda: atrito pneu-pneu, duração do contato (s), Δv vertical (m/s) que vira voo */
     tyreLift: { mu: 0.9, contactTime: 0.03, flight: 3.5 },
     /** prancha: altura estática (m), mola equivalente (N/m), atrito dos patins de titânio, faíscas por joule */

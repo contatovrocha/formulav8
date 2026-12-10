@@ -5,3 +5,6 @@ dist
 *.tsbuildinfo
 tsconfig.*.tsbuildinfo
 __pycache__/
+
+# referências de teste (fotos de terceiros, não publicar)
+public/ref/

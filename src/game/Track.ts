@@ -309,7 +309,7 @@ export class Track {
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.03, ...off(1) });
     applyPbr(asphaltMat, 'asphalt_track', { repeat: 3, bump: false });
     // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
-    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, tint: this.wet ? 0x5a6068 : 0xc4c4c4 });
+    applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : 0xd2d2d0 });
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
@@ -437,6 +437,16 @@ export class Track {
     const roofMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e6, roughness: 0.5, metalness: 0.3 });
     const roof = new THREE.Mesh(new THREE.BoxGeometry(26, 0.5, standLen + 6), roofMat);
     roof.position.set(baseX - 10, 14.5, 40); roof.rotation.z = -0.08; roof.castShadow = true; area.add(roof);
+    // fileiras de luzes sob a cobertura (acendem no pôr do sol, como na foto de referência)
+    {
+      const rows = [[baseX + 2.2, 13.05], [baseX - 5, 13.6], [baseX - 12, 14.15]];
+      const per = Math.floor(standLen / 2.2);
+      const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6), this.standLights, rows.length * per);
+      const m = new THREE.Matrix4(); let n = 0;
+      for (const [x, y] of rows) for (let k = 0; k < per; k++) { m.makeTranslation(x, y, 40 - standLen / 2 + 1.1 + k * 2.2); lamps.setMatrixAt(n++, m); }
+      lamps.name = 'EVO26_Grandstand_Lights';
+      area.add(lamps);
+    }
     for (let k = 0; k < 9; k++) {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.5, 14, 0.5), steel);
       col.position.set(baseX - 22, 7, 40 - standLen / 2 + k * (standLen / 8)); area.add(col);
@@ -712,6 +722,11 @@ export class Track {
       this.group.add(g); placed++;
     }
   }
+
+  /** Lâmpadas da arquibancada coberta: apagadas de dia, acesas no fim de tarde. */
+  readonly standLights = new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: 0xffc27a, emissiveIntensity: 0, roughness: 0.4 });
+  /** 0 = dia, 1 = pôr do sol: acende as luzes da arquibancada. */
+  setDusk(k: number): void { this.standLights.emissiveIntensity = k * 6; }
 
   /** Copas balançando ao vento (deslocamento no shader proporcional à altura). */
   readonly windUniform = { value: 0 };

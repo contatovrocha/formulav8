@@ -269,7 +269,12 @@ export type BarrierKind = keyof typeof C.barriers;
 export function wallImpulse(A: Body2D, p: Vec2, n: Vec2, kind: BarrierKind = 'concrete'): (ImpulseResult & { peakG: number; avgG: number }) | null {
   const B = C.barriers[kind];
   const wall: Body2D = { x: p.x + n.x, z: p.z + n.z, heading: 0, vx: 0, vz: 0, w: 0, m: Infinity, I: Infinity };
-  const r = collisionImpulse(A, wall, { n, p, depth: 0 }, B);
+  // encostado (aproximando a menos de 2 m/s: o carro empurrado pelo motor contra o muro): contato
+  // de repouso, sem quique e com atrito baixo, para o carro deslizar e girar ao longo do muro em vez
+  // de "grudar" (a força de raspada continua só no som e na faísca)
+  const vp = pointVelocity(A, p); const vn0 = vp.x * n.x + vp.z * n.z;
+  const mat = vn0 < C.restingSpeed ? { e: 0, mu: 0.05 } : B;
+  const r = collisionImpulse(A, wall, { n, p, depth: 0 }, mat);
   if (!r) return null;
   const loc = toLocal(A, p);
   const crush = (loc.s > 1.8 ? C.crushDepth.nose : loc.s < -1.8 ? C.crushDepth.rear : C.crushDepth.side) + B.give;

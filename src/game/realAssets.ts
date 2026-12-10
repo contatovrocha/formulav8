@@ -40,7 +40,7 @@ export interface HdriSky {
 const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /** Carrega um HDRI equirretangular e prepara fundo, ambiente (sem o disco do sol) e o sol. */
-export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): Promise<HdriSky> {
+export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, opts: { golden?: boolean } = {}): Promise<HdriSky> {
   const loader = new RGBELoader().setDataType(THREE.FloatType);
   const tex = await loader.loadAsync(`${BASE}hdri/${name}.hdr`);
   tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -67,6 +67,7 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): 
   const u = (sx + 0.5) / W, v = 1 - (sy + 0.5) / H;
   const phi = (u - 0.5) * 2 * Math.PI, el = (v - 0.5) * Math.PI;
   const sunDir = new THREE.Vector3(Math.cos(el) * Math.cos(phi), Math.sin(el), Math.cos(el) * Math.sin(phi)).normalize();
+  if (opts.golden) goldenGrade(data, W, H, ch, sunDir, skyAvg);
   // cor do sol: média dos pixels ao redor do disco (antes de cortar)
   const sc = new THREE.Color(0, 0, 0);
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
@@ -107,6 +108,37 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string): 
   return { texture: bg, env, sunDir, sunColor: sc, horizon: hz, norm };
 }
 
+/**
+ * "Hora dourada": recolore a foto do céu de pôr do sol para o laranja intenso de fim de tarde
+ * (horizonte laranja-avermelhado, alto do céu âmbar, amarelo em volta do sol, nuvens acesas),
+ * mantendo o brilho de cada pixel da foto: a luz continua física, só a cor muda.
+ */
+function goldenGrade(data: Float32Array, W: number, H: number, ch: number, sun: THREE.Vector3, skyAvg: number): void {
+  const hor = [1.0, 0.27, 0.03], high = [1.0, 0.25, 0.07], near = [1.0, 0.55, 0.14], shade = [0.6, 0.12, 0.1];
+  const norm = (c: number[]) => { const l = lum(c[0], c[1], c[2]); return c.map((x) => x / l); };
+  const nh = norm(hor), nhi = norm(high), nn = norm(near), ns = norm(shade);
+  const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  for (let y = 0; y < H; y++) {
+    const el = (1 - (y + 0.5) / H - 0.5) * Math.PI;
+    const ce = Math.cos(el), se = Math.sin(el);
+    const tHigh = THREE.MathUtils.smoothstep(el, 0.02, 0.7);
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * ch;
+      const L = lum(data[i], data[i + 1], data[i + 2]);
+      const phi = ((x + 0.5) / W - 0.5) * 2 * Math.PI;
+      const cosSun = ce * Math.cos(phi) * sun.x + se * sun.y + ce * Math.sin(phi) * sun.z;
+      let w = mix(nh, nhi, tHigh);
+      w = mix(w, nn, Math.pow(Math.max(0, cosSun), 10));
+      const rel = L / skyAvg;
+      if (rel < 0.8) w = mix(w, ns, (0.8 - rel) * 0.6); // sombra das nuvens puxa para o vermelho
+      const k = 0.96, boost = 1.2;
+      data[i] = data[i] * (1 - k) + L * w[0] * boost * k;
+      data[i + 1] = data[i + 1] * (1 - k) + L * w[1] * boost * k;
+      data[i + 2] = data[i + 2] * (1 - k) + L * w[2] * boost * k;
+    }
+  }
+}
+
 // ------------------------------------------------------------------ texturas PBR
 const texCache = new Map<string, Promise<THREE.Texture>>();
 const texLoader = new THREE.TextureLoader();
@@ -118,7 +150,7 @@ export function realTexture(file: string, srgb: boolean): Promise<THREE.Texture>
     p = texLoader.loadAsync(`${BASE}textures/${file}`).then((t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = 8;
+      t.anisotropy = 16; // o renderizador limita ao máximo da placa; chão nítido em ângulo rasante
       t.userData.shared = true;
       return t;
     });
@@ -138,6 +170,11 @@ export interface RealMatOptions {
   normalScale?: number;
   /** Quebra a repetição: mistura uma segunda amostra 7× maior (manchas de verdade, sem padrão). */
   macro?: boolean;
+  /**
+   * Pedrinhas de perto: a mesma foto em escala ~8× menor modula cor e brilho até ~25 m da câmera
+   * (agregado de 6–14 mm visível passando sob o carro; longe some, sem cintilar).
+   */
+  detail?: boolean;
   /** Multiplica a cor (tingir a grama, escurecer o asfalto). */
   tint?: THREE.ColorRepresentation;
 }
@@ -156,9 +193,31 @@ export function applyReal<M extends THREE.MeshStandardMaterial>(mat: M, o: RealM
     if (o.tint !== undefined) mat.color.set(o.tint);
     else if (o.color !== false) mat.color.set(0xffffff);
     if (o.macro) addMacroVariation(mat);
+    if (o.detail) addNearDetail(mat);
     mat.needsUpdate = true;
   }).catch(() => { /* sem rede: fica o procedural */ });
   return mat;
+}
+
+/** Agregado do asfalto de perto (ver RealMatOptions.detail). */
+function addNearDetail(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile; const prevKey = mat.customProgramCacheKey?.() ?? '';
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', /* glsl */`
+      #include <roughnessmap_fragment>
+      #ifdef USE_MAP
+        float nearK = 1.0 - smoothstep(6.0, 26.0, length(vViewPosition));
+        if (nearK > 0.0) {
+          vec3 dt = texture2D(map, mat2(0.6, 0.8, -0.8, 0.6) * vMapUv * 8.3 + 0.21).rgb;
+          float dl = dot(dt, vec3(0.333)) / max(dot(diffuseColor.rgb, vec3(0.333)) + 0.05, 0.08);
+          float pebble = clamp(dl, 0.45, 1.8);
+          diffuseColor.rgb *= mix(1.0, pebble, 0.45 * nearK);
+          roughnessFactor = clamp(roughnessFactor * mix(1.0, 1.15 - 0.25 * pebble, nearK), 0.35, 1.0);
+        }
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => prevKey + '+detail';
 }
 
 /** Antirrepetição: a cor é modulada por uma amostra da mesma textura em escala 1/7 e rodada. */
