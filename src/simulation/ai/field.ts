@@ -15,6 +15,7 @@ export interface FieldCar {
   pace: number;        // fração da velocidade-limite (bots)
   overtake: number;    // deslocamento lateral extra ao ultrapassar
   jitter: number;      // variação da volta atual
+  spread: number;      // amplitude da variação (±), constância do carro/piloto
   lapStart: number | null;
   lastLap: number | null;
   bestLap: number | null;
@@ -24,8 +25,8 @@ export interface FieldCar {
   mistake: number;     // segundos restantes de um erro (perde ritmo)
 }
 
-export function makeCar(id: string, isPlayer: boolean, dist: number, lateral: number, pace = 1): FieldCar {
-  return { id, isPlayer, dist, lateral, speed: 0, pace, overtake: 0, jitter: 0, lapStart: null, lastLap: null, bestLap: null, laps: 0, cpTimes: [], finishTime: null, mistake: 0 };
+export function makeCar(id: string, isPlayer: boolean, dist: number, lateral: number, pace = 1, spread = 0.01): FieldCar {
+  return { id, isPlayer, dist, lateral, speed: 0, pace, overtake: 0, jitter: 0, spread, lapStart: null, lastLap: null, bestLap: null, laps: 0, cpTimes: [], finishTime: null, mistake: 0 };
 }
 
 export interface FieldConfig {
@@ -66,7 +67,7 @@ export class Field {
           if (!car.isPlayer && (car.bestLap === null || lap < car.bestLap)) car.bestLap = lap;
         }
         car.lapStart = time;
-        car.jitter = (this.random() - 0.5) * 0.02; // forma varia de volta para volta
+        car.jitter = (this.random() - 0.5) * 2 * car.spread; // forma varia de volta para volta (fundo do grid oscila mais)
         if (this.cfg.laps !== null && k / CHECKPOINTS >= this.cfg.laps && car.finishTime === null) car.finishTime = time;
       }
     }
