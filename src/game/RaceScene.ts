@@ -8,6 +8,8 @@ import { GRAVEL_FROM, GRAVEL_TO, HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } 
 import { CarModel, bakedCar, type CarLook } from './CarModel';
 import { makeFigure } from './Figure';
 import { makeDriver, peopleReady } from './people';
+import { humansReady } from './humans';
+import { GridCrew, GRID_INTRO_TIME } from './gridCrew';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
@@ -138,7 +140,7 @@ export interface RaceSceneOptions {
   title?: string;
 }
 
-const INTRO_TIME = 5.5;
+const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
 const CAR_WID = EVO26.geometry.collisionWidth;
 
@@ -157,6 +159,8 @@ export class RaceScene {
   private readonly bots: BotView[] = [];
   private readonly extras: { dispose: () => void }[] = [];
   private readonly mechanics = new THREE.Group();
+  private crew: GridCrew | null = null;
+  private introTime = INTRO_TIME_OLD;
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
   private mirrors: RearMirrors | null = null;
@@ -330,7 +334,7 @@ export class RaceScene {
     if (this.session.brakeArrows) this.buildArrows(profile, line);
     this.placePlayer();
 
-    if (this.session.kind === 'race') { this.phase = 'intro'; this.buildMechanics(); }
+    if (this.session.kind === 'race') { this.phase = 'intro'; this.buildCrew(); }
     else this.phase = 'racing'; // classificação e treino livre: sem procedimento de largada
 
     this.input.onKey = (key) => {
@@ -480,7 +484,7 @@ export class RaceScene {
     const win = order[0];
     const wb = this.bots.find((x) => x.car === win);
     const look = win.isPlayer ? this.opts.look : wb!.look;
-    this.winner = new WinnerOnCar({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff', sponsor: look.sponsor });
+    this.winner = new WinnerOnCar({ suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff', sponsor: look.sponsor }, win.isPlayer ? this.session.playerCode : wb?.code ?? win.id);
     if (!this.winner.ok) { this.winner = null; return false; }
     const spot = this.winnerSpot();
     this.winnerGroup = win.isPlayer ? this.car.group : wb!.group;
@@ -559,7 +563,7 @@ export class RaceScene {
       }
       cam.lookAt(target);
     } else if (this.post === 'car' && this.winnerGroup && this.winner) {
-      this.winner.update(this.postT);
+      this.winner.update(this.postT, dt);
       this.fireworks?.update(dt);
       for (const bt of this.bots) if (bt.group !== this.winnerGroup) bt.group.visible = false;
       if (this.winnerGroup !== this.car.group) this.car.group.visible = false;
@@ -592,8 +596,15 @@ export class RaceScene {
   /** Botão de voltar à pista (celular): mesmo efeito da tecla R. */
   recover(): void { if (!this.paused && this.phase === 'racing') this.resetCar(); }
 
+  /** Só para conferência (?debug): avança a apresentação do grid até o tempo t (s). */
+  debugIntro(t: number): void {
+    if (this.phase !== 'intro' || !this.crew) return;
+    const step = 1 / 30;
+    while (this.phaseTime < t) { this.phaseTime += step; this.crew.update(step, this.camera.position); }
+  }
+
   skipIntro(): void {
-    if (this.phase === 'intro') this.phaseTime = INTRO_TIME;
+    if (this.phase === 'intro') this.phaseTime = this.introTime;
   }
 
   minimap(): [number, number][] {
@@ -622,7 +633,7 @@ export class RaceScene {
       }
     });
     this.scenery?.dispose();
-    this.fireworks?.dispose(); this.podium?.dispose(); this.winner?.dispose();
+    this.fireworks?.dispose(); this.podium?.dispose(); this.winner?.dispose(); this.crew?.dispose();
     this.disposed = true;
     this.scene.environment?.dispose();
     this.hdri?.texture.dispose();
@@ -917,6 +928,19 @@ export class RaceScene {
       }));
     });
     meshes.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; this.scene.add(mesh); });
+  }
+
+  /** Grid antes da largada com gente de verdade (humans.glb); sem o arquivo, os bonecos antigos. */
+  private buildCrew(): void {
+    if (!humansReady()) { this.buildMechanics(); return; }
+    const look = this.opts.look;
+    const near = [...this.bots].sort((a, b) => Math.abs(a.car.dist - this.player.dist) - Math.abs(b.car.dist - this.player.dist));
+    const stress = location.search.includes('gridfull');
+    this.crew = new GridCrew(this.car.group, { suit: look.color, accent: look.accent ?? '#ffffff', helmet: look.accent ?? '#ffffff', helmetAccent: look.color, code: this.session.playerCode },
+      near.map((b) => ({ group: b.group, look: { suit: b.look.color, accent: b.look.accent ?? '#ffffff', helmet: b.look.accent ?? '#ffffff' } })), stress);
+    if (!this.crew.ok) { this.crew.dispose(); this.crew = null; this.buildMechanics(); return; }
+    this.introTime = GRID_INTRO_TIME;
+    this.car.setDriverVisible(false);
   }
 
   private buildMechanics(): void {
@@ -1311,8 +1335,9 @@ export class RaceScene {
   private updateStartProcedure(dt: number): void {
     if (this.phase === 'racing' || this.phase === 'finished') return;
     this.phaseTime += dt;
-    if (this.phase === 'intro' && this.phaseTime >= INTRO_TIME) {
+    if (this.phase === 'intro' && this.phaseTime >= this.introTime) {
       this.phase = 'grid'; this.phaseTime = 0; this.camInit = false;
+      if (this.crew) { this.crew.dispose(); this.crew = null; this.car.setDriverVisible(true); }
       this.say('grid', 'Grid pronto. Embreagem no ponto de mordida, larga limpo nas luzes.', true);
       this.scene.remove(this.mechanics);
       this.car.setCockpit(this.cameraMode === 'cockpit');
@@ -1725,9 +1750,24 @@ export class RaceScene {
     const carPos = this.car.group.position;
     const k = this.camInit ? 1 - Math.exp(-frameDt * 7) : 1;
     let fov = 62;
-    if (this.phase === 'intro') {
+    if (this.phase === 'intro' && this.crew) {
+      this.crew.update(frameDt, this.camera.position);
+      if (this.crew.seated) this.car.setDriverVisible(true);
+      // câmera de TV: primeiro no piloto (conversa e capacete), depois abre para ele entrar no carro
+      const t = this.phaseTime; const T = this.introTime;
+      const f = this.crew.focus(this.tmpV.set(0, 0, 0));
+      const wide = THREE.MathUtils.smoothstep(t, 6.0, 8.2);
+      const target = f.clone().lerp(new THREE.Vector3(carPos.x, carPos.y + 0.8, carPos.z), wide * 0.6);
+      const side = new THREE.Vector3(Math.cos(s.heading), 0, -Math.sin(s.heading)); // esquerda do carro
+      const a = 0.95 - (t / T) * 0.9;
+      const r = THREE.MathUtils.lerp(2.6, 5.2, wide);
+      const dir = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(forward, Math.sin(a));
+      this.camera.position.set(target.x + dir.x * r, target.y + 0.15 + wide * 1.2, target.z + dir.z * r);
+      this.camera.lookAt(target);
+      fov = THREE.MathUtils.lerp(36, 44, wide);
+    } else if (this.phase === 'intro') {
       // câmera de TV girando em volta do carro no grid
-      const a = s.heading + Math.PI * 0.75 - (this.phaseTime / INTRO_TIME) * Math.PI * 0.9;
+      const a = s.heading + Math.PI * 0.75 - (this.phaseTime / this.introTime) * Math.PI * 0.9;
       const r = 7.5 - this.phaseTime * 0.35;
       this.camera.position.set(carPos.x + Math.sin(a) * r, carPos.y + 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
       this.camera.lookAt(carPos.x, carPos.y + 0.6, carPos.z);
