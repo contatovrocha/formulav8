@@ -1502,7 +1502,7 @@ export class RaceScene {
 
     this.camShake *= Math.exp(-frameDt * 10);
     if (this.onKerb && !this.paused && this.cameraMode !== 'cockpit') {
-      const amp = 0.012 * Math.min(1, Math.abs(s.speed) / 50);
+      const amp = 0.004 * Math.min(1, Math.abs(s.speed) / 50); // tremor leve na zebra: câmera estável
       this.camera.position.y += (Math.random() - 0.5) * amp; this.camera.position.x += (Math.random() - 0.5) * amp * 0.5;
     }
     if (!this.paused) this.updateEffects(frameDt, forward);

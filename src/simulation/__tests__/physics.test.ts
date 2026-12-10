@@ -48,6 +48,15 @@ describe('FormulaVehicle (hipóteses documentadas em docs/FISICA.md)', () => {
     expect(Math.abs(a.heading)).toBeGreaterThan(Math.abs(g.heading));
   });
 
+  it('volante cheio no asfalto contorna a curva sem derrapar (slip 0)', () => {
+    for (const kmh of [80, 160, 250]) {
+      const v = new FormulaVehicle(); let s = { ...start(), speed: kmh / 3.6, gear: 5 };
+      let maxSlip = 0;
+      for (let i = 0; i < 240; i++) { s = v.step(s, { throttle: 0.4, brake: 0, steering: 1 }, DT, ASPHALT); maxSlip = Math.max(maxSlip, s.slip ?? 0); }
+      expect(maxSlip).toBe(0);
+    }
+  });
+
   it('é determinística: mesma entrada, mesmo resultado', () => {
     const a = run(5, { throttle: 1, brake: 0, steering: 0.3 });
     const b = run(5, { throttle: 1, brake: 0, steering: 0.3 });
