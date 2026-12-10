@@ -49,18 +49,18 @@
       "B": 11,
       "C": 1.9,
       "E": 0.3,
-      "grip": 1.04
+      "grip": 1.1
     },
     "loadSensitivity": 0.1,
     "peakSlipRatio": 0.1
   },
   "kerb": {
     "pitch": 0.9,
-    "bumpGripLoss": 0.14
+    "bumpGripLoss": 0.05
   },
   "surfaces": {
     "kerb": {
-      "grip": 0.93
+      "grip": 0.98
     },
     "runoff": {
       "grip": 0.9,

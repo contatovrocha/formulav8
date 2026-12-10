@@ -106,7 +106,7 @@ export default function App() {
 
   const session: SessionConfig = {
     kind, layout: event.layout, night, wet, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
-    setup, brakeArrows: settings.brakeArrows, playerCode: codeOf(driver?.name ?? 'Você'),
+    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'),
   };
 
   const introCard: IntroCard | null = kind === 'race' ? {

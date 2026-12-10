@@ -9,7 +9,15 @@ export interface Settings {
   difficulty: Difficulty;
   brakeArrows: boolean;
   vibration: boolean; // vibração do celular em zebra e batidas
+  gravity: number;    // m/s² (Terra 9,81; muda a carga nos pneus, a aderência e as subidas)
 }
+
+export const GRAVITIES = [
+  { id: 'terra', label: 'TERRA', g: 9.81 },
+  { id: 'marte', label: 'MARTE', g: 3.71 },
+  { id: 'lua', label: 'LUA', g: 1.62 },
+  { id: 'jupiter', label: 'JÚPITER', g: 24.79 },
+] as const;
 
 const KEY = 'formula-career-settings-v1';
 
@@ -21,7 +29,7 @@ function detectQuality(): Quality {
 const QUALITY_VERSION = 2; // sobe quando a detecção muda: refaz a escolha salva
 
 export function loadSettings(): Settings {
-  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true, vibration: true };
+  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true, vibration: true, gravity: 9.81 };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;

@@ -5,6 +5,7 @@ import { CarModel, type CarLook } from './CarModel';
 import { carGlb, evoGlb, loadEvoGlb, loadTeamGlb, TEAM_MODELS } from './evoGlb';
 import { makeFigure, type FigureLook } from './Figure';
 import { loadPeople, makeDriver, peopleReady } from './people';
+import { humansReady, loadHumans, makeHuman, seedOf, type Human, type HumanClip } from './humans';
 
 export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver' | 'card'; figure?: FigureLook }
 
@@ -19,6 +20,8 @@ export class ShowroomScene {
   private readonly clock = new THREE.Clock();
   private readonly ro: ResizeObserver;
   private figure: { group: THREE.Group; dispose: () => void } | null = null;
+  private human: Human | null = null;
+  private humanStep = 0;
   private figLook: FigureLook | null = null;
   private readonly view: 'hero' | 'side' | 'driver' | 'card';
   /** Cartão da seleção: carro novo entra deslizando (de -1 = esquerda, 1 = direita). */
@@ -117,13 +120,38 @@ export class ShowroomScene {
 
   setFigure(look: FigureLook): void {
     if (this.figure) { this.scene.remove(this.figure.group); this.figure.dispose(); }
+    this.human = null;
     this.figLook = look;
+    // piloto humano animado: respira, olha em volta, conversa, põe e tira o capacete
+    const h = humansReady() ? makeHuman({ suit: look.suit, accent: look.accent, helmet: look.helmet ?? look.accent, helmetAccent: look.suit, kind: 'driver', seed: seedOf(look.suit + look.accent + (look.helmet ?? '')) }) : null;
+    if (h) {
+      this.human = h; this.humanStep = 0;
+      this.figure = h;
+      this.scene.add(h.group);
+      this.nextHumanClip();
+      return;
+    }
+    if (!peopleReady() || !humansReady()) void loadHumans().then((b) => { if (b && !this.disposed && this.figLook === look) this.setFigure(look); });
     // piloto do Blender (capacete, HANS, braços cruzados) com as cores da equipe; o boneco antigo só enquanto carrega
     const d = peopleReady() ? makeDriver({ suit: look.suit, accent: look.accent, helmet: look.helmet ?? look.accent, sponsor: look.sponsor }, 'Arms') : null;
     this.figure = d ?? makeFigure(look, 'hero');
     this.scene.add(this.figure.group);
     if (!d) void loadPeople().then((g) => { if (g && !this.disposed && this.figLook === look) this.setFigure(look); });
   }
+
+  /** Roteiro da tela do piloto: capacete na mão → põe → em pé de capacete → tira → conversa. */
+  private nextHumanClip(): void {
+    const h = this.human; if (!h) return;
+    const seq: HumanClip[] = ['idle_helmet', 'helmet_on', 'idle', 'helmet_off', 'talk'];
+    const clip = seq[this.humanStep % seq.length];
+    const hold = clip === 'idle_helmet' ? 6 : clip === 'idle' ? 5 : clip === 'talk' ? 6 : 0;
+    this.humanStep++;
+    if (hold) { h.play(clip, { fade: 0.5 }); this.humanTimer = hold; }
+    else { h.play(clip, { fade: 0.4, once: true, then: () => this.nextHumanClip() }); this.humanTimer = Infinity; }
+  }
+
+  private humanTimer = 0;
+  private lastT = 0;
 
   dispose(): void {
     this.disposed = true;
@@ -159,7 +187,14 @@ export class ShowroomScene {
       // tela: direita = -z (câmera em +x olhando para -x)
       this.car.group.position.z = this.slide.from ? -this.slide.from * 9 * (1 - e) : 0;
     }
-    if (this.figure) this.figure.group.rotation.y = Math.sin(t * 0.4) * 0.25;
+    if (this.human) {
+      const dt = Math.min(0.05, t - this.lastT);
+      this.humanTimer -= dt;
+      if (this.humanTimer <= 0) this.nextHumanClip();
+      this.human.update(dt);
+      this.human.group.rotation.y = Math.sin(t * 0.15) * 0.18;
+    } else if (this.figure) this.figure.group.rotation.y = Math.sin(t * 0.4) * 0.25;
+    this.lastT = t;
     this.renderer.render(this.scene, this.camera);
   };
 }

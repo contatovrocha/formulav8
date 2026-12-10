@@ -7,6 +7,8 @@ import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { carGlb, evoGlb, type EvoGlb } from './evoGlb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGlove, buildHalo } from './cockpitGeo';
+import { TyreSkin, patchRimSpin, tyreGeos } from './tyreVisual';
+import type { Compound } from '../simulation/tyres';
 import { loft, mirroredStations, naca, plate, tyre, wheelCover, wing, type Section } from './aero';
 
 export interface CarLook {
@@ -177,7 +179,18 @@ export class CarModel {
   glbKey = 'evo';
   private visRoll = 0;
 
-  constructor(look: CarLook, opts: { lod?: boolean } = {}) {
+  /** Pneus VR GRIP deste carro (composto, giro pela física, achatamento e desgaste). */
+  readonly tyreSkin: TyreSkin;
+  private readonly perWheel: boolean;
+  private readonly lod: boolean;
+
+  /**
+   * `perWheel`: cada roda com o próprio estado de pneu (carro do jogador). Os rivais mesclados
+   * usam um jogo só, girado pela uv.
+   */
+  constructor(look: CarLook, opts: { lod?: boolean; tyre?: Compound; perWheel?: boolean } = {}) {
+    this.perWheel = !!opts.perWheel; this.lod = !!opts.lod;
+    this.tyreSkin = new TyreSkin(opts.tyre ?? 'mid', this.perWheel);
     // valores PBR de look.json (os mesmos do Blender); a cor é a da equipe
     const paint = this.mat(applyPbr(new THREE.MeshPhysicalMaterial({ color: look.color }), 'evo26_navy', { maps: false }));
     // pintura automotiva: base com reflexo nítido sob verniz espelhado (rugosidade alta espalhava o
@@ -563,11 +576,14 @@ export class CarModel {
     const bandTex = new THREE.CanvasTexture(bc); bandTex.colorSpace = THREE.SRGBColorSpace;
     const band = this.mat(new THREE.MeshStandardMaterial({ map: bandTex, roughness: 0.55, envMapIntensity: 0.2 }));
     this.rimMat = this.mat(new THREE.MeshStandardMaterial({ map: rimTexture(false), metalness: 0.6, roughness: 0.35 }));
+    // rivais (malha estática mesclada): o aro gira pela uv, junto com o pneu
+    if (!this.perWheel) patchRimSpin(this.rimMat, this.tyreSkin.wheels[0].u);
     const take = (root: THREE.Object3D, wheel = false) => {
       const c = root.clone(true);
       c.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         const name = (o.material as THREE.Material).name;
+        if (wheel && (name === 'rubber' || name === 'sidewall' || name === 'accent')) o.userData.tyrePart = true;
         o.material = wheel && name === 'accent' ? band : wheel && name === 'rim' ? this.rimMat! : mats[name] ?? base.dark;
         o.castShadow = true; o.receiveShadow = true;
         o.userData.shared = true; // geometria do cache do GLB: não descartar
@@ -584,6 +600,19 @@ export class CarModel {
       const pivot = new THREE.Group(); pivot.position.copy(w.position);
       const spin = new THREE.Group(); pivot.add(spin);
       const wc = take(w, true); wc.position.set(0, 0, 0); spin.add(wc);
+      // pneu VR GRIP do Blender (tools/blender/tyre.py) no lugar do pneu do carro: fica no cubo sem
+      // girar como objeto (o shader gira a uv), para funcionar também nos rivais mesclados
+      const tg = tyreGeos();
+      if (tg) {
+        const old: THREE.Object3D[] = [];
+        wc.traverse((o) => { if (o.userData.tyrePart) old.push(o); });
+        old.forEach((o) => o.removeFromParent());
+        const geo = k[0] === 'F' ? (this.lod ? tg.F_lod : tg.F) : (this.lod ? tg.R_lod : tg.R);
+        const idx = ['FL', 'FR', 'RL', 'RR'].indexOf(k);
+        const ty = new THREE.Mesh(geo, this.tyreSkin.materials(idx));
+        ty.castShadow = true; ty.receiveShadow = true; ty.userData.shared = true; ty.name = 'Tyre_' + k;
+        pivot.add(ty);
+      }
       // o aro e o pneu do GLB são cascas: com face única, vistos por dentro (do cockpit) sumiam e
       // dava para ver através da roda. Face dupla + tampa do tambor de freio do lado de dentro
       wc.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).side = THREE.DoubleSide; });
@@ -719,7 +748,7 @@ export class CarModel {
     });
   }
 
-  update(steerAngle: number, rollDistance: number, steerInput = 0, rollRear = rollDistance): void {
+  update(steerAngle: number, rollDistance: number, steerInput = 0, rollRear = rollDistance, wheelOmega?: readonly number[], dt = 0): void {
     // esterço visível: as rodas acompanham o volante (até ~25°) mesmo em alta, quando o ângulo
     // físico é pequeno; em baixa usa o ângulo real ampliado, se for maior
     const phys = steerAngle * 2.4, cmd = steerInput * 0.44;
@@ -730,22 +759,34 @@ export class CarModel {
     // câmera real: acima de ~0,18 rad/quadro os raios viram borrão de movimento e a rotação
     // aparente segue sempre para frente, num passo que o olho lê como giro rápido
     const dRoll = (rollDistance - this.lastRoll) / TYRE_RADIUS; this.lastRoll = rollDistance;
-    const fast = Math.abs(dRoll) > 0.18;
-    if (this.rimMat) {
-      const want = Math.abs(dRoll) > 0.5 ? rimTexture(true) : rimTexture(false);
-      if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
+    if (wheelOmega && this.perWheel && this.spinners.length === 4) {
+      // giro físico de cada roda (tyres.ts): travada fica parada, patinando gira mais que o chão
+      let maxD = 0;
+      this.spinners.forEach((s, i) => {
+        const d = wheelOmega[i] * dt; maxD = Math.max(maxD, Math.abs(d));
+        s.rotation.x += this.tyreSkin.spin(i, d);
+      });
+      this.setRimBlur(maxD);
+    } else {
+      const apparent = (d: number) => (Math.abs(d) > 0.18 ? Math.sign(d) * (0.19 + 0.03 * Math.min(1, Math.abs(d) / 3)) : d);
+      this.setRimBlur(Math.abs(dRoll));
+      this.visRoll += apparent(dRoll);
+      for (const s of this.spinners) s.rotation.x = this.visRoll;
+      // traseiras pela própria distância rodada: na largada patinam (giram mais rápido que as da
+      // frente) e numa travada param, o que se vê em baixa velocidade
+      const dRear = (rollRear - this.lastRollRear) / TYRE_RADIUS; this.lastRollRear = rollRear;
+      this.visRollRear += Math.abs(dRear) > 2 ? apparent(dRoll) : apparent(dRear);
+      for (const s of this.rearSpinners) s.rotation.x = this.visRollRear;
+      for (let i = 0; i < this.tyreSkin.wheels.length; i++) this.tyreSkin.spin(i, dRoll);
     }
-    const apparent = (d: number) => (Math.abs(d) > 0.18 ? Math.sign(d) * (0.19 + 0.03 * Math.min(1, Math.abs(d) / 3)) : d);
-    void fast;
-    this.visRoll += apparent(dRoll);
-    for (const s of this.spinners) s.rotation.x = this.visRoll;
-    // traseiras pela própria distância rodada: na largada patinam (giram mais rápido que as da
-    // frente) e numa travada param, o que se vê em baixa velocidade
-    const dRear = (rollRear - this.lastRollRear) / TYRE_RADIUS; this.lastRollRear = rollRear;
-    this.visRollRear += Math.abs(dRear) > 2 ? apparent(dRoll) : apparent(dRear);
-    for (const s of this.rearSpinners) s.rotation.x = this.visRollRear;
     this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
     this.poseArms();
+  }
+
+  private setRimBlur(d: number): void {
+    if (!this.rimMat) return;
+    const want = d > 0.5 ? rimTexture(true) : rimTexture(false);
+    if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
   }
 
   /** Aerodinâmica ativa: 0 = modo curva (flaps fechados, máxima pressão), 1 = modo reta (abertos). */
@@ -772,8 +813,20 @@ export class CarModel {
     else { this.wheelMount.position.set(0, 0.66, 0.45); this.wheelMount.rotation.x = -16 * Math.PI / 180; }
   }
 
+  /** Piloto dentro do carro (capacete, tronco e braços): some enquanto o humano animado está fora. */
+  setDriverVisible(on: boolean): void {
+    this.driverHidden = !on;
+    this.helmet.visible = on && !this.cockpitOn;
+    for (const b of this.body) b.o.visible = on;
+    for (const a of this.driverArms) { a.upper.visible = on; a.fore.visible = on; }
+  }
+
+  private driverHidden = false;
+  private cockpitOn = false;
+
   setCockpit(on: boolean): void {
-    this.helmet.visible = !on;
+    this.cockpitOn = on;
+    this.helmet.visible = !on && !this.driverHidden;
     // paredes laterais, banco, painel, cinto e footbox dos scripts: só na visão do piloto (as paredes
     // deles sobem acima da carroceria do jogo e mudariam o carro visto de fora)
     if (this.cockpitParts) this.cockpitParts.visible = on;
@@ -1115,6 +1168,7 @@ export class CarModel {
     this.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
     for (const m of this.materials) { const mp = (m as THREE.MeshStandardMaterial).map; if (mp && !mp.userData.shared) mp.dispose(); m.dispose(); }
     this.screenTex.dispose();
+    this.tyreSkin.dispose();
   }
 }
 
@@ -1130,8 +1184,8 @@ const bakedGeo = new Map<string, THREE.BufferGeometry[]>();
  * animado). `lod` usa o modelo simplificado (longe da câmera). A geometria é compartilhada
  * entre todos os carros; cada um só cria seus materiais.
  */
-export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: THREE.Group; dispose: () => void } {
-  const full = new CarModel(look, { lod });
+export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Compound = 'mid'): { group: THREE.Group; tyres: TyreSkin; dispose: () => void } {
+  const full = new CarModel(look, { lod, tyre });
   full.group.updateMatrixWorld(true);
   const skip = new Set<THREE.Object3D>();
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) skip.add(o); });
@@ -1142,15 +1196,31 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: 
     while (p) { if (p.position.z === 0.6 && p.position.y === 0.67) inWheel = true; p = p.parent; } // volante
     if (!inWheel) meshes.push(o);
   });
+  // pedaços (geometria, material): malhas com vários materiais (pneu: banda + flanco) viram uma por grupo
+  type Piece = { geo: THREE.BufferGeometry; mat: THREE.Material; m: THREE.Matrix4 };
+  const pieces: Piece[] = [];
+  for (const o of meshes) {
+    if (Array.isArray(o.material)) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+      for (const gr of g.groups) {
+        const sub = new THREE.BufferGeometry();
+        for (const name of ['position', 'normal', 'uv']) {
+          const a = g.attributes[name]; if (!a) continue;
+          sub.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(gr.start * a.itemSize, (gr.start + gr.count) * a.itemSize), a.itemSize));
+        }
+        pieces.push({ geo: sub, mat: o.material[gr.materialIndex ?? 0], m: o.matrixWorld });
+      }
+    } else pieces.push({ geo: o.geometry, mat: o.material as THREE.Material, m: o.matrixWorld });
+  }
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
-  for (const o of meshes) { const m = o.material as THREE.Material; if (!order.includes(m)) order.push(m); }
+  for (const p of pieces) if (!order.includes(p.mat)) order.push(p.mat);
   const key = (lod ? 'lod' : 'full') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
     geos = order.map((m) => {
-      const list = meshes.filter((o) => o.material === m).map((o) => {
-        const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+      const list = pieces.filter((p) => p.mat === m).map((p) => {
+        const g = (p.geo.index ? p.geo.toNonIndexed() : p.geo.clone()).applyMatrix4(p.m);
         for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         return g;
       });
@@ -1175,5 +1245,5 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true): { group: 
     group.add(mesh);
   });
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
-  return { group, dispose: () => { cheap.forEach((c) => c.dispose()); full.dispose(); } };
+  return { group, tyres: full.tyreSkin, dispose: () => { cheap.forEach((c) => c.dispose()); full.dispose(); } };
 }

@@ -1,15 +1,15 @@
 /**
  * Motor do jogador tocado com a gravação real do V10 de F1 que o usuário aprovou
- * (som-real-formula1-v10.mp3; as puxadas de aceleração de 4,29 a 11,82 s viram
- * public/audio/engine-v10.wav, e engine-v10.json guarda o tom de ignição medido a cada 10 ms).
- * A cada 70 ms toca um grão de 140 ms da gravação (emendado em fase), tirado do trecho cujo tom gravado é o tom
- * do giro atual; enquanto o giro sobe junto com a gravação, a leitura segue em frente (a
- * puxada real se ouve como foi gravada) e o resto da afinação vem da velocidade de leitura.
- * Na troca de marcha o giro cai e a leitura salta para o começo de uma puxada, com o corte.
+ * (som-real-formula1-v10.mp3). As puxadas da gravação viraram 14 loops de giro constante, um a
+ * cada 6% de tom (public/audio/engine-v10-loops.wav, gerados por
+ * assets-src/audio/motor-v10-loops-build.py com Rubber Band): o jogo toca o loop do tom mais
+ * próximo, ajusta a velocidade de leitura (±3%) e cruza o volume com o vizinho. Nada de pular
+ * pela gravação: o som não "trava" na reta nem em marcha alta, onde o giro sobe devagar.
  *
- * Por baixo fica a síntese aditiva calibrada no mesmo V10 (pente de harmônicos k/10 do tom
- * de ignição, medido por FFT): ela cobre o giro baixo/lenta, onde a gravação não chega, a
- * desaceleração e o tempo de carregar o arquivo. Tirar o pé em alta solta estalos no escape.
+ * Por baixo fica a síntese aditiva calibrada no mesmo V10 (pente de harmônicos k/10 do tom de
+ * ignição, medido por FFT): cobre o giro baixo, a desaceleração e o tempo de carregar o arquivo.
+ * Tirar o pé em alta e reduzir marcha na freada soltam papocos no escape (estalo + estouro +
+ * ressonância do escapamento, em rajadas irregulares).
  *
  * Os rivais (BotAudio) usam um loop curto afinado pelo giro, com volume pela distância,
  * abafamento do ar, lado esquerdo/direito e efeito Doppler.
@@ -67,70 +67,33 @@ const MASTER = 0.95; // volume geral do motor (bem alto; o limitador segura os p
  * a ~18.300 rpm).
  */
 const PITCH = 1.525;
-const REC_GRAIN = 0.14;          // duração do grão da gravação (s)
-const REC_HOP = REC_GRAIN / 2;  // Hann com 50% de sobreposição: soma constante, sem pulsar
-const HANN = (() => { const n = 128; const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin((Math.PI * i) / (n - 1)) ** 2; return a; })();
+interface LoopInfo { pitch: number; start: number; dur: number }
 
-interface PitchMap { t: number[]; f: number[]; ok: number[]; hop: number }
-
-/** Escolhe de onde ler cada grão na gravação para soar no tom pedido. */
-export class GrainPicker {
-  private readonly good: number[] = []; // quadros utilizáveis (fora das trocas), ordenados por tom
-  readonly fMin: number; readonly fMax: number;
-  private pos = -1;
-  constructor(private readonly map: PitchMap, private readonly duration: number) {
-    map.ok.forEach((o, i) => { if (o) this.good.push(i); });
-    this.good.sort((a, b) => map.f[a] - map.f[b]);
-    this.fMin = map.f[this.good[0]]; this.fMax = map.f[this.good[this.good.length - 1]];
-  }
-  private pitchAt(t: number): { f: number; ok: boolean } {
-    const i = Math.min(this.map.t.length - 1, Math.max(0, Math.round((t - this.map.t[0]) / this.map.hop)));
-    return { f: this.map.f[i], ok: !!this.map.ok[i] };
-  }
-  /** Posição (s) e velocidade de leitura para soar no tom `target` (Hz de ignição). */
-  next(target: number, random = Math.random): { offset: number; rate: number } {
-    const want = Math.min(this.fMax, Math.max(this.fMin, target));
-    // continuidade: seguir lendo em frente enquanto o tom gravado acompanha o pedido
-    // (a leitura anda de 0,3× a 1,7× o tempo real para acompanhar o ritmo do giro do jogo)
-    if (this.pos >= 0) {
-      let best = -1, bestF = 0, bestD = Infinity;
-      for (let k = 3; k <= 17; k++) {
-        const ahead = this.pos + REC_HOP * k / 10;
-        if (ahead + REC_GRAIN * 2 >= this.duration) break;
-        const p = this.pitchAt(ahead);
-        const d = Math.abs(p.f - want);
-        if (p.ok && d < bestD) { best = ahead; bestF = p.f; bestD = d; }
-      }
-      if (best >= 0 && bestD < want * 0.025) {
-        this.pos = best;
-        return this.result(target, bestF);
-      }
-    }
-    // senão, salta para um trecho com o tom certo (um dos mais próximos, de qualquer puxada)
-    let lo = 0, hi = this.good.length - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (this.map.f[this.good[m]] < want) lo = m + 1; else hi = m; }
-    const k = Math.min(this.good.length - 1, Math.max(0, lo + Math.floor((random() - 0.5) * 6)));
-    const i = this.good[k];
-    this.pos = this.map.t[i];
-    return this.result(target, this.map.f[i]);
-  }
-  private result(target: number, recorded: number) {
-    const rate = target / recorded;
-    const offset = Math.min(this.duration - REC_GRAIN * rate - 0.01, Math.max(0, this.pos - (REC_GRAIN * rate) / 2));
-    return { offset, rate };
-  }
+/**
+ * Pesos dos loops para um tom: só o loop mais próximo, com cruzamento de potência constante
+ * na faixa do meio entre dois vizinhos (cruzar o tempo todo soaria "chorus").
+ */
+export function loopWeights(freq: number, pitches: number[]): number[] {
+  const w = pitches.map(() => 0); const n = pitches.length;
+  if (freq <= pitches[0]) { w[0] = 1; return w; }
+  if (freq >= pitches[n - 1]) { w[n - 1] = 1; return w; }
+  let i = 0; while (freq >= pitches[i + 1]) i++;
+  const u = Math.log(freq / pitches[i]) / Math.log(pitches[i + 1] / pitches[i]);
+  const x = Math.min(1, Math.max(0, (u - 0.3) / 0.4)); const k = x * x * (3 - 2 * x);
+  w[i] = Math.cos((k * Math.PI) / 2); w[i + 1] = Math.sin((k * Math.PI) / 2);
+  return w;
 }
 
-/** Quanto a gravação cobre um tom: inteira a partir de 85% do menor tom gravado, nada abaixo de 68%. */
+/** Quanto a gravação cobre um tom: inteira a partir de 85% do menor loop, nada abaixo de 68%. */
 export function recCoverage(freq: number, fMin: number): number {
   const x = Math.min(1, Math.max(0, (freq - fMin * 0.68) / (fMin * 0.17)));
   return x * x * (3 - 2 * x);
 }
 
-let mapPromise: Promise<PitchMap | null> | null = null;
-function loadMap(): Promise<PitchMap | null> {
-  mapPromise ??= fetch('./audio/engine-v10.json').then((r) => (r.ok ? r.json() as Promise<PitchMap> : null)).catch(() => null);
-  return mapPromise;
+let loopIndex: Promise<LoopInfo[] | null> | null = null;
+function loadLoops(): Promise<LoopInfo[] | null> {
+  loopIndex ??= fetch('./audio/engine-v10-loops.json').then((r) => (r.ok ? r.json() : null)).then((j) => j?.loops ?? null).catch(() => null);
+  return loopIndex;
 }
 
 function saturationCurve(drive: number): Float32Array {
@@ -190,14 +153,8 @@ export class EngineAudio {
   private readonly recCut: GainNode;
   private readonly recGain: GainNode;
   private readonly voiceBus: GainNode;
-  private rec: AudioBuffer | null = null;
-  private recMono: Float32Array | null = null;
-  private lastOff = -1;
-  private lastRate = 1;
-  private picker: GrainPicker | null = null;
-  private nextGrain = 0;
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private freq = 500;
+  private loops: { info: LoopInfo; src: AudioBufferSourceNode; gain: GainNode }[] = [];
+  private readonly popBus: GainNode;
   private readonly voices: OscillatorNode[] = []; // [LO, HI] em 1/10 do tom
   private readonly loGain: GainNode;
   private readonly hiGain: GainNode;
@@ -226,7 +183,7 @@ export class EngineAudio {
   /** Resolve quando a gravação carregou (true) ou falhou (false: fica só a síntese). */
   readonly ready: Promise<boolean>;
 
-  constructor(ctx: BaseAudioContext, volume: number, opts: { manual?: boolean } = {}) {
+  constructor(ctx: BaseAudioContext, volume: number) {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = volume * MASTER;
@@ -311,17 +268,25 @@ export class EngineAudio {
     this.recCut = ctx.createGain(); this.recCut.gain.value = 1;
     this.recGain = ctx.createGain(); this.recGain.gain.value = 0;
     this.recGain.connect(this.recCut).connect(this.tone);
-    this.ready = Promise.all([loadBuffer(ctx, 'v10'), loadMap()]).then(([buf, map]) => {
-      if (this.disposed || !buf || !map) return false;
-      this.rec = buf; this.picker = new GrainPicker(map, buf.duration);
-      const m = new Float32Array(buf.length);
-      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < m.length; i++) m[i] += d[i]; }
-      this.recMono = m;
-      this.nextGrain = ctx.currentTime + 0.05;
-      if (!opts.manual) this.timer = setInterval(() => this.scheduleUntil(this.ctx.currentTime + 0.12), 25);
+    // papocos: saem do escape com um pouco da sala (ecoam no muro/arquibancada)
+    this.popBus = ctx.createGain(); this.popBus.gain.value = 1;
+    const popVerb = ctx.createConvolver(); popVerb.buffer = roomImpulse(ctx, 0.35);
+    const popWet = ctx.createGain(); popWet.gain.value = 0.22;
+    this.popBus.connect(this.master); this.popBus.connect(popVerb).connect(popWet).connect(this.master);
+
+    this.ready = Promise.all([loadBuffer(ctx, 'v10-loops'), loadLoops()]).then(([buf, idx]) => {
+      if (this.disposed || !buf || !idx?.length) return false;
+      this.loops = idx.map((info) => {
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        src.loopStart = info.start; src.loopEnd = info.start + info.dur;
+        const gain = ctx.createGain(); gain.gain.value = 0;
+        src.connect(gain).connect(this.recGain);
+        src.start(ctx.currentTime, info.start + Math.random() * info.dur);
+        this.sources.push(src);
+        return { info, src, gain };
+      });
       return true;
     });
-
   }
 
   private noise(type: BiquadFilterType, freq: number, q: number) {
@@ -334,75 +299,43 @@ export class EngineAudio {
     return g;
   }
 
-  /** "Papoco" no escape: estalo seco + baque grave (combustível queimando no escapamento). */
-  private pop(t: number, strength = 1): void {
-    const a = strength * (0.75 + Math.random() * 0.45);
-    const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 220 + Math.random() * 520; f.Q.value = 0.9;
-    const g = this.ctx.createGain(); g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(1.1 * a, t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.07);
-    src.connect(f).connect(g).connect(this.master);
-    src.start(t, Math.random()); src.stop(t + 0.14);
-    const o = this.ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(95 + Math.random() * 40, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.09);
-    const og = this.ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.9 * a, t + 0.003); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-    o.connect(og).connect(this.master); o.start(t); o.stop(t + 0.13);
-  }
-
-  /** Sequência de papocos ao tirar o pé em alta (mais rápidos no começo, espaçando e diminuindo). */
-  private popBurst(t: number, rpmN: number): void {
-    const n = 3 + Math.round(rpmN * 4);
-    let at = t + 0.02;
-    for (let k = 0; k < n; k++) {
-      this.pop(at, 1 - (k / n) * 0.6);
-      at += 0.045 + Math.random() * 0.06 + k * 0.018;
-    }
-    this.nextPop = at + 0.15;
-  }
-
-  /** Agenda grãos da gravação até `until` (s) com o giro mais recente. */
-  scheduleUntil(until: number): void {
-    if (this.disposed || !this.rec || !this.picker) return;
-    const now = this.ctx.currentTime;
-    if (this.nextGrain < now) this.nextGrain = now + 0.01; // aba voltou do segundo plano
-    while (this.nextGrain < until) {
-      const t = this.nextGrain;
-      const pick = this.picker.next(this.freq);
-      const rate = pick.rate;
-      const offset = this.align(pick.offset, rate);
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.rec; src.playbackRate.value = rate;
-      const g = this.ctx.createGain(); g.gain.value = 0;
-      g.gain.setValueCurveAtTime(HANN, t, REC_GRAIN);
-      src.connect(g).connect(this.recGain);
-      src.start(t, offset, REC_GRAIN * rate + 0.005);
-      src.onended = () => { src.disconnect(); g.disconnect(); };
-      this.lastOff = offset; this.lastRate = rate;
-      this.nextGrain += REC_HOP;
-    }
-  }
-
   /**
-   * Emenda em fase (como no WSOLA): procura, a até ±12 ms de onde o grão deveria começar, o
-   * ponto em que o início dele tem a mesma forma de onda que o fim do grão anterior. Sem isso
-   * os grãos se somam fora de fase e o som "treme" 20 vezes por segundo (aspereza).
+   * Papoco no escape: combustível que sobra explode no escapamento quente. Três camadas:
+   * estalo (ruído agudo de poucos ms), estouro (banda grave-média) e o "tubo" ressoando.
    */
-  private align(offset: number, rate: number): number {
-    const m = this.recMono; if (!m || this.lastOff < 0) return offset;
-    const sr = this.rec!.sampleRate;
-    const nat = Math.round((this.lastOff + REC_HOP * this.lastRate) * sr); // continuação natural
-    const c0 = Math.round(offset * sr);
-    const len = Math.round(REC_HOP * rate * sr * 0.8); const tol = Math.round(0.012 * sr);
-    if (nat < 0 || nat + len >= m.length || c0 - tol < 0 || c0 + tol + len >= m.length) return offset;
-    let best = c0, bestC = -Infinity;
-    for (let lag = -tol; lag <= tol; lag += 2) {
-      const c = c0 + lag; let num = 0, en = 0;
-      for (let i = 0; i < len; i += 4) { const v = m[c + i]; num += v * m[nat + i]; en += v * v; }
-      const score = num / Math.sqrt(en + 1e-9);
-      if (score > bestC) { bestC = score; best = c; }
+  private pop(t: number, strength = 1): void {
+    const a = strength * (0.7 + Math.random() * 0.5);
+    const pan = this.ctx.createStereoPanner(); pan.pan.value = (Math.random() - 0.5) * 0.5; pan.connect(this.popBus);
+    const crack = this.ctx.createBufferSource(); crack.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400 + Math.random() * 1600; hp.Q.value = 0.7;
+    const cg = this.ctx.createGain(); cg.gain.setValueAtTime(0, t);
+    cg.gain.linearRampToValueAtTime(0.75 * a, t + 0.0008);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.012 + Math.random() * 0.014);
+    crack.connect(hp).connect(cg).connect(pan); crack.start(t, Math.random() * 1.5); crack.stop(t + 0.05);
+    const bang = this.ctx.createBufferSource(); bang.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 170 + Math.random() * 230; bp.Q.value = 1.4;
+    const bg = this.ctx.createGain(); bg.gain.setValueAtTime(0, t);
+    bg.gain.linearRampToValueAtTime(1.5 * a, t + 0.002);
+    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.045 + Math.random() * 0.04);
+    bang.connect(bp).connect(bg).connect(pan); bang.start(t, Math.random() * 1.5); bang.stop(t + 0.12);
+    const o = this.ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(110 + Math.random() * 50, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.07);
+    const og = this.ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.55 * a, t + 0.003); og.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(og).connect(pan); o.start(t); o.stop(t + 0.1);
+    setTimeout(() => { try { pan.disconnect(); } catch { /* ignore */ } }, 400);
+  }
+
+  /** Rajada de papocos ao tirar o pé em alta: "pá-pá-prrá" irregular, espaçando e diminuindo. */
+  private popBurst(t: number, rpmN: number): void {
+    const n = 3 + Math.round(rpmN * 5);
+    let at = t + 0.03;
+    for (let k = 0; k < n; k++) {
+      const dbl = Math.random() < 0.3; // às vezes dois estouros colados
+      this.pop(at, 1 - (k / n) * 0.55);
+      if (dbl) this.pop(at + 0.012 + Math.random() * 0.01, 0.6 - (k / n) * 0.3);
+      at += 0.03 + Math.random() * 0.07 + k * 0.022;
     }
-    return best / sr;
+    this.nextPop = at + 0.2;
   }
 
   /** Mesmo envelope de corte na síntese e na gravação. */
@@ -420,10 +353,16 @@ export class EngineAudio {
     const on = throttle > 0.05;
     const rpmN = Math.min(1, Math.max(0, (rpm - 4000) / 8000));
 
-    this.freq = freq;
     // gravação real por cima, síntese por baixo: no pé embaixo a gravação manda; no giro baixo
     // (onde a gravação não chega) e na desaceleração a síntese assume
-    const cover = this.picker ? recCoverage(freq, this.picker.fMin) : 0;
+    const cover = this.loops.length ? recCoverage(freq, this.loops[0].info.pitch) : 0;
+    if (this.loops.length) {
+      const w = loopWeights(freq, this.loops.map((l) => l.info.pitch));
+      this.loops.forEach((l, i) => {
+        l.gain.gain.setTargetAtTime(w[i], t, 0.015);
+        if (w[i] > 0 || l.gain.gain.value > 0.001) l.src.playbackRate.setTargetAtTime(freq / l.info.pitch, t, 0.01);
+      });
+    }
     this.recGain.gain.setTargetAtTime(cover * (on ? 0.62 + 0.38 * throttle : 0.4), t, 0.04);
     this.voiceBus.gain.setTargetAtTime(0.5 * (1 - cover * (on ? 0.8 : 0.45)), t, 0.04);
     const base = freq * 0.1;
@@ -461,21 +400,23 @@ export class EngineAudio {
       this.cutAll((p) => p.setValueAtTime(0.12, t));
       this.cutAll((p) => p.linearRampToValueAtTime(1.15, t + 0.07));
       this.cutAll((p) => p.linearRampToValueAtTime(1, t + 0.16));
-      this.pop(t + 0.005);
+      if (Math.random() < 0.5) this.pop(t + 0.005, 0.45);
     }
     // redução de marcha na freada: o giro sobe de uma vez sem pé (blip do câmbio) + papoco
     if (throttle < 0.05 && rawRpm - this.lastRpm > 700) {
       this.cutAll((p) => p.cancelScheduledValues(t));
       this.cutAll((p) => p.setValueAtTime(1.35, t)); this.cutAll((p) => p.linearRampToValueAtTime(1, t + 0.09));
-      this.pop(t + 0.01, 0.9); this.pop(t + 0.06 + Math.random() * 0.03, 0.6);
-      this.nextPop = t + 0.1;
+      const n = 2 + Math.floor(Math.random() * 3); let at = t + 0.015;
+      for (let k = 0; k < n; k++) { this.pop(at, 0.95 - k * 0.15); at += 0.035 + Math.random() * 0.05; }
+      this.nextPop = at + 0.08;
     }
     // estalos ao tirar o pé em alta rotação
     if (throttle < 0.05 && rpm > 7000) {
       if (this.lastThrottle > 0.4) this.popBurst(t, rpmN);              // tirou o pé: rajada de papocos
       else if (t >= this.nextPop) {                                      // segue desacelerando: estalos esparsos
-        this.pop(t + Math.random() * 0.03, 0.4 + 0.3 * rpmN);
-        this.nextPop = t + 0.2 + Math.random() * 0.45;
+        this.pop(t + Math.random() * 0.03, 0.35 + 0.35 * rpmN);
+        if (Math.random() < 0.35) this.pop(t + 0.05 + Math.random() * 0.03, 0.3);
+        this.nextPop = t + 0.14 + Math.random() * 0.4;
       }
     }
     this.lastRpm = rawRpm; this.lastThrottle = throttle;
@@ -508,7 +449,6 @@ export class EngineAudio {
 
   dispose(): void {
     this.disposed = true;
-    if (this.timer) clearInterval(this.timer);
     this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     const sources = this.sources.slice();
     setTimeout(() => { for (const s of sources) { try { s.stop(); s.disconnect(); } catch { /* ignore */ } } this.master.disconnect(); }, 200);
