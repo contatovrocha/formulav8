@@ -2182,7 +2182,7 @@ export class RaceScene {
     if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
     const shD = [70, 45, 30, 0][this.detailCut];
     const sh = b.shadow && d2 < shD * shD;
-    if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
+    if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.shadowProxy) o.castShadow = sh; }); }
     b.label.visible = d2 < 140 * 140 && d2 > 16;
   }
 
