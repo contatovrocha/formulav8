@@ -13,6 +13,7 @@ import { humansReady } from './humans';
 import { GridCrew, GRID_INTRO_TIME } from './gridCrew';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
+import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
@@ -65,6 +66,10 @@ export interface Opponent {
   pace: number;
   /** Constância (± por volta); padrão 0,01. */
   spread?: number;
+  /** Déficit da equipe e do piloto (% da volta) e deslocamento da dificuldade: viram carro e piloto físicos. */
+  teamGap?: number;
+  driverGap?: number;
+  difficulty?: number;
 }
 
 export interface SessionConfig {
@@ -152,7 +157,7 @@ export interface RaceSceneOptions {
 const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
 
-interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number }
+interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number; ai: AIDriver | null; aAlong: number }
 /** Carro no resolvedor de contato: corpo rígido + base para devolver a velocidade (frente/lado). */
 interface CarRef { body: Body2D; fwd: Vec2; left: Vec2; tan: Vec2; bot: BotView | null; dmg: CarDamage }
 /** Último impacto (painel de conferência com ?debug). */
@@ -168,6 +173,10 @@ export class RaceScene {
   private readonly track: Track;
   private readonly timer = new LapTimer(24, 1.0);
   private readonly field: Field;
+  /** pista para a física dos rivais (linha de curvatura mínima) e perfis por carro */
+  private readonly path: PathData;
+  private readonly lineCurv: number[];
+  private readonly profiles = new Map<string, number[]>();
   private readonly player: FieldCar;
   private readonly bots: BotView[] = [];
   private readonly extras: { dispose: () => void }[] = [];
@@ -346,6 +355,10 @@ export class RaceScene {
     const profile = speedProfile(curv, this.step, lineParams);
     const line = racingLine(curv, lineParams);
     this.field = new Field({ length: this.track.length, step: this.step, profile, line, laps: this.session.kind === 'race' ? this.session.laps : null });
+    this.path = makePath(this.track.samples.map((s) => ({ x: s.pos.x, z: s.pos.z, tan: s.tan, left: s.left, curv: s.curv, corner: s.corner, wallL: s.wallL, wallR: s.wallR })),
+      this.track.startIndex, this.track.length, line, { halfWidth: HALF_WIDTH, kerbWidth: KERB_WIDTH, gravelFrom: GRAVEL_FROM, gravelTo: GRAVEL_TO });
+    this.path.line = optimalLine(this.path);
+    this.lineCurv = lineCurvature(this.path);
 
     this.car = new CarModel(opts.look, { tyre: (this.session.setup ?? DEFAULT_SETUP).tyre, perWheel: true });
     this.mirrors = new RearMirrors(this.car, mobile);
@@ -1013,6 +1026,16 @@ export class RaceScene {
       const car = makeCar(op.id, false, dist, lateral, op.pace, op.spread);
       if (this.session.kind !== 'race') car.speed = profile[this.field.sampleAt(dist)] * op.pace;
       this.field.cars.push(car);
+      // carro físico: o mesmo FormulaVehicle do jogador, com a aderência/arrasto da equipe e um piloto virtual
+      const spec = teamCar(op.teamGap ?? 0);
+      const pk = spec.grip.toFixed(4);
+      let prof = this.profiles.get(pk);
+      if (!prof) { prof = carProfile(this.lineCurv, this.step, spec, this.wet); this.profiles.set(pk, prof); }
+      const margin = op.driverGap !== undefined ? driverMargin(op.driverGap, op.difficulty ?? 0) : 1 - (0.958 - op.pace) * 1.5;
+      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 });
+      if (this.session.kind !== 'race') car.speed = prof[this.field.sampleAt(dist)] * margin * 0.97;
+      ai.place(dist, lateral, car.speed);
+      car.external = true;
       // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)
       // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
       const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
@@ -1029,7 +1052,7 @@ export class RaceScene {
       baked.group.add(contactShadow());
       this.scene.add(baked.group);
       baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
-      this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0 });
+      this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0, ai, aAlong: ai.along });
     });
   }
 
@@ -1286,7 +1309,9 @@ export class RaceScene {
     this.field.track(this.player, prevDist, this.simTime);
     if (this.timer.bestLap !== null) this.player.bestLap = this.timer.bestLap;
     this.field.step(dt, this.simTime, this.phase === 'racing' || this.phase === 'finished');
+    this.stepBots(dt);
     for (const b of this.bots) {
+      if (b.ai) continue;
       if (Math.abs(b.knock) > 0.01) {
         b.car.lateral = THREE.MathUtils.clamp(b.car.lateral + b.knock * dt, -6.2, 6.2);
         b.knock -= Math.sign(b.knock) * Math.min(Math.abs(b.knock), 10 * dt);
@@ -1297,6 +1322,55 @@ export class RaceScene {
       }
     }
     this.checkSessionEnd();
+  }
+
+  /**
+   * Rivais físicos: cada um decide a faixa (linha, ultrapassagem, espaço para o vizinho), sente o
+   * vácuo/ar sujo, a subida/descida e a gravidade, o dano do carro, e anda pela física (AIDriver).
+   */
+  private stepBots(dt: number): void {
+    const running = this.phase === 'racing' || this.phase === 'finished';
+    const L = this.track.length; const lapped = this.session.kind !== 'race';
+    const cars = this.field.cars; const g = this.gravity;
+    const startD = this.track.samples[this.track.startIndex].dist;
+    for (const b of this.bots) {
+      const ai = b.ai; if (!ai) continue;
+      const car = b.car; const idx = ai.index;
+      const lane = laneChoice(car, cars, this.path.line[idx], L, lapped, ai.profile[idx] * ai.traits.margin, dt);
+      const v = ai.state.speed;
+      const env: Partial<SurfaceEnv> = { extraDrag: 0 };
+      // vácuo (menos arrasto atrás de outro carro na reta) e ar sujo (menos aderência colado na curva)
+      if (running && lane.gap < 30 && v > 25) {
+        const f = 1 - lane.gap / 30;
+        if (this.path.corner[idx]) env.grip = 1 - 0.07 * f; else env.dragMul = 1 - 0.35 * f;
+      }
+      // relevo: gravidade freia na subida e empurra na descida; vale comprime, crista alivia
+      const el = this.track.elevAt(car.dist + startD);
+      env.extraDrag! += g * el.grade * Math.sign(v || 1);
+      env.slopeCos = 1 / Math.sqrt(1 + el.grade * el.grade);
+      env.compression = THREE.MathUtils.clamp((el.vc * v * v) / g, -0.6, 0.8);
+      if (b.airY > 0.04) env.grip = (env.grip ?? 1) * 0.05; // no ar: pneu sem chão
+      const D = b.dmg;
+      if (D.any) ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired };
+      ai.step(dt, { running, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
+      // distância contínua (posição, voltas, checkpoints)
+      let da = ai.along - b.aAlong;
+      if (da > L / 2) da -= L; else if (da < -L / 2) da += L;
+      b.aAlong = ai.along;
+      const prev = car.dist;
+      car.dist += da; car.lateral = ai.lateral; car.speed = ai.state.speed;
+      this.field.track(car, prev, this.simTime);
+      // raspou/bateu no guard-rail: dano pela energia de esmagamento e faísca
+      const vn = ai.tel.wall;
+      if (vn > 2) {
+        const E = 0.5 * EVO26.vehicle.mass * vn * vn;
+        const res = D.hit({ zone: ai.tel.wallSide > 0 ? 'sideL' : 'sideR', energy: E });
+        if (res.changes.length) this.refreshDamage(b);
+        if (vn > 6) ai.assistOff = 1.2;
+        const s = ai.state;
+        this.sparkAt({ x: s.x + this.path.lx[ai.index] * ai.tel.wallSide * 0.95, z: s.z + this.path.lz[ai.index] * ai.tel.wallSide * 0.95 }, Math.min(150, 10 + E / 300), { x: s.x, z: s.z, heading: 0, vx: 0, vz: 0, w: 0, m: 1, I: 1 });
+      }
+    }
   }
 
   /** Depois da bandeirada: o carro segue a pista devagar sozinho. */
@@ -1403,6 +1477,14 @@ export class RaceScene {
   }
 
   private botRef(b: BotView): CarRef {
+    if (b.ai) {
+      const st = b.ai.state; const h = st.heading; const f = forwardOf(h);
+      const vy = st.vy ?? 0; const rx = -Math.cos(h), rz = Math.sin(h); const i = b.ai.index;
+      return {
+        body: { x: st.x, z: st.z, heading: h, vx: f.x * st.speed + rx * vy, vz: f.z * st.speed + rz * vy, w: -(st.yawRate ?? 0), m: EVO26.vehicle.mass, I: EVO26.chassis.yawInertia, outline: damagedOutline(b.dmg.level.wingFL < 1, b.dmg.level.wingFR < 1) },
+        fwd: f, left: { x: this.path.lx[i], z: this.path.lz[i] }, tan: { x: this.path.tx[i], z: this.path.tz[i] }, bot: b, dmg: b.dmg,
+      };
+    }
     const p = this.samplePose(b.car.dist, b.car.lateral);
     const tan = forwardOf(p.heading); const left = leftOf(p.heading);
     return {
@@ -1423,6 +1505,13 @@ export class RaceScene {
       this.applyImpulse(this.state, dv.x, dv.z, -dw); void dS; void dK;
       this.state.x += sep.x; this.state.z += sep.z;
       this.player.dist += along; this.along += along;
+    } else if (c.bot.ai) {
+      // rival físico: o impulso vira velocidade e giro do carro dele; quem segura depois são os pneus
+      const ai = c.bot.ai;
+      this.applyImpulse(ai.state, dv.x, dv.z, -dw);
+      ai.state.x += sep.x; ai.state.z += sep.z; ai.prev.x += sep.x; ai.prev.z += sep.z;
+      if (Math.hypot(dv.x, dv.z) > 1.5 || Math.abs(dw) > 0.3) ai.assistOff = Math.max(ai.assistOff, 1.2);
+      void dS; void dK;
     } else {
       const b = c.bot;
       b.car.speed = Math.max(0, b.car.speed + dS); b.knock += dK; b.yawV += dw;
@@ -1606,7 +1695,7 @@ export class RaceScene {
     for (const b of this.bots) {
       b.dmg.step(dt);
       if (b.dmg.any) {
-        b.car.pace = b.basePace * b.dmg.paceMul;
+        if (!b.ai) b.car.pace = b.basePace * b.dmg.paceMul;
         if (refreshLeaks && Object.values(b.dmg.leak).some((x) => x > 0)) this.refreshDamage(b);
       }
       if (b.airY > 0) {
@@ -1616,8 +1705,8 @@ export class RaceScene {
           if (vy > 2) { const E = 0.5 * EVO26.vehicle.mass * vy * vy; if (b.dmg.hit({ zone: 'floor', energy: E }).changes.length) this.refreshDamage(b); }
         }
       }
-      // rival empurrado contra o guard-rail
-      if (Math.abs(b.knock) > 1.5) {
+      // rival empurrado contra o guard-rail (rivais físicos: o próprio AIDriver bate no muro)
+      if (!b.ai && Math.abs(b.knock) > 1.5) {
         const L = this.track.length; const d = ((b.car.dist % L) + L) % L;
         const sm = this.track.samples[(Math.floor(d / this.step) + this.track.startIndex) % this.n];
         const lim = Math.sign(b.car.lateral) > 0 ? sm.wallL - 1.0 : -(sm.wallR - 1.0);
@@ -1689,6 +1778,7 @@ export class RaceScene {
     const setBot = (gap: number, lat: number, speed: number, knock = 0) => {
       b.car.dist = this.player.dist + gap; b.car.lateral = lat; b.car.speed = speed; b.knock = knock; b.yaw = 0; b.yawV = 0;
       b.pDist = b.car.dist; b.pLat = lat;
+      if (b.ai) { b.ai.place(b.car.dist, lat, speed); b.aAlong = b.ai.along; if (knock) { const l = leftOf(b.ai.state.heading); this.applyImpulse(b.ai.state, l.x * knock, l.z * knock, 0); } }
     };
     const lat0 = 0;
     if (kind === 'traseira') { setPlayer(lat0, v + 20); setBot(10, lat0, v); }
@@ -1702,7 +1792,7 @@ export class RaceScene {
       o.dmg.reset(); o.looks.forEach((l) => l.reset()); o.airY = o.airVy = 0;
       setPlayer(lat0, v);
       setBot(20, lat0 - 0.5, v + 25);
-      o.car.dist = this.player.dist + 29.5; o.car.lateral = lat0 - 0.5 + 0.7; o.car.speed = v; o.knock = 0; o.yaw = 0; o.yawV = 0; o.pDist = o.car.dist; o.pLat = o.car.lateral;
+      o.car.dist = this.player.dist + 29.5; o.car.lateral = lat0 - 0.5 + 0.7; o.car.speed = v; o.knock = 0; o.yaw = 0; o.yawV = 0; o.pDist = o.car.dist; o.pLat = o.car.lateral; if (o.ai) { o.ai.place(o.car.dist, o.car.lateral, v); o.aAlong = o.ai.along; }
     }
     else if (kind === 'saida') {
       // encostado no muro esquerdo, devagar, para conferir que acelera virando de volta para a pista
@@ -2061,6 +2151,36 @@ export class RaceScene {
     this.heli.follow(t.group.position, t.group.rotation.y, dt, this.simTime);
   }
 
+  /** Desenha um rival físico na posição/direção da física (interpolada entre passos). */
+  private placeBotPhys(b: BotView, ai: AIDriver, alpha: number, frameDt: number, camPos: THREE.Vector3): void {
+    const s = ai.state, pv = ai.prev;
+    const jump = Math.abs(s.x - pv.x) + Math.abs(s.z - pv.z) > 8;
+    const x = jump ? s.x : pv.x + (s.x - pv.x) * alpha;
+    const z = jump ? s.z : pv.z + (s.z - pv.z) * alpha;
+    let dh = s.heading - pv.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    const h = jump ? s.heading : pv.heading + dh * alpha;
+    const be = this.track.elevAt(b.car.dist + this.track.samples[this.track.startIndex].dist);
+    const bv = Math.abs(s.speed);
+    const bDefl = 0.0067 + (0.0052 * bv * bv * 200) / 330000;
+    const life = { soft: 55000, mid: 80000, hard: 110000, inter: 45000, wet: 35000 }[b.compound];
+    const bWear = Math.min(1, Math.max(0, b.car.dist) / life);
+    for (const t of b.tyres) { t.spin(0, this.paused ? 0 : (bv / 0.357) * frameDt); t.setState(0, bDefl, bWear, 0, 0); }
+    b.group.position.set(x, be.y - bDefl + b.airY, z);
+    // arfagem na freada/aceleração e rolagem na curva (transferência de carga), pequenas como num fórmula
+    const ax = (ai.tel.throttle - ai.tel.brake * 3) * 0.004;
+    const roll = THREE.MathUtils.clamp(-(s.yawRate ?? 0) * s.speed * 0.0009, -0.03, 0.03);
+    b.group.rotation.set(-Math.atan(be.grade) - ax, h, roll);
+    const d2 = (x - camPos.x) ** 2 + (z - camPos.z) ** 2;
+    const far = (this.mobile ? [420, 330, 260, 200] : [900, 600, 420, 300])[this.detailCut];
+    b.group.visible = d2 < far * far;
+    const nearG = b.group.userData.near as THREE.Group | null;
+    if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
+    const shD = [70, 45, 30, 0][this.detailCut];
+    const sh = b.shadow && d2 < shD * shD;
+    if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
+    b.label.visible = d2 < 140 * 140 && d2 > 16;
+  }
+
   /** Mensagem do engenheiro: voz (se houver áudio) + legenda. `every` = intervalo mínimo por tipo (s). */
   private say(key: string, text: string, priority = false, every = 1e9): void {
     const last = this.said.get(key);
@@ -2153,6 +2273,7 @@ export class RaceScene {
 
     const camPos = this.camera.position;
     for (const b of this.bots) {
+      if (b.ai) { this.placeBotPhys(b, b.ai, alpha, frameDt, camPos); continue; }
       const jump = Math.abs(b.car.dist - b.pDist) > 30;
       const dist = jump ? b.car.dist : b.pDist + (b.car.dist - b.pDist) * alpha;
       const lat = jump ? b.car.lateral : b.pLat + (b.car.lateral - b.pLat) * alpha;
