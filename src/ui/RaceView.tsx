@@ -41,6 +41,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
   const [steerMode, setSteerMode] = useState<'wheel' | 'tilt'>('wheel');
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
   const cams: CameraMode[] = ['onboard', 'tcam', 'chase', 'tv', 'cockpit'];
@@ -57,7 +58,12 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
     // carroceria do Blender carregada antes de montar a cena (cai no procedural se falhar)
     // se algo falhar (ou travar) no carregamento, mostra o motivo em vez de ficar no "carregando" para sempre
     const slow = setTimeout(() => { if (alive && !raceRef.current) setLoadError('O carregamento está demorando mais que o normal.'); }, 60000);
-    void Promise.all([import('../game/RaceScene'), import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))], mobileDevice() ? [look.model].filter((x): x is string => !!x) : undefined)), import('../game/Scenery').then((m) => m.loadProps()), import('../game/people').then((m) => m.loadPeople()), import('../game/humans').then((m) => m.loadHumans())]).then(([{ RaceScene: Scene }]) => {
+    // barra de progresso de verdade: arquivos (até 40%), montagem da pista (45%), rivais/shaders (até 100%)
+    let done = 0;
+    const step = <T,>(pr: Promise<T>): Promise<T> => pr.then((v) => { done++; if (alive) setProgress(0.4 * done / 5); return v; });
+    void Promise.all([step(import('../game/RaceScene')), step(import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))], mobileDevice() ? [look.model].filter((x): x is string => !!x) : undefined))), step(import('../game/Scenery').then((m) => m.loadProps())), step(import('../game/people').then((m) => m.loadPeople())), step(import('../game/humans').then((m) => m.loadHumans()))]).then(async ([{ RaceScene: Scene }]) => {
+      if (!alive || !mountRef.current) return;
+      await new Promise((r) => requestAnimationFrame(r));
       if (!alive || !mountRef.current) return;
       const game = new Scene(mountRef.current, {
         look, bestLap, session, quality: settings.quality, audio, volume: settings.volume, title,
@@ -74,6 +80,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       game.setCameraMode(camRef.current);
       raceRef.current = game;
       setMap(game.minimap());
+      setProgress(0.45);
+      await game.ready((k) => { if (alive) setProgress(0.45 + 0.55 * k); });
+      if (!alive) return;
       setLoading(false);
       setLoadError(null);
     }).catch((e: unknown) => {
@@ -117,7 +126,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       <RefOverlay />
       {loading && <div className="loading"><V8Mark size={64} /><i />{loadError
         ? <div className="load-error"><b>Não foi possível abrir a corrida</b><p>{loadError}</p><div><button onClick={() => location.reload()}>TENTAR DE NOVO</button><button onClick={onExit}>VOLTAR</button></div></div>
-        : <small>CARREGANDO</small>}</div>}
+        : <><small>CARREGANDO</small><b className="load-bar"><b style={{ width: `${Math.round(progress * 100)}%` }} /></b></>}</div>}
 
       {!inIntro && (
         <>

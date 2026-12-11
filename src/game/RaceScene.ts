@@ -185,6 +185,8 @@ export class RaceScene {
   private slowWindows = 0;
   private fastWindows = 0;
   private resCeiling = 9;
+  /** Degraus de economia longe da câmera (0 = completo). */
+  private detailCut = 0;
   private pixelRatio = 1;
   private fpsTime = 0;
   private fpsFrames = 0;
@@ -359,11 +361,11 @@ export class RaceScene {
     // o que engasgava aceleração e som); só o tone mapping AgX, que é de graça
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite && !mobile, true);
     if (this.session.night) this.postfx.setBloom(LOOK.render.bloom.strength * 1.8); // refletores e discos brilham mais no escuro
-    if (this.session.kind !== 'practice') this.spawnBots(lite, profile);
+    this.pending = { lite, profile }; // rivais, mecânicos e shaders entram em ready(), em etapas
     if (this.session.brakeArrows) this.buildArrows(profile, line);
     this.placePlayer();
 
-    if (this.session.kind === 'race') { this.phase = 'intro'; this.buildCrew(); }
+    if (this.session.kind === 'race') this.phase = 'intro';
     else this.phase = 'racing'; // classificação e treino livre: sem procedimento de largada
 
     this.input.onKey = (key) => {
@@ -376,7 +378,55 @@ export class RaceScene {
     this.input.attach();
     this.resize();
     window.addEventListener('resize', this.resize);
-    this.warmUp();
+  }
+
+  private pending: { lite: boolean; profile: number[] } | null = null;
+
+  /**
+   * Segunda metade da montagem, fatiada: entre uma etapa e outra devolve a vez ao navegador
+   * (a tela de carregamento segue animada e a barra anda), em vez de travar tudo de uma vez.
+   * `onProgress` recebe de 0 a 1.
+   */
+  async ready(onProgress: (k: number) => void = () => undefined): Promise<void> {
+    const tick = () => new Promise<void>((res) => requestAnimationFrame(() => res()));
+    const p = this.pending; this.pending = null;
+    if (!p) return;
+    const ops = this.session.kind !== 'practice' ? this.session.opponents.length : 0;
+    // rivais: dois por vez
+    if (ops) for (let i = 0; i < ops; i += 2) {
+      if (this.disposed) return;
+      this.spawnBots(p.lite, p.profile, i, Math.min(ops, i + 2));
+      onProgress(0.6 * (i + 2) / ops);
+      await tick();
+    }
+    if (this.disposed) return;
+    if (this.session.kind === 'race') this.buildCrew();
+    onProgress(0.65); await tick();
+    // shaders, texturas e malhas na placa de vídeo: um pedaço da cena por vez (desenhado numa
+    // textura minúscula, com os outros pedaços escondidos), para o 1º quadro da corrida não travar
+    // grupos grandes (cenário com ~150 peças) entram peça por peça, senão viravam um pedaço de vários segundos
+    const parts: THREE.Object3D[] = [];
+    for (const c of this.scene.children) { if (c.children.length > 12 && !(c as THREE.Mesh).isMesh) parts.push(...c.children); else parts.push(c); }
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    const vis = parts.map((o) => o.visible);
+    const autoShadow = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    for (let i = 0; i < parts.length; i++) {
+      if (this.disposed) break;
+      this.warmUp(parts[i], false);
+      const culled: THREE.Object3D[] = [];
+      parts[i].traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+      parts.forEach((o, j) => { o.visible = j === i ? true : (o as THREE.Light).isLight === true && vis[j]; });
+      try { this.renderer.setRenderTarget(rt); this.renderer.render(this.scene, this.camera); } catch { /* segue */ }
+      this.renderer.setRenderTarget(null);
+      for (const o of culled) o.frustumCulled = true;
+      if (i % 8 === 7) { parts.forEach((o, j) => { o.visible = vis[j]; }); onProgress(0.65 + 0.35 * (i + 1) / parts.length); await tick(); }
+    }
+    parts.forEach((o, j) => { o.visible = vis[j]; });
+    this.renderer.shadowMap.autoUpdate = autoShadow;
+    rt.dispose();
+    onProgress(1);
+    if (this.disposed) return;
     this.renderer.setAnimationLoop(this.render);
   }
 
@@ -385,7 +435,7 @@ export class RaceScene {
    * cada coisa nova que entrava na tela (rivais, cockpit, peças) compilava na hora e o jogo dava
    * aquelas travadas de meio segundo.
    */
-  private warmUp(root: THREE.Object3D = this.scene): void {
+  private warmUp(root: THREE.Object3D = this.scene, _whole = true): void {
     const hidden: THREE.Object3D[] = [];
     root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     try {
@@ -394,8 +444,8 @@ export class RaceScene {
       // (no PC tudo passa pela textura; no celular a tela e os retrovisores usam as duas)
       const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
       const prev = this.renderer.getRenderTarget();
-      this.renderer.setRenderTarget(rt); this.renderer.compile(this.scene, this.camera);
-      if (this.mobile) { this.renderer.setRenderTarget(null); this.renderer.compile(this.scene, this.camera); }
+      this.renderer.setRenderTarget(rt); this.renderer.compile(root, this.camera, this.scene);
+      if (this.mobile) { this.renderer.setRenderTarget(null); this.renderer.compile(root, this.camera, this.scene); }
       this.renderer.setRenderTarget(prev);
       rt.dispose();
       const seen = new Set<THREE.Texture>();
@@ -948,10 +998,11 @@ export class RaceScene {
     return s;
   }
 
-  private spawnBots(lite: boolean, profile: number[]): void {
+  private spawnBots(lite: boolean, profile: number[], from = 0, to = this.session.opponents.length): void {
     const L = this.track.length;
     const ops = this.session.opponents;
     ops.forEach((op, i) => {
+      if (i < from || i >= to) return;
       let dist: number; let lateral: number;
       if (this.session.kind === 'race') {
         const slot = Math.max(0, this.session.grid.indexOf(op.id));
@@ -1044,7 +1095,11 @@ export class RaceScene {
     // só baixa depois de duas janelas lentas seguidas (um engasgo de carregamento não derruba a nitidez)
     this.slowWindows = fps < 48 ? this.slowWindows + 1 : 0;
     this.fastWindows = fps > 57 ? this.fastWindows + 1 : 0;
-    if (this.slowWindows >= 2) {
+    if (this.slowWindows >= 2 && this.pixelRatio <= this.minPixelRatio && this.detailCut < 3) {
+      // nitidez já no piso e ainda pesado: corta o que está LONGE (sombra e alcance dos rivais
+      // distantes), nunca o carro do jogador nem o cockpit
+      this.detailCut++; this.slowWindows = 0;
+    } else if (this.slowWindows >= 2) {
       next = Math.max(this.minPixelRatio, this.pixelRatio - 0.25); this.slowWindows = 0;
       // não volta mais ao nível que pesou: antes subia e descia sem parar, e cada troca de
       // resolução realoca a tela (um tranco a cada poucos segundos)
@@ -2116,10 +2171,12 @@ export class RaceScene {
       b.group.rotation.x = -Math.atan(be.grade);
       b.group.rotation.y = p.heading + Math.atan2(b.latVel, Math.max(b.car.speed, 5)) + b.yaw;
       const d2 = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
-      b.group.visible = d2 < (this.mobile ? 420 * 420 : 900 * 900); // celular: rival muito longe (pontinho na névoa) não é desenhado
+      const far = (this.mobile ? [420, 330, 260, 200] : [900, 600, 420, 300])[this.detailCut];
+      b.group.visible = d2 < far * far; // rival muito longe (pontinho na névoa) não é desenhado; mais perto se o aparelho apertar
       const nearG = b.group.userData.near as THREE.Group | null;
       if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
-      const sh = b.shadow && d2 < 70 * 70; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
+      const shD = [70, 45, 30, 0][this.detailCut];
+      const sh = b.shadow && d2 < shD * shD; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
       if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
       b.label.visible = d2 < 140 * 140 && d2 > 16;
     }
