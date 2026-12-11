@@ -6,7 +6,7 @@ import { InputController } from './InputController';
 import { DEFAULT_SETUP, FormulaVehicle, setupCoefficients, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SurfaceEnv, VehicleState } from '../simulation/types';
 import { GRAVEL_FROM, GRAVEL_TO, HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } from './Track';
-import { CarModel, bakedCar, type CarLook } from './CarModel';
+import { CarModel, bakedCar, SHADOW_PROXY_LAYER, type CarLook } from './CarModel';
 import { makeFigure } from './Figure';
 import { makeDriver, peopleReady } from './people';
 import { humansReady } from './humans';
@@ -312,7 +312,10 @@ export class RaceScene {
     const lite = opts.quality === 'leve';
     this.session = opts.session;
     this.wet = !!this.session.wet;
-    this.renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance', stencil: false });
+    // PC: o pós-processamento já desenha numa tela com MSAA; a tela final só recebe a imagem pronta,
+    // então o antialias dela era uma segunda tela cheia multiamostrada à toa (pesava em retina)
+    const mobileUA = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !lite && mobileUA, powerPreference: 'high-performance', stencil: false });
     this.track = new Track(lite, this.session.layout, this.wet);
     this.n = this.track.samples.length;
     this.step = this.track.length / this.n;
@@ -359,7 +362,8 @@ export class RaceScene {
     this.car.addContactShadow();
     // celular: sem pós-processamento (bloom/gradação custam vários passes de tela cheia e derrubavam o fps,
     // o que engasgava aceleração e som); só o tone mapping AgX, que é de graça
-    this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite && !mobile, true);
+    // MSAA 4× numa tela retina 2× eram 16 amostras por ponto da tela: 2× já some com o serrilhado
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, !lite && !mobile, this.pixelRatio >= 1.5 ? 2 : 4);
     if (this.session.night) this.postfx.setBloom(LOOK.render.bloom.strength * 1.8); // refletores e discos brilham mais no escuro
     this.pending = { lite, profile }; // rivais, mecânicos e shaders entram em ready(), em etapas
     if (this.session.brakeArrows) this.buildArrows(profile, line);
@@ -828,6 +832,7 @@ export class RaceScene {
     if (night) this.track.setDusk(1);
     if (night && this.wet) this.scene.fog = new THREE.Fog(0x070a10, 70, 520);
     this.sun.castShadow = true;
+    this.sun.shadow.camera.layers.enable(SHADOW_PROXY_LAYER); // silhueta única dos rivais (só na sombra)
     const shadowSize = lite || this.mobile ? 1024 : 2048;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const sc = this.sun.shadow.camera;
@@ -2177,7 +2182,7 @@ export class RaceScene {
       if (nearG) { const close = d2 < 60 * 60; nearG.visible = close; (b.group.userData.far as THREE.Group).visible = !close; }
       const shD = [70, 45, 30, 0][this.detailCut];
       const sh = b.shadow && d2 < shD * shD; // sombra só dos rivais perto (fora da área de sombra não aparece mesmo)
-      if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = sh; }); }
+      if (sh !== b.group.userData.sh) { b.group.userData.sh = sh; b.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.shadowProxy) o.castShadow = sh; }); }
       b.label.visible = d2 < 140 * 140 && d2 > 16;
     }
 

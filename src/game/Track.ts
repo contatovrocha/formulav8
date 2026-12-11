@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyReal } from './realAssets';
+import { mergeStaticByMaterial } from './drawCalls';
 import { applyPbr } from './visual';
 import { BRANDS, boardTexture, brandTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
@@ -311,7 +313,7 @@ export class Track {
     // asfalto fotografado (Poly Haven): 14,4 m de largura em ~6 placas de 2,4 m; rugosidade da foto
     applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : new THREE.Color(5.5, 6.0, 5.95) }); // a foto do Poly Haven é marrom (66/59/53): tinta que neutraliza para o cinza claro de pista em uso (referência onboard de Monza)
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
-    if (this.wet) { asphaltMat.color.setHex(0x3c4148); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.75; asphaltMat.normalScale.set(0.35, 0.35); }
+    if (this.wet) { asphaltMat.color.setHex(0x2a2e33); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.5; asphaltMat.normalScale.set(0.35, 0.35); }
     this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
     const line = racingLine(this.samples.map((q) => q.curv), { ...DEFAULT_LINE, halfWidth: HALF_WIDTH - 1.6 });
@@ -487,6 +489,7 @@ export class Track {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2d8, emissiveIntensity: 0.6 }));
       lamp.position.set(baseX - 25.5, 24, -30 + k * 50); lamp.rotation.y = Math.PI / 2; area.add(lamp);
     }
+    mergeStaticByMaterial(area); // ~130 peças soltas → algumas malhas por material
   }
 
   private buildTrees(): void {
@@ -637,6 +640,16 @@ export class Track {
     const frame = new THREE.MeshStandardMaterial({ color: 0x1b1f26, metalness: 0.5, roughness: 0.5 });
     const mats = BRANDS.map((b) => new THREE.MeshStandardMaterial({ map: boardTexture(b), roughness: 0.5, emissive: 0xffffff, emissiveMap: boardTexture(b), emissiveIntensity: 0.3 }));
     const geo = new THREE.BoxGeometry(7, 1.5, 0.12);
+    // cada face da caixa como geometria própria (para juntar as placas por material)
+    const faces = geo.groups.map((gr) => {
+      const f = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'uv']) f.setAttribute(name, geo.attributes[name]);
+      f.setIndex(Array.from(geo.index!.array.slice(gr.start, gr.start + gr.count)));
+      return f.toNonIndexed();
+    });
+    const boxFace = (i: number) => faces[i];
+    const frameParts: THREE.BufferGeometry[] = []; const artParts: THREE.BufferGeometry[][] = mats.map(() => []);
+    const mtx = new THREE.Matrix4(), tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     let k = 0; let placed = 0;
     const every = Math.max(1, Math.round(20 / (this.length / n)));
     for (let i = 0; i < n && placed < (this.lite ? 40 : 140); i += every) {
@@ -644,13 +657,22 @@ export class Track {
       if (Math.abs(s.curv) > 1 / 300) continue;
       for (const side of [1, -1]) {
         const off = side > 0 ? s.wallL + 0.45 : -(s.wallR + 0.45);
-        const m = mats[k++ % mats.length];
-        const b = new THREE.Mesh(geo, [frame, frame, frame, frame, side > 0 ? frame : m, side > 0 ? m : frame]);
-        b.position.set(s.pos.x + s.left.x * off, s.pos.y + 1.75, s.pos.z + s.left.z * off);
-        b.rotation.y = Math.atan2(s.left.x, s.left.z);
-        this.group.add(b); placed++;
+        const mi = k++ % mats.length;
+        mtx.compose(tmpP.set(s.pos.x + s.left.x * off, s.pos.y + 1.75, s.pos.z + s.left.z * off), tmpQ.setFromAxisAngle(up, Math.atan2(s.left.x, s.left.z)), one);
+        const art = side > 0 ? 5 : 4; // face +z / -z da caixa
+        for (let f = 0; f < 6; f++) (f === art ? artParts[mi] : frameParts).push(boxFace(f).clone().applyMatrix4(mtx));
+        placed++;
       }
     }
+    // tudo numa malha por material: eram 2 chamadas de desenho por placa (~280 por quadro)
+    const add = (parts: THREE.BufferGeometry[], m: THREE.Material) => {
+      if (!parts.length) return;
+      const g = mergeGeometries(parts, false); parts.forEach((p) => p.dispose()); if (!g) return;
+      g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.name = 'EVO26_AdBoards'; this.group.add(mesh);
+    };
+    add(frameParts, frame);
+    artParts.forEach((p, i) => add(p, mats[i]));
+    faces.forEach((f) => f.dispose()); geo.dispose();
   }
 
   /**

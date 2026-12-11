@@ -69,10 +69,18 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, o
     if (L > best) { best = L; bi = y * W + x; }
     if (y > H * 0.43) { hz.r += data[i]; hz.g += data[i + 1]; hz.b += data[i + 2]; hn++; }
   }
+  // céu encoberto não tem sol: nenhum pixel fica abaixo de 2% do mais forte e a média dava zero
+  // (norm 10⁴, chuva toda branca). O corte do sol passa a valer só acima de 4× a média geral.
+  let all = 0, an = 0;
+  for (let y = 0; y < H / 2; y += 2) for (let x = 0; x < W; x += 2) {
+    const i = (y * W + x) * ch, w = Math.sin(Math.PI * (y + 0.5) / H);
+    all += lum(data[i], data[i + 1], data[i + 2]) * w; an += w;
+  }
+  const sunCut = Math.max(best * 0.02, (all / Math.max(1e-6, an)) * 4);
   for (let y = 0; y < H / 2; y += 2) for (let x = 0; x < W; x += 2) {
     const i = (y * W + x) * ch;
     const L = lum(data[i], data[i + 1], data[i + 2]);
-    if (L < best * 0.02) { sum += L * Math.sin(Math.PI * (y + 0.5) / H); n += Math.sin(Math.PI * (y + 0.5) / H); }
+    if (L < sunCut) { sum += L * Math.sin(Math.PI * (y + 0.5) / H); n += Math.sin(Math.PI * (y + 0.5) / H); }
   }
   const skyAvg = Math.max(1e-4, sum / Math.max(1, n));
   const sx = bi % W, sy = Math.floor(bi / W);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Caixas com um material por face (placas, painéis, cavaletes: 5 faces lisas + 1 com a arte)
@@ -39,4 +40,39 @@ export function collapseMaterialGroups(root: THREE.Object3D): void {
     o.geometry = hit.geo;
     o.material = hit.mats.length === 1 ? hit.mats[0] : [...hit.mats];
   });
+}
+
+/**
+ * Peças fixas filhas diretas de `root` com o mesmo material (linhas do grid, borracha das largadas,
+ * colunas, torres...) viram uma malha só, já na posição. Cada uma era uma chamada de desenho.
+ * Malhas com nome, instanciadas ou com vários materiais ficam como estão (podem ser usadas depois).
+ */
+export function mergeStaticByMaterial(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map<string, THREE.Mesh[]>();
+  for (const o of root.children) {
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.name || Array.isArray(o.material)) continue;
+    const g = o.geometry as THREE.BufferGeometry;
+    if (!g.index || g.morphAttributes.position || !g.attributes.normal || !g.attributes.uv) continue;
+    const k = o.material.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '') + o.renderOrder;
+    const list = groups.get(k) ?? []; list.push(o); groups.set(k, list);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const m = new THREE.Matrix4();
+    const parts = list.map((o) => {
+      const c = new THREE.BufferGeometry();
+      for (const n of ['position', 'normal', 'uv']) c.setAttribute(n, o.geometry.attributes[n]);
+      c.setIndex(o.geometry.index);
+      return c.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+    });
+    const merged = mergeGeometries(parts, false);
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, list[0].material);
+    mesh.castShadow = list[0].castShadow; mesh.receiveShadow = list[0].receiveShadow; mesh.renderOrder = list[0].renderOrder;
+    for (const o of list) { root.remove(o); o.geometry.dispose(); }
+    root.add(mesh);
+  }
 }

@@ -1252,6 +1252,10 @@ export class CarModel {
 /** Geometria mesclada por material, igual para todos os rivais (só a pintura muda): montada uma vez por nível. */
 const bakedGeo = new Map<string, THREE.BufferGeometry[]>();
 const bakedRanges = new Map<string, BakedRange[]>();
+const bakedShadow = new Map<string, THREE.BufferGeometry>();
+/** Camada só da câmera da sombra do sol: silhuetas que fazem sombra sem aparecer na tela. */
+export const SHADOW_PROXY_LAYER = 5;
+const shadowProxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 /**
  * Versão leve para os bots: mesma carroceria, mesclada em ~1 malha por material (sem volante
@@ -1354,9 +1358,21 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
   const merged: THREE.Mesh[] = [];
   order.forEach((m0, i) => {
     const mesh = new THREE.Mesh(geos![i], lite(m0));
-    mesh.castShadow = shadows; mesh.receiveShadow = false;
+    mesh.castShadow = false; mesh.receiveShadow = false;
     group.add(mesh); merged.push(mesh);
   });
+  // sombra: uma silhueta só (todas as peças numa malha, só posição), na camada que apenas a câmera
+  // da sombra enxerga. Antes cada material do rival era uma chamada a mais no passe de sombra
+  // (~34 por carro, ~500 por quadro na largada)
+  let sil = bakedShadow.get(key);
+  if (!sil) {
+    sil = mergeGeometries(geos.map((g) => { const c = new THREE.BufferGeometry(); c.setAttribute('position', g.attributes.position); c.setIndex(g.index); return c; }), false) ?? new THREE.BufferGeometry();
+    sil.computeBoundingSphere(); bakedShadow.set(key, sil);
+  }
+  const proxy = new THREE.Mesh(sil, shadowProxyMat);
+  proxy.castShadow = shadows; proxy.receiveShadow = false; proxy.userData.shadowProxy = true; proxy.userData.shared = true;
+  proxy.layers.set(SHADOW_PROXY_LAYER);
+  group.add(proxy);
   const damage = new BakedDamageLook(merged, bakedRanges.get(key) ?? []);
   full.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
   const freeFull = full.disposer(); // o carro completo usado para montar não fica preso na memória
