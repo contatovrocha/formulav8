@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { applyReal } from './realAssets';
 import { applyPbr } from './visual';
-import { BRANDS, boardTexture, sponsorBanner } from './brands';
+import { BRANDS, boardTexture, brandTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
@@ -411,8 +411,20 @@ export class Track {
       const l = new THREE.Mesh(new THREE.CircleGeometry(0.28, 20), lightMat);
       l.position.set(-2.4 + k * 1.2, 7.6, -0.31); l.rotation.y = Math.PI; area.add(l);
     }
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.1), new THREE.MeshStandardMaterial({ map: sponsorBanner(), roughness: 0.6, emissive: 0xffffff, emissiveMap: sponsorBanner(), emissiveIntensity: 0.25 }));
-    sign.position.set(0, 8.9, -0.31); sign.rotation.y = Math.PI; (sign.material as THREE.MeshStandardMaterial).map!.repeat.set(0.25, 1); area.add(sign);
+    // Falume na largada: placa grande em cima do pórtico, painéis dos dois lados das luzes
+    // (frente e verso) e a logo pintada no asfalto entre a linha de chegada e o grid.
+    const falTex = boardTexture('falume');
+    const falMat = new THREE.MeshStandardMaterial({ map: falTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: falTex, emissiveIntensity: 0.35 });
+    const topBoard = new THREE.Mesh(new THREE.BoxGeometry(13, 2.4, 0.3), [steel, steel, steel, steel, falMat, falMat]);
+    topBoard.position.set(0, 9.6, 0); topBoard.castShadow = true; area.add(topBoard);
+    const sideW = HALF_WIDTH + 2 - 3.3;
+    for (const sx of [1, -1]) for (const sz of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(sideW, 1.1), falMat);
+      p.position.set(sx * (3.2 + sideW / 2), 7.6, sz * 0.31); p.rotation.y = sz < 0 ? Math.PI : 0; area.add(p);
+    }
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF_WIDTH * 1.6, HALF_WIDTH * 1.6 / 3.75),
+      new THREE.MeshStandardMaterial({ map: brandTexture('falume'), transparent: true, depthWrite: false, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }));
+    ground.rotation.set(-Math.PI / 2, 0, Math.PI); ground.position.set(0, 0.04, -7.5); ground.name = 'EVO26_Falume_Asfalto'; area.add(ground);
 
     // arquibancada (lado direito = -x local)
     const concrete = new THREE.MeshStandardMaterial({ color: 0xbfc2c4, roughness: 0.9 });
@@ -624,17 +636,17 @@ export class Track {
     const n = this.samples.length;
     const frame = new THREE.MeshStandardMaterial({ color: 0x1b1f26, metalness: 0.5, roughness: 0.5 });
     const mats = BRANDS.map((b) => new THREE.MeshStandardMaterial({ map: boardTexture(b), roughness: 0.5, emissive: 0xffffff, emissiveMap: boardTexture(b), emissiveIntensity: 0.3 }));
-    const geo = new THREE.BoxGeometry(6, 1.1, 0.12);
+    const geo = new THREE.BoxGeometry(7, 1.5, 0.12);
     let k = 0; let placed = 0;
-    const every = Math.max(1, Math.round(26 / (this.length / n)));
-    for (let i = 0; i < n && placed < (this.lite ? 30 : 90); i += every) {
+    const every = Math.max(1, Math.round(20 / (this.length / n)));
+    for (let i = 0; i < n && placed < (this.lite ? 40 : 140); i += every) {
       const s = this.samples[i];
       if (Math.abs(s.curv) > 1 / 300) continue;
       for (const side of [1, -1]) {
         const off = side > 0 ? s.wallL + 0.45 : -(s.wallR + 0.45);
         const m = mats[k++ % mats.length];
         const b = new THREE.Mesh(geo, [frame, frame, frame, frame, side > 0 ? frame : m, side > 0 ? m : frame]);
-        b.position.set(s.pos.x + s.left.x * off, s.pos.y + 1.55, s.pos.z + s.left.z * off);
+        b.position.set(s.pos.x + s.left.x * off, s.pos.y + 1.75, s.pos.z + s.left.z * off);
         b.rotation.y = Math.atan2(s.left.x, s.left.z);
         this.group.add(b); placed++;
       }
@@ -741,7 +753,7 @@ export class Track {
       const wl = s.wallL - 0.5, wr = s.wallR - 0.5;
       for (const x of [wl, -wr]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9, 0.4), steel); post.position.set(x, 4.5, 0); post.castShadow = true; g.add(post); }
       const width = wl + wr;
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 1.6, 0.5), [steel, steel, steel, steel, banner, banner]);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 2.2, 0.5), [steel, steel, steel, steel, banner, banner]);
       beam.position.set((wl - wr) / 2, 8.2, 0); beam.castShadow = true; g.add(beam);
       this.group.add(g); placed++;
     }

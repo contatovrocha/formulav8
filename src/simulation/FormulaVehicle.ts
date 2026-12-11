@@ -146,7 +146,10 @@ export class FormulaVehicle implements VehicleModel {
     const betaF = absV > 3 ? Math.atan2(vy + A_CG * r, Math.max(vx, 0.1)) : 0;
     let target = clamp(input.steering, -1, 1) * geomSteer;
     if (absV > 3) target = clamp(target, betaF - 0.9 * PEAK_F * (env.steerMul ?? 1), betaF + 0.9 * PEAK_F * (env.steerMul ?? 1)); // asa dianteira quebrada: frente segura menos
-    const rate = input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1;
+    // volante com peso: em alta o piloto gira mais devagar (~0,25 s até o batente), o carro entra na
+    // curva redondo em vez de dar um tranco de giro; devagar segue rápido para manobrar
+    const heavy = clamp((absV - 20) / 40, 0, 1);
+    const rate = (input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1) * (1 - 0.45 * heavy);
     const steer = clamp(s.steer + clamp(target - s.steer, -rate * dt, rate * dt), -0.5, 0.5);
 
     let x = s.x; let z = s.z; let heading = s.heading;
