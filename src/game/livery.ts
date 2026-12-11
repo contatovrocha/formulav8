@@ -17,16 +17,16 @@ export type Decal = { img: BrandId | 'num'; x: number; z: number; w: number; h: 
 
 /** Adesivos do EVO-26 na pintura (bico, sidepods, tampa amarela) e no carbono (asas). */
 const EVO_PAINT: Decal[] = [
-  { img: 'clubedoroi', x: 0, z: 1.15, w: 0.17, h: 0.1 },
-  { img: 'falume', x: 0, z: 2.05, w: 0.14, h: 0.045 },
-  { img: 'hallschool', x: 0, z: 2.27, w: 0.12, h: 0.04 },
+  { img: 'clubedoroi', x: 0, z: 1.15, w: 0.22, h: 0.13 },
+  { img: 'falume', x: 0, z: 2.0, w: 0.19, h: 0.06 },
+  { img: 'hallschool', x: 0, z: 2.3, w: 0.15, h: 0.05 },
   { img: 'num', x: 0, z: -0.45, w: 0.24, h: 0.2, color: '#0e1846' },
-  { img: 'falume', x: 0.43, z: 0.15, w: 0.2, h: 0.06 }, { img: 'falume', x: -0.43, z: 0.15, w: 0.2, h: 0.06 },
-  { img: 'million', x: 0.43, z: -0.25, w: 0.08, h: 0.1 }, { img: 'million', x: -0.43, z: -0.25, w: 0.08, h: 0.1 },
+  { img: 'falume', x: 0.43, z: 0.18, w: 0.3, h: 0.09 }, { img: 'falume', x: -0.43, z: 0.18, w: 0.3, h: 0.09 },
+  { img: 'million', x: 0.43, z: -0.27, w: 0.12, h: 0.15 }, { img: 'million', x: -0.43, z: -0.27, w: 0.12, h: 0.15 },
 ];
 const EVO_CARBON: Decal[] = [
-  { img: 'v8', x: 0, z: -2.42, w: 0.6, h: 0.24 },
-  { img: 'v8', x: 0.4, z: 2.72, w: 0.32, h: 0.13 }, { img: 'falume', x: -0.4, z: 2.72, w: 0.36, h: 0.1 },
+  { img: 'v8', x: 0, z: -2.42, w: 0.72, h: 0.3 },
+  { img: 'v8', x: 0.4, z: 2.72, w: 0.38, h: 0.16 }, { img: 'falume', x: -0.4, z: 2.72, w: 0.42, h: 0.12 },
   { img: 'hallschool', x: 0.36, z: 2.55, w: 0.22, h: 0.07 }, { img: 'hallschool', x: -0.36, z: 2.55, w: 0.22, h: 0.07 },
 ];
 
@@ -39,13 +39,13 @@ export function liveryDecals(sponsor: BrandId | undefined, evo: boolean, numColo
   const sp = sponsor ?? 'v8';
   return {
     paint: [
-      { img: sp, x: 0, z: 1.15, w: 0.17, h: 0.1 },
+      { img: sp, x: 0, z: 1.15, w: 0.22, h: 0.13 },
       { img: 'num', x: 0, z: -0.45, w: 0.24, h: 0.2, color: numColor },
-      { img: sp, x: 0.43, z: 0.15, w: 0.2, h: 0.07 }, { img: sp, x: -0.43, z: 0.15, w: 0.2, h: 0.07 },
+      { img: sp, x: 0.43, z: 0.18, w: 0.3, h: 0.09 }, { img: sp, x: -0.43, z: 0.18, w: 0.3, h: 0.09 },
     ],
     carbon: [
-      { img: sp, x: 0, z: -2.42, w: 0.6, h: 0.24 },
-      { img: sp, x: 0.4, z: 2.72, w: 0.32, h: 0.12 }, { img: sp, x: -0.4, z: 2.72, w: 0.32, h: 0.12 },
+      { img: sp, x: 0, z: -2.42, w: 0.72, h: 0.3 },
+      { img: sp, x: 0.4, z: 2.72, w: 0.4, h: 0.14 }, { img: sp, x: -0.4, z: 2.72, w: 0.4, h: 0.14 },
     ],
   };
 }

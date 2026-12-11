@@ -63,7 +63,7 @@ export function boardTexture(id: BrandId): THREE.CanvasTexture {
 export function sponsorBanner(): THREE.CanvasTexture {
   let t = boards.get('banner');
   if (t) return t;
-  const W = 2560, H = 192, n = BRANDS.length + 1;
+  const W = 2560, H = 320, n = BRANDS.length + 1;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d')!;
   const draw = (loaded: (HTMLImageElement | null)[]) => {
@@ -73,9 +73,9 @@ export function sponsorBanner(): THREE.CanvasTexture {
       ctx.fillStyle = i % 2 ? '#111d36' : '#0d1628'; ctx.fillRect(x + 3, 10, w - 6, H - 20);
       const img = i === 0 ? null : loaded[i - 1];
       if (i === 0) {
-        ctx.fillStyle = '#ffd700'; ctx.font = '900 64px "Barlow Condensed", Arial Narrow, sans-serif';
+        ctx.fillStyle = '#ffd700'; ctx.font = '900 110px "Barlow Condensed", Arial Narrow, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('FORMULA V8', x + w / 2, H / 2 + 2, w - 40);
-      } else if (img) fitDraw(ctx, img, x + 30, 26, w - 60, H - 52);
+      } else if (img) fitDraw(ctx, img, x + 24, 30, w - 48, H - 60);
     }
     ctx.fillStyle = '#ffd700'; ctx.fillRect(0, 0, W, 5); ctx.fillRect(0, H - 5, W, 5);
   };
