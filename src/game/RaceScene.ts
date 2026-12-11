@@ -183,6 +183,8 @@ export class RaceScene {
   private maxPixelRatio = 1;
   private minPixelRatio = 1;
   private slowWindows = 0;
+  private fastWindows = 0;
+  private resCeiling = 9;
   private pixelRatio = 1;
   private fpsTime = 0;
   private fpsFrames = 0;
@@ -329,7 +331,8 @@ export class RaceScene {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // celular: PCF simples (o suave faz várias amostras extras por pixel; na tela pequena não se vê a diferença)
+    this.renderer.shadowMap.type = mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     setupRenderer(this.renderer, this.session.night ? 0.9 : this.wet ? 0.8 : 0.62);
     mount.appendChild(this.renderer.domElement);
     if (location.search.includes('debug')) { const w = window as unknown as { __fcTrack?: unknown; __fcRace?: unknown }; w.__fcTrack = { bounds: () => this.track.bounds(), samples: this.track.samples }; w.__fcRace = this; this.buildCrashHud(); }
@@ -345,7 +348,7 @@ export class RaceScene {
     this.car = new CarModel(opts.look, { tyre: (this.session.setup ?? DEFAULT_SETUP).tyre, perWheel: true });
     this.mirrors = new RearMirrors(this.car, mobile);
     if (this.photo) { this.photo.setMirrors(this.mirrors.texture(1), this.mirrors.texture(-1)); this.scene.add(this.photo.mesh); }
-    void Promise.all([loadCockpit(), loadPhotoCockpit()]).then(([g, p]) => { if (g) this.car.attachCockpit(g, p); });
+    void Promise.all([loadCockpit(), loadPhotoCockpit()]).then(([g, p]) => { if (g && !this.disposed) { this.car.attachCockpit(g, p); this.warmUp(this.car.group); } });
     this.player = makeCar('player', true, 0, 0);
     this.field.cars.push(this.player);
     this.buildWorld(lite);
@@ -373,7 +376,37 @@ export class RaceScene {
     this.input.attach();
     this.resize();
     window.addEventListener('resize', this.resize);
+    this.warmUp();
     this.renderer.setAnimationLoop(this.render);
+  }
+
+  /**
+   * Compila os shaders e sobe as texturas de tudo agora, ainda na tela de carregamento: antes
+   * cada coisa nova que entrava na tela (rivais, cockpit, peças) compilava na hora e o jogo dava
+   * aquelas travadas de meio segundo.
+   */
+  private warmUp(root: THREE.Object3D = this.scene): void {
+    const hidden: THREE.Object3D[] = [];
+    root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try {
+      // a cena é desenhada numa textura intermediária (pós-processamento e retrovisores): os shaders
+      // dessa variante são outros, então compila as duas
+      // (no PC tudo passa pela textura; no celular a tela e os retrovisores usam as duas)
+      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+      const prev = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(rt); this.renderer.compile(this.scene, this.camera);
+      if (this.mobile) { this.renderer.setRenderTarget(null); this.renderer.compile(this.scene, this.camera); }
+      this.renderer.setRenderTarget(prev);
+      rt.dispose();
+      const seen = new Set<THREE.Texture>();
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material; if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) for (const v of Object.values(mat)) {
+          if (v instanceof THREE.Texture && !seen.has(v) && v.image && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) { seen.add(v); this.renderer.initTexture(v); }
+        }
+      });
+    } catch (e) { console.warn('pré-compilação falhou', e); }
+    finally { for (const o of hidden) o.visible = false; }
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -1010,8 +1043,13 @@ export class RaceScene {
     let next = this.pixelRatio;
     // só baixa depois de duas janelas lentas seguidas (um engasgo de carregamento não derruba a nitidez)
     this.slowWindows = fps < 48 ? this.slowWindows + 1 : 0;
-    if (this.slowWindows >= 2) { next = Math.max(this.minPixelRatio, this.pixelRatio - 0.125); this.slowWindows = 0; }
-    else if (fps > 57) next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.125);
+    this.fastWindows = fps > 57 ? this.fastWindows + 1 : 0;
+    if (this.slowWindows >= 2) {
+      next = Math.max(this.minPixelRatio, this.pixelRatio - 0.25); this.slowWindows = 0;
+      // não volta mais ao nível que pesou: antes subia e descia sem parar, e cada troca de
+      // resolução realoca a tela (um tranco a cada poucos segundos)
+      this.resCeiling = Math.max(next, this.pixelRatio - 0.125);
+    } else if (this.fastWindows >= 4 && this.pixelRatio < Math.min(this.resCeiling, this.maxPixelRatio)) { next = Math.min(this.resCeiling, this.maxPixelRatio, this.pixelRatio + 0.125); this.fastWindows = 0; }
     if (next !== this.pixelRatio) {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);
