@@ -40,6 +40,7 @@ export class GridCrew {
     playerLook: HumanLook & { code: string },
     bots: { group: THREE.Object3D; look: HumanLook }[],
     stress = false,
+    nearBots = 7,
   ) {
     // piloto do jogador
     this.driver = makeHuman({ ...playerLook, kind: 'driver', seed: seedOf(playerLook.code) });
@@ -68,7 +69,7 @@ export class GridCrew {
     });
     this.carGroup.add(this.group); // mecânicos no referencial do carro (ele está parado no grid)
     // carros vizinhos (os mais próximos; ?gridfull põe em todos para medir desempenho)
-    const n = stress ? bots.length : Math.min(bots.length, 7);
+    const n = stress ? bots.length : Math.min(bots.length, nearBots);
     for (let k = 0; k < n; k++) {
       const b = bots[k];
       const holder = new THREE.Group();

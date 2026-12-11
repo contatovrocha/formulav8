@@ -1289,10 +1289,29 @@ export function bakedCar(look: CarLook, shadows: boolean, lod = true, tyre: Comp
       }
     } else pieces.push({ geo: o.geometry, mat: o.material as THREE.Material, m: o.matrixWorld, src: o });
   }
+  // materiais iguais (cópias com a mesma cor/mapas/shader) viram um só: cada material é uma chamada
+  // de desenho por carro; eram ~34 por rival
+  const tex = (t: THREE.Texture | null | undefined) => t?.source.uuid ?? '';
+  const sig = (m: THREE.Material): string => {
+    const s = m as THREE.MeshStandardMaterial;
+    return [m.type, s.color?.getHexString(), tex(s.map), tex(s.normalMap), tex(s.roughnessMap), s.roughness, s.metalness, s.emissive?.getHexString(), s.emissiveIntensity,
+      s.envMapIntensity, m.transparent, m.opacity, m.side, m.customProgramCacheKey(), String(m.onBeforeCompile), m.name,
+      (m as THREE.MeshPhysicalMaterial).clearcoat ?? ''].join('|');
+  };
+  const canon = new Map<string, THREE.Material>();
+  for (const p of pieces) { const k = sig(p.mat); const c = canon.get(k); if (c) p.mat = c; else canon.set(k, p.mat); }
+  if (lod) {
+    // longe da câmera: botões e peças minúsculas do cockpit (< 120 vértices por material) não aparecem
+    const verts = new Map<THREE.Material, number>();
+    for (const p of pieces) verts.set(p.mat, (verts.get(p.mat) ?? 0) + p.geo.attributes.position.count);
+    for (let i = pieces.length - 1; i >= 0; i--) if ((verts.get(pieces[i].mat) ?? 0) < 120 && !partOf(pieces[i].src, full.group)) pieces.splice(i, 1);
+  }
   // materiais na ordem em que aparecem (a mesma em todo carro)
   const order: THREE.Material[] = [];
   for (const p of pieces) if (!order.includes(p.mat)) order.push(p.mat);
-  const key = (lod ? 'lod' : 'full') + (noDriver ? ':nd' : '') + ':' + full.glbKey + ':' + order.length + ':' + (look.sponsor ?? '');
+  // agrupamento das peças por material entra na chave (equipes com cores diferentes podem juntar diferente)
+  let fp = 0; for (const p of pieces) fp = (Math.imul(fp, 31) + order.indexOf(p.mat) + 1) | 0;
+  const key = (lod ? 'lod' : 'full') + (noDriver ? ':nd' : '') + ':' + full.glbKey + ':' + order.length + ':' + pieces.length + ':' + fp + ':' + (look.sponsor ?? '');
   let geos = bakedGeo.get(key);
   if (!geos) {
     const ranges: BakedRange[] = [];
