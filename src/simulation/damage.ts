@@ -11,14 +11,15 @@ export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 
 /** Limiares em J: [avaria, quebra]. */
 export const PART_LIMITS: Record<Part, [number, number]> = {
-  wingFL: [3_000, 8_000], wingFR: [3_000, 8_000],
-  nose: [15_000, 40_000],
-  suspFL: [15_000, 40_000], suspFR: [15_000, 40_000],
-  suspRL: [18_000, 45_000], suspRR: [18_000, 45_000],
-  sidepodL: [20_000, 60_000], sidepodR: [20_000, 60_000],
-  floor: [15_000, 40_000],
-  wingR: [10_000, 25_000],
-  mirrorL: [1_000, 2_000], mirrorR: [1_000, 2_000],
+  // calibrado para o jogo: toque leve só risca; asa entorta antes de quebrar; eixo aguenta muito
+  wingFL: [10_000, 30_000], wingFR: [10_000, 30_000],
+  nose: [30_000, 80_000],
+  suspFL: [40_000, 100_000], suspFR: [40_000, 100_000],
+  suspRL: [45_000, 110_000], suspRR: [45_000, 110_000],
+  sidepodL: [35_000, 90_000], sidepodR: [35_000, 90_000],
+  floor: [30_000, 80_000],
+  wingR: [20_000, 50_000],
+  mirrorL: [3_000, 6_000], mirrorR: [3_000, 6_000],
 };
 
 /** Quanto da energia local cada peça da zona recebe (a peça do ponto leva tudo; vizinhas, 30%). */
@@ -83,17 +84,17 @@ export class CarDamage {
     if (corner && this.leak[corner] === 0) {
       let p = 0;
       const blade = h.otherZone && (h.otherZone.startsWith('frontWing') || h.otherZone === 'rearWing');
-      if (blade && Math.abs(h.slide ?? 0) > 15) p = 0.6;                              // lâmina de carbono cortando
-      if (h.otherZone?.includes('Wheel') && (h.jn ?? 0) > 3000) p = Math.max(p, Math.min(1, ((h.jn ?? 0) - 3000) / 6000));
+      if (blade && Math.abs(h.slide ?? 0) > 25) p = 0.3;                              // lâmina de carbono cortando
+      if (h.otherZone?.includes('Wheel') && (h.jn ?? 0) > 6000) p = Math.max(p, Math.min(1, ((h.jn ?? 0) - 6000) / 12000));
       if (p > 0 && this.random() < p) puncture = corner;
     }
     if (puncture) this.puncture(puncture, 3 + this.random() * 17);
     return { changes, puncture };
   }
 
-  /** Detrito atropelado: 25% de chance de furar o pneu daquele lado. */
+  /** Detrito atropelado: 10% de chance de furar o pneu daquele lado. */
   debrisStrike(corner: Corner): boolean {
-    if (this.leak[corner] !== 0 || this.random() >= 0.25) return false;
+    if (this.leak[corner] !== 0 || this.random() >= 0.1) return false;
     this.puncture(corner, 5 + this.random() * 15); return true;
   }
 
