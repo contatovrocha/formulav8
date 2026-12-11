@@ -10,6 +10,7 @@ import type { DriverProfile } from '../career/types';
 import type { CarSetup, TyreCompound } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { formatLap } from '../game/format';
+import { prefetchSky } from '../game/prefetch';
 import { pointsFor, standings, type Championship } from '../career/weekend';
 import { playRevIn, stopRevIn } from '../game/audio/RevIn';
 import { COMPOUNDS } from '../simulation/tyres';
@@ -345,6 +346,7 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
   event: RaceEvent; mode: Mode; onStart: () => void; onBack: () => void; onChangeEvent?: (d: number) => void;
   night: boolean; onNight?: (n: boolean) => void; wet: boolean; onWet?: (w: boolean) => void; nextKind: 'quali' | 'race' | 'practice';
 }) {
+  useEffect(() => { prefetchSky(event.layout, wet, night); }, [event.layout, wet, night]);
   return (
     <Shell title={mode === 'champ' ? `ETAPA ${event.round}` : mode === 'quick' ? 'CORRIDA RÁPIDA' : 'TREINO LIVRE'} onBack={onBack}
       className={`round ${night ? 'night' : ''}`} action={<Next onClick={onStart} label="LARGAR" />}>

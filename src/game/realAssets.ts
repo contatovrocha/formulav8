@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { ThemeId } from './Scenery';
+import { loadKtx2 } from './ktx2';
 
 const BASE = './';
 
@@ -164,7 +165,7 @@ export const IS_MOBILE = typeof navigator !== 'undefined' && (/Android|iPhone|iP
  */
 export function fitForDevice<T extends THREE.Texture>(t: T, max = 1024): T {
   const im = t.image as { width?: number; height?: number } | undefined;
-  if (!IS_MOBILE || !im?.width || !im.height || Math.max(im.width, im.height) <= max) return t;
+  if (!IS_MOBILE || (t as THREE.Texture & { isCompressedTexture?: boolean }).isCompressedTexture || !im?.width || !im.height || Math.max(im.width, im.height) <= max) return t;
   const k = max / Math.max(im.width, im.height);
   const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
   const ctx = c.getContext('2d'); if (!ctx) return t;
@@ -181,7 +182,9 @@ export function realTexture(file: string, srgb: boolean): Promise<THREE.Texture>
   const key = `${file}|${srgb}`;
   let p = texCache.get(key);
   if (!p) {
-    p = texLoader.loadAsync(`${BASE}textures/${file}`).then((t) => {
+    // celular: versão KTX2 (comprimida na placa); se faltar, a foto original
+    const load = (): Promise<THREE.Texture> => texLoader.loadAsync(`${BASE}textures/${file}`);
+    p = (IS_MOBILE ? loadKtx2(`textures/${file.replace(/\.[a-z]+$/, '')}`, srgb).catch(load) : load()).then((t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = 16; // o renderizador limita ao máximo da placa; chão nítido em ângulo rasante

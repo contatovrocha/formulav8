@@ -11,7 +11,8 @@
  * nas comemorações, e o cabelo só aparece quando o capacete sai da cabeça.
  */
 import * as THREE from 'three';
-import { fitForDevice } from './realAssets';
+import { fitForDevice, IS_MOBILE } from './realAssets';
+import { loadKtx2 } from './ktx2';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -47,8 +48,12 @@ let draco: DRACOLoader | null = null;
 
 const BASE = './models/humans/';
 
+const KTX2_HUMANS = new Set(['body_albedo', 'body_albedo_mech', 'body_normal', 'body_mask', 'body_mask_mech']);
 function loadTex(loader: THREE.TextureLoader, name: string, srgb: boolean): Promise<THREE.Texture> {
-  return loader.loadAsync(BASE + name).then((t) => {
+  const base = name.replace(/\.[a-z]+$/, '');
+  // celular: versão KTX2 (comprimida na placa de vídeo); se faltar, a WebP original
+  const load = (): Promise<THREE.Texture> => loader.loadAsync(BASE + name);
+  return (IS_MOBILE && KTX2_HUMANS.has(base) ? loadKtx2(`models/humans/${base}`, srgb).catch(load) : load()).then((t) => {
     t.flipY = false; // UV do glTF
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 4;
