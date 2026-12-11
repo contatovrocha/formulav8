@@ -51,7 +51,7 @@ export const EVO26 = {
    */
   tyre: {
     front: { B: 10, C: 1.9, E: 0.3 },
-    rear: { B: 11, C: 1.9, E: 0.3, grip: 1.1 },
+    rear: { B: 15, C: 1.9, E: 0.3, grip: 1.1 },
     loadSensitivity: 0.1,     // μ = μ0·(1 − k·(Fz/Fz0 − 1)) na transferência de carga
     peakSlipRatio: 0.1,       // κ = (ω·r − v)/v no pico de tração/frenagem
   },

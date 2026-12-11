@@ -55,7 +55,7 @@ export const TYRE_PHYS = {
   fzRef: 4000,            // N carga de referência da sensibilidade à carga
   loadSens: 0.12,         // expoente: μ ∝ (Fz/fzRef)^-loadSens
   lockSlide: 0.78,        // força travado / pico
-  lockTol: 1.1,           // demanda acima do disponível que trava (o pico da curva é largo)
+  lockTol: 1.2,           // demanda acima do disponível que trava (o pico da curva é largo)
   lockSteer: 0.4,         // fração da força lateral que uma roda travada ainda faz
   ambient: 26,
 } as const;
@@ -192,7 +192,9 @@ export class TyreSet {
     let force = 0, lateral = 0;
     for (const w of [a, b]) {
       const share = w.cap / tot;
-      const av = avail * share, d = demand / 2;
+      // a divisão de freio acompanha a carga de cada roda (piloto/balanço modulando): em curva a roda
+      // de dentro, aliviada, recebe menos e não trava à toa; trava quando o pneu real é pior que o pedido
+      const av = avail * share, d = demand * share;
       w.locked = speed > 2 && d > av * P.lockTol;
       force += w.locked ? av * P.lockSlide : Math.min(d, av);
       lateral += share * (w.locked ? P.lockSteer : 1);
