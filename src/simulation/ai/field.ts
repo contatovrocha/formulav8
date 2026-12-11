@@ -23,6 +23,8 @@ export interface FieldCar {
   cpTimes: number[];   // tempo em cada checkpoint (índice global)
   finishTime: number | null;
   mistake: number;     // segundos restantes de um erro (perde ritmo)
+  /** carro com física própria (AIDriver): o Field só cronometra, quem move é a física */
+  external?: boolean;
 }
 
 export function makeCar(id: string, isPlayer: boolean, dist: number, lateral: number, pace = 1, spread = 0.01): FieldCar {
@@ -74,10 +76,10 @@ export class Field {
   }
 
   /** Avança os bots. `running=false` segura todos parados (grid/luzes). */
-  step(dt: number, time: number, running: boolean): void {
+  step(dt: number, time: number, running: boolean, all = false): void {
     const { profile, line, length } = this.cfg;
     for (const car of this.cars) {
-      if (car.isPlayer) continue;
+      if (car.isPlayer || (car.external && !all)) continue;
       if (!running) { car.speed = 0; continue; }
       const idx = this.sampleAt(car.dist);
       const finished = car.finishTime !== null;
@@ -176,7 +178,7 @@ export class Field {
   fastForward(time: number, untilTime: number, dt = 1 / 20): number {
     let t = time;
     while (t < untilTime) {
-      this.step(dt, t, true);
+      this.step(dt, t, true, true);
       t += dt;
       if (this.cfg.laps !== null && this.cars.every((c) => c.isPlayer || c.finishTime !== null)) break;
     }

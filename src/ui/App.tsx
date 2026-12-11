@@ -9,7 +9,7 @@ import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '.
 import { CATEGORY_LABEL, CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { SEASON } from '../career/calendar';
 import { CATEGORY_ORDER } from '../career/progression';
-import { TEAMS, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { Logo, V8Mark } from './Brand';
 import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
@@ -72,7 +72,7 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty] };
   });
 
   function quickGrid(): string[] {
