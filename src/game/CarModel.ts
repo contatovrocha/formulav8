@@ -1189,7 +1189,12 @@ export class CarModel {
   }
 
   /** Tela OLED do volante do Blender (512×310): RPM, marcha, velocidade, volta, DRS, BIAS e status. */
+  private oledKey = '';
   private drawOled(d: WheelDisplay): void {
+    // só redesenha (e manda a textura de novo para a placa) quando algo visível mudou
+    const key = [d.gear, Math.round(d.speed), Math.floor(d.rpmFrac * 32), Math.round(d.rpm ?? 0), d.lap, d.lapTime, d.delta, d.drs, Math.round(d.brakeC ?? 0), Math.round(d.tyreC ?? 0), d.rpmFrac > 0.97 ? Math.floor(performance.now() / 90) % 2 : 2].join('|');
+    if (key === this.oledKey) return;
+    this.oledKey = key;
     const c = this.screenCtx; const w = 512; const h = 310;
     c.fillStyle = '#04060a'; c.fillRect(0, 0, w, h);
     // barra de rpm contínua no topo

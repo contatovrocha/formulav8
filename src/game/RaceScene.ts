@@ -2227,6 +2227,7 @@ export class RaceScene {
   }
 
   private lastFrame = 0;
+  private readonly mirrorLod: THREE.Group[] = [];
   private readonly render = (now?: number): void => {
     // teto de ~60 quadros/s: em monitor de 120/144 Hz a placa de vídeo desenhava o dobro à toa (ventoinha a mil)
     if (now !== undefined) { const el = now - this.lastFrame, iv = 1000 / 60; if (el < iv - 1.5) return; this.lastFrame = el > 3 * iv ? now : now - (el % iv); }
@@ -2465,7 +2466,16 @@ export class RaceScene {
     }
 
     this.adaptResolution(frameDt);
+    // retrovisor (imagem de 384 px): rivais na versão leve. A versão "near" de cada rival custava
+    // ~35 chamadas de desenho a mais no espelho (1.186 chamadas por quadro na largada, mais que a tela)
+    const swapped = this.mirrorLod;
+    swapped.length = 0;
+    for (const b of this.bots) {
+      const nearG = b.group.userData.near as THREE.Group | null;
+      if (nearG?.visible) { nearG.visible = false; (b.group.userData.far as THREE.Group).visible = true; swapped.push(b.group); }
+    }
     this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
+    for (const g of swapped) { (g.userData.near as THREE.Group).visible = true; (g.userData.far as THREE.Group).visible = false; }
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
     const cockpit = this.cameraMode === 'cockpit' && this.phase !== 'intro';
     const photo = !!this.photo?.loaded && cockpit;

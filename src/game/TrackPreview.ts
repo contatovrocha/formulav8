@@ -168,7 +168,10 @@ export class TrackPreview {
     this.renderer.setSize(w, h);
   };
 
-  private readonly render = () => {
+  private lastDraw = 0;
+  // teto de 60 quadros/s nos menus (em monitor de 120/144 Hz a vitrine desenhava o dobro à toa)
+  private readonly render = (now?: number) => {
+    if (now !== undefined) { const el = now - this.lastDraw, iv = 1000 / 60; if (el < iv - 1.5) return; this.lastDraw = el > 3 * iv ? now : now - (el % iv); }
     if (this.disposed) return;
     const t = this.clock.getElapsedTime();
     // câmera de cima, levemente inclinada e balançando devagar: lê como maquete 3D
