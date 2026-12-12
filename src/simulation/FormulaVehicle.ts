@@ -121,11 +121,14 @@ export class FormulaVehicle implements VehicleModel {
     const absV = Math.abs(vx);
 
     // ---- cargas nos eixos (N)
-    const down = MASS * this.downforceK * (env.downMul ?? 1) * vx * vx;
-    const transfer = (MASS * this.ax * CH.cgHeight) / WHEELBASE; // + acelerando (traseira carrega)
+    // massa do momento: carro + piloto + combustível que ainda está no tanque (2ª lei: F = m·a)
+    const M = MASS + (env.extraMass ?? 0);
+    const IZ = CH.yawInertia * (M / MASS);
+    const down = MASS * this.downforceK * (env.downMul ?? 1) * vx * vx; // força aerodinâmica: não depende do peso
+    const transfer = (M * this.ax * CH.cgHeight) / WHEELBASE; // + acelerando (traseira carrega)
     const g = env.gravity ?? G;
-    const fz0F = MASS * g * B_CG / WHEELBASE + down * CH.aeroBalance;
-    const fz0R = MASS * g * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
+    const fz0F = M * g * B_CG / WHEELBASE + down * CH.aeroBalance;
+    const fz0R = M * g * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
     const fzF = Math.max(0.15 * fz0F, fz0F - transfer);
     const fzR = Math.max(0.15 * fz0R, fz0R + transfer);
     // sensibilidade à carga: o eixo que ganha carga não ganha aderência na mesma proporção
@@ -158,7 +161,7 @@ export class FormulaVehicle implements VehicleModel {
     if (vx >= 0) {
       // ---- forças longitudinais por eixo (freio com divisão do acerto e ABS; tração só atrás)
       const limiter = clamp((V_LIMIT - absV) / 1.5, 0, 1);
-      const driveWant = throttle * limiter * MASS * POWER / (MASS * Math.max(absV, 4));
+      const driveWant = throttle * limiter * POWER * (env.powerMul ?? 1) / Math.max(absV, 4);
       const brakeWant = brake * (dFnom + dRnom) * (ty ? 1 : this.brakeEff) * (env.brakeMul ?? 1);
       let fxF = -Math.min(brakeWant * this.bias, dF * 0.98);
       // ---- deriva e força lateral (Pacejka), dinâmica acima de ~3 m/s
@@ -208,19 +211,19 @@ export class FormulaVehicle implements VehicleModel {
       }
       fyF = Math.sign(fyF) * Math.min(Math.abs(fyF), lateralLeft(dF, fxF));
       fyR = Math.sign(fyR) * Math.min(Math.abs(fyR), lateralLeft(dR, fxR));
-      const drag = MASS * (this.dragK * (env.dragMul ?? 1) * vx * vx + (vx > 0.1 ? ROLLING + env.extraDrag : 0));
+      const drag = MASS * this.dragK * (env.dragMul ?? 1) * vx * vx + M * (vx > 0.1 ? ROLLING + env.extraDrag : 0);
       const cs = Math.cos(steer); const sn = Math.sin(steer);
       const fLat = fyF * cs + fxF * sn;
-      const dvx = (fxR + fxF * cs - fyF * sn - drag) / MASS + vy * r;
-      const dvy = (fLat + fyR) / MASS - vx * r;
-      const dr = (A_CG * fLat - B_CG * fyR) / CH.yawInertia;
+      const dvx = (fxR + fxF * cs - fyF * sn - drag) / M + vy * r;
+      const dvy = (fLat + fyR) / M - vx * r;
+      const dr = (A_CG * fLat - B_CG * fyR) / IZ;
       const L = this.last; L.speed = vx; L.fxF = fxF; L.fxR = fxR; L.fyF = fyF; L.fyR = fyR; L.kappaR = kappa;
       this.ax = dvx - vy * r;
       vx = Math.max(0, vx + dvx * dt);
       vy += dvy * dt * dyn; r += dr * dt * dyn;
       // assistência de estabilidade (jogo de teclado): o giro do carro não passa ~15% do que a
       // aderência total sustenta (r = a_lat / v); sem isso, digital no talo roda o carro na grama
-      const rLim = ((dF + dR) / MASS / Math.max(vx, 3)) * 1.15;
+      const rLim = ((dF + dR) / M / Math.max(vx, 3)) * 1.15;
       if (Math.abs(r) > rLim) r -= Math.sign(r) * (Math.abs(r) - rLim) * Math.min(1, 10 * dt) * (env.assist ?? 1);
       // devagar: rola como bicicleta (sem deriva), para manobrar parado sem instabilidade
       const rKin = (vx * Math.tan(steer)) / WHEELBASE;

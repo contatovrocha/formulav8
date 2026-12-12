@@ -30,7 +30,8 @@ import {
 import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
 import type { BakedDamageLook, VisualPart } from './damageVisual';
 import { Debris } from './debris';
-import { TyreSet, type Compound } from '../simulation/tyres';
+import { TyreSet, WEAR_RACE_SCALE, type Compound } from '../simulation/tyres';
+import { FuelTank, FUEL_MODES, type FuelMode } from '../simulation/fuel';
 import { SkidMarks } from './skidMarks';
 import type { TyreSkin } from './tyreVisual';
 import { SkyBlend, rotY } from './goldenHour';
@@ -40,6 +41,7 @@ import { collapseMaterialGroups } from './drawCalls';
 import { Birds, Helicopter, Leaves, Particles, Rain, Sparks } from './Ambience';
 import { engineRpm } from '../simulation/FormulaVehicle';
 import { EVO26, surfaceDrag } from '../simulation/params';
+import { PIT, boxS, inPitRange, pitRel } from '../simulation/pitLane';
 import { hapticImpact, hapticPulse } from './haptics';
 import type { Quality } from '../settings';
 import { formatLap } from './format';
@@ -70,6 +72,8 @@ export interface Opponent {
   teamGap?: number;
   driverGap?: number;
   difficulty?: number;
+  /** equipe (índice em TEAMS): baia no pit lane e tempo médio de pit stop */
+  team?: number;
 }
 
 export interface SessionConfig {
@@ -85,6 +89,9 @@ export interface SessionConfig {
   setup: CarSetup;
   brakeArrows: boolean;
   playerCode: string;
+  /** equipe do jogador (índice em TEAMS) e seu tempo médio de troca de pneus (s) */
+  playerTeam?: number;
+  playerPitTime?: number;
 }
 
 export interface TowerRow {
@@ -133,6 +140,10 @@ export interface Telemetry {
   aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
   /** pneus: composto e, por roda (FL, FR, RL, RR), °C, desgaste 0..1, quão longe da janela (−1 frio … +1 quente) e travada/patinando */
   tyres: { label: string; color: string; wheels: { t: number; wear: number; win: number; slide: boolean }[] };
+  /** combustível (só na corrida): fração do tanque, modo de mistura, previsão no fim (fração; <0 não termina) e limp mode */
+  fuel: { pct: number; mode: string; forecast: number; limp: boolean } | null;
+  /** pit stop (só corrida): pedido, piloto automático, composto escolhido e opções, aviso e serviço restante */
+  pit: { req: boolean; auto: boolean; to: Compound | null; options: Compound[]; stops: number; msg: string | null; service: number | null; stage: 'in' | 'service' | 'out' | null } | null;
   post: PostStage | null;
   postLabel: string | null;
   podium: { code: string; color: string; isPlayer: boolean }[] | null;
@@ -157,7 +168,7 @@ export interface RaceSceneOptions {
 const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
 
-interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number; ai: AIDriver | null; aAlong: number }
+interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number; ai: AIDriver | null; aAlong: number; team: number; pitTime: number; plan: { lap: number; to: Compound }[]; pitTo: Compound | null; pitCheck: number; servicing: boolean; stops: number }
 /** Carro no resolvedor de contato: corpo rígido + base para devolver a velocidade (frente/lado). */
 interface CarRef { body: Body2D; fwd: Vec2; left: Vec2; tan: Vec2; bot: BotView | null; dmg: CarDamage }
 /** Último impacto (painel de conferência com ?debug). */
@@ -228,6 +239,8 @@ export class RaceScene {
   private brakeHeat = 0;
   readonly thermal = new ThermalModel();
   readonly tyres: TyreSet;
+  /** tanque (corrida): sem reabastecimento, o carro fica mais leve a cada volta */
+  readonly fuel: FuelTank | null;
   private readonly gravity: number;
   /** Integridade do chassi e última batida (Etapa 6). */
   readonly chassis = new ChassisIntegrity();
@@ -280,6 +293,16 @@ export class RaceScene {
   private radioText = '';
   private radioUntil = 0;
   private readonly said = new Map<string, number>();
+  // ---- pit stop do jogador (pitLane.ts): pedido (tecla B / botão), piloto automático no pit lane,
+  // serviço na baia e devolução do controle no fim da blend line
+  private pitReq = false;
+  private pitTo: Compound | null = null;
+  private pitPilot: AIDriver | null = null;
+  private pitServicing = false;
+  private pitStops = 0;
+  private pitMsg: { text: string; until: number } | null = null;
+  private readonly usedCompounds = new Set<Compound>();
+  private penaltyApplied = false;
   private lastPos = 0;
   private radioCheck = 0;
   private phase: RacePhase = 'grid';
@@ -331,6 +354,10 @@ export class RaceScene {
     // pneus por roda (carga, Pacejka, temperatura, desgaste) com o composto escolhido no acerto
     this.tyres = new TyreSet((this.session.setup ?? DEFAULT_SETUP).tyre, this.wet);
     this.thermal.tyres = this.tyres;
+    // corrida de 5 voltas = GP de 71: cada volta gasta pneu como ~14 voltas reais; larga com o tanque cheio
+    if (this.session.kind === 'race') this.tyres.wearScale = WEAR_RACE_SCALE;
+    this.usedCompounds.add(this.tyres.compound);
+    this.fuel = this.session.kind === 'race' ? new FuelTank(this.track.length, this.session.laps) : null;
     this.gravity = this.session.gravity ?? 9.81;
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP, this.tyres);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
@@ -387,6 +414,9 @@ export class RaceScene {
 
     this.input.onKey = (key) => {
       if (key === 'c') opts.onToggleCamera();
+      if (key === 'm') this.cycleFuelMode();
+      if (key === 'b') this.togglePit();
+      if (this.pitReq && (key === '1' || key === '2' || key === '3' || key === '4')) { const o = this.pitOptions()[+key - 1]; if (o) this.choosePitTyre(o); }
       if (key === 'r' && !this.paused && this.phase === 'racing') this.resetCar();
       if (key === 'escape' || key === 'p') opts.onPause();
       if (key === 'enter' || key === ' ') this.skipIntro();
@@ -1037,13 +1067,17 @@ export class RaceScene {
       let prof = this.profiles.get(pk);
       if (!prof) { prof = carProfile(this.lineCurv, this.step, spec, this.wet); this.profiles.set(pk, prof); }
       const margin = op.driverGap !== undefined ? driverMargin(op.driverGap, op.difficulty ?? 0) : 1 - (0.958 - op.pace) * 1.5;
-      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 });
+      // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
+      const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
+      const race = this.session.kind === 'race';
+      const tyres = new TyreSet(compound, this.wet);
+      if (race) tyres.wearScale = WEAR_RACE_SCALE;
+      const fuel = race ? new FuelTank(L, this.session.laps) : undefined;
+      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 }, Math.random, { tyres, fuel });
       if (this.session.kind !== 'race') car.speed = prof[this.field.sampleAt(dist)] * margin * 0.97;
       ai.place(dist, lateral, car.speed);
       car.external = true;
       // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)
-      // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
-      const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
       const far = bakedCar(op.look, !lite, true, compound);
       // celular: só a versão simplificada (a completa de 11 equipes somava ~125 MB de malha e o iPhone travava no carregamento)
       const near = lite || this.mobile ? null : bakedCar(op.look, true, false, compound);
@@ -1057,7 +1091,12 @@ export class RaceScene {
       baked.group.add(contactShadow());
       this.scene.add(baked.group);
       baked.group.rotation.order = 'YXZ'; // inclinação da rampa no referencial do carro
-      this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0, ai, aAlong: ai.along });
+      // estratégia (fixa por carro, sem sorteio): macio → para no fim da volta 2 (undercut); médio →
+      // volta 3; duro → estica até a volta 4 (overcut). Pneu no fim ou dano antecipam a parada.
+      const plan: { lap: number; to: Compound }[] = this.wet ? [] : compound === 'soft' ? [{ lap: 2, to: 'mid' }] : compound === 'mid' ? [{ lap: 3, to: 'soft' }] : [{ lap: 4, to: 'soft' }];
+      const team = op.team ?? i % PIT.teams;
+      const pitTime = 2.55 + 0.85 * Math.min(1, (op.teamGap ?? 2) / 4.1); // médias de 2026: 2,55 s (melhor) a 3,4 s
+      this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0, ai, aAlong: ai.along, team, pitTime, plan, pitTo: null, pitCheck: -1, servicing: false, stops: 0 });
     });
   }
 
@@ -1212,6 +1251,17 @@ export class RaceScene {
     let input = this.input.read();
     if (this.phase === 'intro') input = { throttle: 0, brake: 0, steering: 0 };
     if (this.phase === 'finished') input = this.autopilot(q.index);
+    // pit stop: pedido feito e chegando na entrada → piloto automático até o fim da blend line
+    const ps = this.playerPitS();
+    if (this.pitReq && !this.pitPilot?.pit && this.phase === 'racing' && ps > PIT.inStart - 420 && ps < PIT.inStart - 30) this.startPlayerPit();
+    const pilot = this.pitPilot?.pit ? this.pitPilot : null;
+    const inLane = !!pilot && inPitRange(ps);
+    if (inLane) { env.grip = 1; env.extraDrag = 0; this.offTrack = false; this.onGravel = false; }
+    if (pilot) {
+      const n = this.n; const pi = (q.index - this.track.startIndex + n) % n;
+      const along = ((this.along - this.track.samples[this.track.startIndex].dist) % this.track.length + this.track.length) % this.track.length;
+      input = pilot.driveFor({ ...this.state }, pi, along, q.lateral, dt);
+    }
     this.braking = input.brake > 0;
     this.throttle = input.throttle;
     this.steerIn += (input.steering - this.steerIn) * Math.min(1, dt * 14);
@@ -1239,6 +1289,9 @@ export class RaceScene {
     env.grip *= D.gripMul * D.rearGripMul;
     env.dragMul = (env.dragMul ?? 1) * D.dragMul; env.extraDrag += D.extraDrag;
     if (this.airY > 0.04) env.grip *= 0.05; // no ar: pneu sem chão
+    // combustível: massa do tanque (inércia, carga nos pneus) e potência pelo modo/limp; unidade de potência danificada rende menos
+    if (this.fuel) { env.extraMass = this.fuel.kg; this.tyres.mass = EVO26.vehicle.mass + this.fuel.kg; }
+    env.powerMul = (this.fuel ? this.fuel.powerMul : 1) * D.powerMul;
     if (D.any) input = { ...input, steering: THREE.MathUtils.clamp(input.steering + D.steerPull, -1, 1), throttle: D.retired ? Math.min(input.throttle, 0.25) : input.throttle };
     this.assistOff = Math.max(0, this.assistOff - dt);
     env.assist = this.assistOff > 0 ? 0 : 1;
@@ -1248,6 +1301,7 @@ export class RaceScene {
       env.grip *= 1 - EVO26.kerb.bumpGripLoss * (0.5 + 0.5 * Math.sin(this.kerbGripPhase));
     }
     const next = this.vehicle.step(this.state, input, dt, env);
+    if (this.fuel && this.phase === 'racing') this.fuel.burn(Math.max(0, next.speed) * dt, input.throttle);
     // impulsos de batida: viram velocidade de lado e giro do próprio carro; quem segura depois são
     // os pneus (Pacejka), não um amortecedor artificial
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -1259,11 +1313,11 @@ export class RaceScene {
 
     // colisão com os muros: contorno real do carro contra o guard-rail (impulso com massa infinita)
     let nq = this.track.query(next.x, next.z, q.index);
-    this.wallHit(next, nq);
+    if (!inLane) this.wallHit(next, nq);
     nq = this.track.query(next.x, next.z, nq.index);
     // segurança: se o centro passou do limite (passo grande), recoloca como antes
     const limitL = nq.sample.wallL - 0.9, limitR = -(nq.sample.wallR - 0.9);
-    if (nq.lateral > limitL || nq.lateral < limitR) {
+    if (!inLane && (nq.lateral > limitL || nq.lateral < limitR)) {
       const push = THREE.MathUtils.clamp(nq.lateral, limitR, limitL) - nq.lateral;
       next.x += nq.sample.left.x * push; next.z += nq.sample.left.z * push;
       if (Math.sign(this.knockLat) === Math.sign(-push)) this.knockLat *= -0.2;
@@ -1297,6 +1351,7 @@ export class RaceScene {
     this.player.speed = next.speed;
 
     this.state = next;
+    if (pilot) this.playerPitService(pilot, dt);
     if (this.phase === 'racing' || this.phase === 'finished') this.collideAll();
     this.crashStep(dt);
 
@@ -1356,7 +1411,8 @@ export class RaceScene {
       env.compression = THREE.MathUtils.clamp((el.vc * v * v) / g, -0.6, 0.8);
       if (b.airY > 0.04) env.grip = (env.grip ?? 1) * 0.05; // no ar: pneu sem chão
       const D = b.dmg;
-      if (D.any) ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired };
+      if (this.session.kind === 'race' && running) this.botPitDecision(b, ai, car);
+      if (D.any) { ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired }; ai.powerMul = D.powerMul; }
       ai.step(dt, { running, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
       // distância contínua (posição, voltas, checkpoints)
       let da = ai.along - b.aAlong;
@@ -1365,6 +1421,7 @@ export class RaceScene {
       const prev = car.dist;
       car.dist += da; car.lateral = ai.lateral; car.speed = ai.state.speed;
       this.field.track(car, prev, this.simTime);
+      if (ai.pit) this.botPitService(b, ai, dt);
       // raspou/bateu no guard-rail: dano pela energia de esmagamento e faísca
       const vn = ai.tel.wall;
       if (vn > 2) {
@@ -1375,6 +1432,57 @@ export class RaceScene {
         const s = ai.state;
         this.sparkAt({ x: s.x + this.path.lx[ai.index] * ai.tel.wallSide * 0.95, z: s.z + this.path.lz[ai.index] * ai.tel.wallSide * 0.95 }, Math.min(150, 10 + E / 300), { x: s.x, z: s.z, heading: 0, vx: 0, vz: 0, w: 0, m: 1, I: 1 });
       }
+    }
+  }
+
+  /**
+   * Estratégia do rival, uma vez por volta ~350 m antes da entrada do box: parada planejada,
+   * pneu com menos de 22% ou asa/suspensão danificada. Nunca na última volta.
+   */
+  private botPitDecision(b: BotView, ai: AIDriver, car: FieldCar): void {
+    if (ai.pit || car.finishTime !== null || b.dmg.retired) return;
+    const s = ai.pitS;
+    if (s < PIT.inStart - 420 || s > PIT.inStart - 330) return;
+    const L = this.track.length;
+    const lapNow = Math.floor(car.dist / L) + 1; // volta em andamento (a parada fecha esta volta)
+    if (b.pitCheck === lapNow) return;
+    b.pitCheck = lapNow;
+    if (lapNow >= this.session.laps) return;
+    const lv = b.dmg.level;
+    const tyreLow = (ai.tyres?.wearAvg ?? 0) > 0.78;
+    const wing = Math.max(lv.wingFL, lv.wingFR, lv.nose) > 0.4 || b.dmg.suspBent > 0;
+    const planned = b.plan.length > 0 && b.plan[0].lap <= lapNow;
+    if (!planned && !tyreLow && !wing) return;
+    const left = this.session.laps - lapNow;
+    const cur = ai.tyres?.compound ?? b.compound;
+    let to: Compound = planned ? b.plan[0].to : this.wet ? 'inter' : left <= 2 ? 'soft' : left <= 3 ? 'mid' : 'hard';
+    if (!this.wet && to === cur && b.stops === 0) to = cur === 'soft' ? 'mid' : 'soft'; // regra dos 2 compostos
+    b.pitTo = to;
+    ai.pit = { box: boxS(b.team), service: 0, served: false, stopped: false };
+  }
+
+  /** Parada do rival na baia: troca de pneus (média da equipe + porca presa às vezes) e reparo. */
+  private botPitService(b: BotView, ai: AIDriver, dt: number): void {
+    const pit = ai.pit!;
+    const light = this.track.boxLights[b.team % PIT.teams];
+    if (!pit.stopped || pit.served) return;
+    if (!b.servicing) {
+      b.servicing = true;
+      let t = b.pitTime + (Math.random() - 0.5) * 0.4;
+      if (Math.random() < 0.06) t += 2 + Math.random() * 3; // porca presa
+      const rep = b.dmg.repairInPit();
+      t += rep.seconds;
+      if (rep.parts.length) { b.looks.forEach((l) => { l.reset(); l.apply(b.dmg); }); ai.dmg = { grip: 1, down: 1, drag: 1, steer: 1, pull: 0, extraDrag: 0, retired: false }; }
+      const to = b.pitTo ?? b.compound;
+      ai.tyres?.refit(to); b.tyres.forEach((k) => k.setCompound(to)); b.compound = to;
+      pit.service = t;
+      if (light) { light.red.emissiveIntensity = 3; light.green.emissiveIntensity = 0; }
+    }
+    pit.service -= dt;
+    if (pit.service <= 0) {
+      pit.served = true; b.servicing = false; b.stops++;
+      if (b.plan.length && b.plan[0].to === b.pitTo) b.plan.shift();
+      if (light) { light.red.emissiveIntensity = 0; light.green.emissiveIntensity = 3; setTimeout(() => { light.green.emissiveIntensity = 0; }, 2500); }
     }
   }
 
@@ -1822,6 +1930,11 @@ export class RaceScene {
     }
     if (k === 'race' && this.finishedAt === null && this.player.finishTime !== null) {
       this.finishedAt = this.simTime; this.phase = 'finished';
+      // regra dos 2 compostos (pista seca): quem não trocou leva +5 s
+      if (!this.wet && !this.penaltyApplied && this.usedCompounds.size < 2) {
+        this.penaltyApplied = true; this.player.finishTime += 5;
+        this.say('penalty', 'Punição de cinco segundos: não usamos dois compostos.', true);
+      }
     }
     if (this.finishedAt !== null && this.post === null) { this.post = 'flag'; this.mark('finish', this.finishedAt, 9); }
   }
@@ -2186,6 +2299,125 @@ export class RaceScene {
     b.label.visible = d2 < 140 * 140 && d2 > 16;
   }
 
+  /** Fração da volta atual já andada (0 na linha de largada). */
+  private lapFrac(): number { const L = this.track.length; return (((this.along - this.track.samples[this.track.startIndex].dist) % L) + L) % L / L; }
+
+  /** Metros da linha de largada até o carro do jogador (negativo = antes da linha). */
+  private playerPitS(): number { return pitRel(this.along - this.track.samples[this.track.startIndex].dist, this.track.length); }
+
+  private pitFov = 50;
+  private pitCamOn = false;
+  private pitCamK = false;
+  private setPitCam(on: boolean): void {
+    this.pitCamOn = on; this.pitCamK = false; this.camInit = false;
+    const cockpit = this.cameraMode === 'cockpit' && !on;
+    this.car.setCockpit(cockpit); this.engine?.setInterior(cockpit); this.botAudio?.setInterior(cockpit);
+  }
+  /**
+   * Câmeras do pit stop: na entrada e na baia, câmera alta do lado das garagens (~35° de cima) que
+   * acompanha o carro pela fast lane; depois do serviço, câmera larga do lado da pista mostrando a
+   * saída, a blend line e quem vem pela reta. No handoff volta para a câmera escolhida.
+   */
+  private pitCamFov(frameDt: number): number | null {
+    const pit = this.pitPilot?.pit;
+    const ps = this.playerPitS();
+    if (!pit || ps < PIT.inStart + 30 || ps > PIT.blendEnd) { if (this.pitCamOn) this.setPitCam(false); return null; }
+    if (!this.pitCamOn) this.setPitCam(true);
+    const q0 = this.track.samples[this.track.startIndex];
+    const at = (sv: number, d: number, y: number) => this.tmpV.copy(q0.pos).addScaledVector(q0.tan, sv).addScaledVector(q0.left, d).setY(q0.pos.y + y);
+    const car = this.car.group.position;
+    let pos: THREE.Vector3; let look: THREE.Vector3;
+    if (!pit.served) {
+      pos = at(ps - 15, PIT.wall + 1.5, 7.5).clone(); look = car.clone(); this.pitFov = 50; // alto, sobre o muro dos boxes (~35° de cima)
+    } else {
+      pos = at(ps - 16, PIT.wall - 7, 3.4).clone(); look = at(ps + 34, PIT.edge + 2, 0.5).clone(); this.pitFov = this.hfov(92);
+    }
+    const k = this.pitCamK ? 1 - Math.exp(-frameDt * 3) : 1;
+    this.pitCamK = true;
+    this.camera.position.lerp(pos, k);
+    this.camera.lookAt(look);
+    return this.pitFov;
+  }
+
+  /** Compostos que podem ir no box (chuva: intermediário e de chuva). */
+  pitOptions(): Compound[] { return this.wet ? ['inter', 'wet'] : ['soft', 'mid', 'hard']; }
+
+  /** Sugestão do engenheiro: o que aguenta as voltas que faltam e cumpre a regra dos 2 compostos. */
+  private pitSuggestion(): Compound {
+    if (this.wet) return 'inter';
+    const left = this.session.laps - this.player.laps - 1;
+    let c: Compound = left <= 2 ? 'soft' : left <= 3 ? 'mid' : 'hard';
+    if (this.usedCompounds.size < 2 && this.usedCompounds.has(c)) c = c === 'soft' ? 'mid' : 'soft';
+    return c;
+  }
+
+  /** Tecla B / botão BOX: pede (ou cancela) a parada nesta volta. */
+  togglePit(): void {
+    if (this.session.kind !== 'race' || this.phase !== 'racing' || this.pitPilot?.pit) return;
+    this.pitReq = !this.pitReq;
+    if (this.pitReq) { this.pitTo = this.pitSuggestion(); this.say('box', `Box, box. Box nesta volta. Sugestão: ${this.tyreLabel(this.pitTo)}.`, true); }
+    else this.say('boxno', 'Entendido, fica na pista.', true);
+  }
+
+  choosePitTyre(c: Compound): void { if (this.pitReq || this.pitPilot?.pit) this.pitTo = c; }
+
+  private tyreLabel(c: Compound): string { return ({ soft: 'macio', mid: 'médio', hard: 'duro', inter: 'intermediário', wet: 'chuva' } as Record<Compound, string>)[c]; }
+
+  private startPlayerPit(): void {
+    if (!this.pitPilot) {
+      const spec = teamCar(0);
+      const prof = carProfile(this.lineCurv, this.step, spec, this.wet);
+      this.pitPilot = new AIDriver(this.path, prof, spec, { margin: 0.97, spread: 0 }, Math.random);
+    }
+    this.pitReq = false;
+    this.pitPilot.pit = { box: boxS(this.session.playerTeam ?? 0), service: 0, served: false, stopped: false };
+    this.pitMsg = { text: 'PILOTO AUTOMÁTICO DO PIT ATIVO', until: Infinity };
+  }
+
+  /** Na baia: macacos, 4 pistolas (tempo médio da equipe), conserto e pneus novos; depois sai sozinho até a pista. */
+  private playerPitService(pilot: AIDriver, dt: number): void {
+    const pit = pilot.pit!;
+    const light = this.track.boxLights[(this.session.playerTeam ?? 0) % PIT.teams];
+    if (pit.stopped && !pit.served) {
+      this.state = { ...this.state, speed: 0, vy: 0, yawRate: 0, gear: 1 }; // parado no macaco, em primeira
+      if (!this.pitServicing) {
+        this.pitServicing = true;
+        let t = (this.session.playerPitTime ?? 2.9) + (Math.random() - 0.5) * 0.3;
+        if (Math.random() < 0.05) { t += 2 + Math.random() * 3; this.say('slowstop', 'Porca presa na traseira, segura!', true); }
+        const rep = this.damage.repairInPit();
+        if (rep.parts.length) { t += rep.seconds; this.car.setDamage(null); this.refreshDamage(null); this.say('repair', rep.parts.includes('nose') ? 'Trocando o bico.' : 'Reforçando a suspensão.', true); }
+        const to = this.pitTo ?? this.pitSuggestion();
+        this.tyres.refit(to); this.car.tyreSkin.setCompound(to); this.usedCompounds.add(to);
+        pit.service = t;
+        this.pitMsg = { text: `PIT STOP · ${this.tyreLabel(to).toUpperCase()}`, until: Infinity };
+        if (light) { light.red.emissiveIntensity = 3; light.green.emissiveIntensity = 0; }
+      }
+      pit.service -= dt;
+      if (pit.service <= 0) {
+        pit.served = true; this.pitServicing = false; this.pitStops++;
+        if (light) { light.red.emissiveIntensity = 0; light.green.emissiveIntensity = 3; setTimeout(() => { light.green.emissiveIntensity = 0; }, 2500); }
+        this.say('go', 'Vai, vai, vai! Cuidado com o pneu frio.', true);
+        this.pitMsg = { text: 'PILOTO AUTOMÁTICO DO PIT ATIVO', until: Infinity };
+      }
+    }
+    // fim da blend line: devolve o controle
+    const ps = this.playerPitS();
+    if (pit.served && ps > PIT.blendEnd) {
+      pilot.pit = null; this.pitTo = null;
+      this.pitMsg = { text: 'CONTROLE ATIVO', until: this.simTime + 2.5 };
+      this.fx?.radio('Controle com você.', true);
+    }
+  }
+
+  /** Tecla M: troca o modo de mistura (padrão → ataque → economia). */
+  cycleFuelMode(): void {
+    if (!this.fuel) return;
+    const order: FuelMode[] = ['standard', 'push', 'lift'];
+    this.fuel.mode = order[(order.indexOf(this.fuel.mode) + 1) % order.length];
+    const txt = { standard: 'Mistura padrão.', push: 'Modo ataque. Gasta mais, cuidado com o combustível.', lift: 'Modo economia. Tira o pé antes da freada.' }[this.fuel.mode];
+    this.say('fuelmode', txt, true);
+  }
+
   /** Mensagem do engenheiro: voz (se houver áudio) + legenda. `every` = intervalo mínimo por tipo (s). */
   private say(key: string, text: string, priority = false, every = 1e9): void {
     const last = this.said.get(key);
@@ -2208,6 +2440,12 @@ export class RaceScene {
     const sinceStart = this.simTime - this.sessionStart;
     if (kind === 'race' && this.wet && sinceStart > 8) this.say('wet', 'Chuva fraca na curva quatro. Atenção com as zebras e o spray.', false);
     if (this.brakeHeat > 1.05) this.say('brakes', 'Atenção à temperatura dos freios dianteiros.', false, 45);
+    // combustível: aviso de que não termina no modo atual, e limp mode
+    if (this.fuel && kind === 'race') {
+      const left = Math.max(0, this.session.laps - this.player.laps - this.lapFrac());
+      if (this.fuel.limp) this.say('limp', 'Combustível crítico, motor protegido. Traz o carro até o fim.', true, 40);
+      else if (left > 0.5 && this.fuel.forecast(left) < 0.01) this.say('fuel', 'Combustível não fecha a corrida. Modo economia, tecla M.', false, 50);
+    }
     if (this.kerbHits >= 6) { this.say('kerbs', 'Cuidado com as zebras, o assoalho está batendo.', false, 60); this.kerbHits = 0; }
     if (kind !== 'race' || this.radioCheck < 1) return;
     this.radioCheck = 0;
@@ -2334,6 +2572,8 @@ export class RaceScene {
       this.camera.position.set(carPos.x + Math.sin(a) * r, carPos.y + 1.5 + this.phaseTime * 0.12, carPos.z + Math.cos(a) * r);
       this.camera.lookAt(carPos.x, carPos.y + 0.6, carPos.z);
       fov = 48;
+    } else if (this.pitCamFov(frameDt) !== null) {
+      fov = this.pitFov;
     } else if (this.cameraMode === 'onboard') {
       // onboard alta: logo atrás e acima do capacete, bico e as duas rodas dianteiras no quadro.
       // Presa ao carro (segue guinada sem atraso) mas sem rolagem/molas: leitura fiel da curva
@@ -2458,6 +2698,13 @@ export class RaceScene {
           label: this.tyres.spec.label, color: this.tyres.spec.color,
           wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
         },
+        pit: this.session.kind === 'race' ? {
+          req: this.pitReq, auto: !!this.pitPilot?.pit, to: this.pitTo, options: this.pitOptions(), stops: this.pitStops,
+          msg: this.pitMsg && this.simTime < this.pitMsg.until ? this.pitMsg.text : null,
+          service: this.pitPilot?.pit?.stopped && !this.pitPilot.pit.served ? Math.max(0, this.pitPilot.pit.service) : null,
+          stage: !this.pitPilot?.pit ? null : this.pitPilot.pit.served ? 'out' : this.pitServicing ? 'service' : 'in',
+        } : null,
+        fuel: this.fuel ? { pct: this.fuel.pct, mode: FUEL_MODES[this.fuel.mode].label, forecast: this.fuel.forecast(Math.max(0, totalLaps - this.player.laps - this.lapFrac())), limp: this.fuel.limp } : null,
         post: this.post, postLabel: null, podium: null,
       };
       this.lastTel = tel;
@@ -2477,7 +2724,7 @@ export class RaceScene {
     this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
     for (const g of swapped) { (g.userData.near as THREE.Group).visible = true; (g.userData.far as THREE.Group).visible = false; }
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
-    const cockpit = this.cameraMode === 'cockpit' && this.phase !== 'intro';
+    const cockpit = this.cameraMode === 'cockpit' && this.phase !== 'intro' && !this.pitCamOn;
     const photo = !!this.photo?.loaded && cockpit;
     if (cockpit !== this.cockpitOn) {
       this.cockpitOn = cockpit;

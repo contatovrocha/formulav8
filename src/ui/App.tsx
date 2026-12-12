@@ -23,7 +23,7 @@ type Modal = null | 'driver' | 'calendar' | 'settings';
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
 const PARTNERS = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
 const PARTNER_NAMES: Record<string, string> = { falume: 'Falume', v8: 'V8', million: 'E-commerce Million', hallschool: 'Hall School', clubedoroi: 'Clube do RØI' };
-const RACE_LAPS = 3;
+const RACE_LAPS = 5; // corrida de 5 voltas = GP de 71 (pneu e combustível na escala 14,2×)
 const QUALI_TIME = 180;
 
 export default function App() {
@@ -72,7 +72,7 @@ export default function App() {
 
   const opponents = () => rivalsFor(team).map((r) => {
     const t = teamById(r.team);
-    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty] };
+    return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
   });
 
   function quickGrid(): string[] {
@@ -109,7 +109,7 @@ export default function App() {
 
   const session: SessionConfig = {
     kind, layout: event.layout, night, wet, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
-    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'),
+    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'), playerTeam: TEAMS.findIndex((x) => x.id === teamObj.id), playerPitTime: 2.55 + 0.85 * Math.min(1, teamObj.gap / 4.1),
   };
 
   const introCard: IntroCard | null = kind === 'race' ? {

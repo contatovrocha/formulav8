@@ -6,7 +6,7 @@
  */
 import type { Zone } from './contact';
 
-export type Part = 'wingFL' | 'wingFR' | 'nose' | 'suspFL' | 'suspFR' | 'suspRL' | 'suspRR' | 'sidepodL' | 'sidepodR' | 'floor' | 'wingR' | 'mirrorL' | 'mirrorR';
+export type Part = 'wingFL' | 'wingFR' | 'nose' | 'suspFL' | 'suspFR' | 'suspRL' | 'suspRR' | 'sidepodL' | 'sidepodR' | 'floor' | 'wingR' | 'mirrorL' | 'mirrorR' | 'pu';
 export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 
 /** Limiares em J: [avaria, quebra]. */
@@ -20,6 +20,7 @@ export const PART_LIMITS: Record<Part, [number, number]> = {
   floor: [30_000, 80_000],
   wingR: [20_000, 50_000],
   mirrorL: [3_000, 6_000], mirrorR: [3_000, 6_000],
+  pu: [40_000, 140_000],   // unidade de potência/câmbio: batida traseira forte
 };
 
 /** Quanto da energia local cada peça da zona recebe (a peça do ponto leva tudo; vizinhas, 30%). */
@@ -33,7 +34,7 @@ const ZONE_PARTS: Record<Zone, [Part, number][]> = {
   sideR: [['sidepodR', 1], ['mirrorR', 0.6], ['suspFR', 0.3], ['suspRR', 0.3]],
   rearWheelL: [['suspRL', 1], ['sidepodL', 0.3]],
   rearWheelR: [['suspRR', 1], ['sidepodR', 0.3]],
-  rearWing: [['wingR', 1], ['floor', 0.3]],
+  rearWing: [['wingR', 1], ['floor', 0.3], ['pu', 0.5]],
   floor: [['floor', 1]],
 };
 
@@ -139,7 +140,7 @@ export class CarDamage {
   get rearGripMul(): number { return 1 - 0.18 * this.rearLoss; }
 
   /** Arrasto extra (multiplicador) das laterais amassadas e asas soltas. */
-  get dragMul(): number { return 1 + 0.08 * Math.min(1, this.level.sidepodL) + 0.08 * Math.min(1, this.level.sidepodR); }
+  get dragMul(): number { return (1 + 0.08 * Math.min(1, this.level.sidepodL) + 0.08 * Math.min(1, this.level.sidepodR)) * (1 + 0.45 * this.suspBent); } // suspensão torta: ~−12% de final
 
   /** Desaceleração extra (m/s²) do pneu murcho rolando. */
   get extraDrag(): number {
@@ -163,6 +164,36 @@ export class CarDamage {
   get paceMul(): number {
     if (this.retired) return 0.3;
     return Math.max(0.55, 1 - 0.12 * this.frontLoss - 0.12 * this.rearLoss - 0.25 * (1 - this.gripMul) - 0.04 * (this.dragMul - 1) / 0.16);
+  }
+
+  /**
+   * Potência que sobra: unidade de potência avariada corta giro (até −15%; quebrada, −40%).
+   * Superaquecimento prolongado também soma dano aqui (`overheat`).
+   */
+  get powerMul(): number { return this.level.pu >= 1 ? 0.6 : 1 - 0.15 * this.level.pu; }
+
+  /** Motor/câmbio aquecendo além do limite por `dt` s (0..1 de excesso). */
+  overheat(excess: number, dt: number): void { if (excess > 0) this.level.pu = Math.min(1, this.level.pu + excess * 0.004 * dt); }
+
+  /** Suspensão empenada (avariada, não quebrada): desalinhada, arrasta e perde até 12% de velocidade final. */
+  get suspBent(): number {
+    const L = this.level; let b = 0;
+    for (const k of ['suspFL', 'suspFR', 'suspRL', 'suspRR'] as Part[]) if (L[k] > 0 && L[k] < 1) b = Math.max(b, L[k]);
+    return b;
+  }
+
+  /**
+   * Conserto no box: troca o bico/asa dianteira e reforça suspensão empenada. Devolve os segundos
+   * extras da parada (5,5 s bico; 8 s suspensão). Assoalho, laterais, asa traseira e motor não têm
+   * conserto rápido.
+   */
+  repairInPit(): { seconds: number; parts: Part[] } {
+    const L = this.level; const parts: Part[] = []; let seconds = 0;
+    if (L.wingFL > 0 || L.wingFR > 0 || L.nose > 0) { L.wingFL = L.wingFR = L.nose = 0; parts.push('nose'); seconds += 5.5; }
+    const bent = (['suspFL', 'suspFR', 'suspRL', 'suspRR'] as Part[]).filter((k) => L[k] > 0 && L[k] < 1);
+    if (bent.length) { bent.forEach((k) => { L[k] = 0; }); parts.push(...bent); seconds += 8; }
+    for (const c of ['FL', 'FR', 'RL', 'RR'] as Corner[]) { this.pressure[c] = 1; this.leak[c] = 0; } // pneus novos
+    return { seconds, parts };
   }
 
   get any(): boolean { return Object.values(this.level).some((v) => v > 0) || Object.values(this.leak).some((v) => v > 0); }
