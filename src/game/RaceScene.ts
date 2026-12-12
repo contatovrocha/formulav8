@@ -1426,7 +1426,7 @@ export class RaceScene {
       const vn = ai.tel.wall;
       if (vn > 2) {
         const E = 0.5 * EVO26.vehicle.mass * vn * vn;
-        const res = D.hit({ zone: ai.tel.wallSide > 0 ? 'sideL' : 'sideR', energy: E });
+        const res = D.hit({ zone: ai.tel.wallSide > 0 ? 'sideL' : 'sideR', energy: E, g: peakG(vn, EVO26.collision.crushDepth.side), source: 'wall' });
         if (res.changes.length) this.refreshDamage(b);
         if (vn > 6) ai.assistOff = 1.2;
         const s = ai.state;
@@ -1681,15 +1681,16 @@ export class RaceScene {
       return;
     }
     const E = r.crush / 2; // carros de mesma massa: cada um esmaga metade (o resto do atrito vira calor)
-    this.crashEvent(a, za, zb, E, r, Math.hypot(r.dvA.x, r.dvA.z), mat.crush, c.p);
-    this.crashEvent(b, zb, za, E, r, Math.hypot(r.dvB.x, r.dvB.z), mat.crush, c.p);
+    const idA = a.bot ? a.bot.code : 'player', idB = b.bot ? b.bot.code : 'player';
+    this.crashEvent(a, za, zb, E, r, Math.hypot(r.dvA.x, r.dvA.z), mat.crush, c.p, 'CAR_TO_CAR_CONTACT', idB);
+    this.crashEvent(b, zb, za, E, r, Math.hypot(r.dvB.x, r.dvB.z), mat.crush, c.p, 'CAR_TO_CAR_CONTACT', idA);
     this.sparkAt(c.p, Math.min(220, 8 + E / 250 + Math.abs(r.jt * r.slide) / 400), a.body);
   }
 
   /** Um carro recebeu um impulso: dano por peça, evento de batida (som, tranco) e rádio. */
-  private crashEvent(c: CarRef, zone: Zone, other: Zone, E: number, r: ImpulseResult, dv: number, crush: number, p: Vec2, kind: ImpactKind = 'CAR_TO_CAR_CONTACT'): void {
+  private crashEvent(c: CarRef, zone: Zone, other: Zone, E: number, r: ImpulseResult, dv: number, crush: number, p: Vec2, kind: ImpactKind = 'CAR_TO_CAR_CONTACT', source = 'car'): void {
     const pk = peakG(dv, crush);
-    const res = c.dmg.hit({ zone, energy: E, otherZone: other, slide: r.slide, jn: r.jn });
+    const res = c.dmg.hit({ zone, energy: E, otherZone: other, slide: r.slide, jn: r.jn, g: pk, source });
     if (res.changes.length || res.puncture) this.refreshDamage(c.bot);
     const info: CrashInfo = { kind, zone, jn: r.jn, dv, energy: E, peakG: pk, parts: res.changes.map((x) => `${x.part} ${Math.round(x.to * 100)}%`), puncture: res.puncture, t: this.simTime };
     if (c.bot) {
@@ -1770,7 +1771,7 @@ export class RaceScene {
       if (r.closing > 1.2) {
         const loc = toLocal(body, c.p);
         const zone = zoneAt(loc.u, loc.s);
-        const res = this.damage.hit({ zone, energy: r.crush, otherZone: 'sideL', slide: tanSpeed, jn: r.jn });
+        const res = this.damage.hit({ zone, energy: r.crush, otherZone: 'sideL', slide: tanSpeed, jn: r.jn, g: r.peakG, source: 'wall' });
         if (res.changes.length || res.puncture) this.refreshDamage(null);
         this.lastCrash = this.lastCrashAny = { kind: 'BARRIER_WALL_HIT', zone, jn: r.jn, dv: loss, energy: r.crush, peakG: r.peakG, parts: res.changes.map((x) => `${x.part} ${Math.round(x.to * 100)}%`), puncture: res.puncture, t: this.simTime };
         this.registerImpact(impactFromContact('BARRIER_WALL_HIT', loss, r.crush, r.jn, r.peakG), Math.min(0.6, loss / 10), c.p);
@@ -1825,7 +1826,7 @@ export class RaceScene {
         const lim = Math.sign(b.car.lateral) > 0 ? sm.wallL - 1.0 : -(sm.wallR - 1.0);
         if (Math.sign(b.knock) === Math.sign(b.car.lateral) && Math.abs(b.car.lateral) >= Math.abs(lim) - 0.05) {
           const vn = Math.abs(b.knock); const E = 0.5 * EVO26.vehicle.mass * vn * vn * (1 - 0.01);
-          const res = b.dmg.hit({ zone: b.car.lateral > 0 ? 'sideL' : 'sideR', energy: E });
+          const res = b.dmg.hit({ zone: b.car.lateral > 0 ? 'sideL' : 'sideR', energy: E, g: peakG(vn, EVO26.collision.crushDepth.side), source: 'wall' });
           if (res.changes.length) this.refreshDamage(b);
           b.car.lateral = lim; b.knock = -0.2 * b.knock; b.car.mistake = Math.max(b.car.mistake, 1.5);
           const p = this.samplePose(b.car.dist, lim + Math.sign(lim) * 0.95);
@@ -2499,7 +2500,9 @@ export class RaceScene {
     // o pneu achata com a carga (tyres.ts): o carro desce o tanto que os pneus amassam
     const tw = this.tyres.wheels;
     const defl = (tw[0].deflection + tw[1].deflection + tw[2].deflection + tw[3].deflection) / 4;
-    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) - defl + this.airY, rz);
+    // rebaixamento aerodinâmico: o downforce comprime a suspensão (−18 mm a 250 km/h, ∝ v²)
+    const sv = Math.abs(s.speed) / 69.4; const squat = Math.min(0.026, 0.018 * sv * sv);
+    this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) - defl - squat + this.airY, rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
     const slipTarget = 0; // a deriva real (vy) já vem da física; o giro visual extra fazia o carro parecer derrapar
     this.bodySlip += (slipTarget - this.bodySlip) * Math.min(1, frameDt * 6);
