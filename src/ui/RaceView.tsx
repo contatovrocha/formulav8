@@ -5,6 +5,8 @@ import type { RaceScene, CameraMode, Telemetry, SessionConfig, SessionResult } f
 import type { CarLook } from '../game/CarModel';
 import { formatLap, formatSector } from '../game/format';
 import { touchInput } from '../game/InputController';
+
+const TYRE_NAMES: Record<string, string> = { soft: 'MACIO', mid: 'MÉDIO', hard: 'DURO', inter: 'INTER', wet: 'CHUVA' };
 import { recordLap } from '../career/localSave';
 import type { Settings } from '../settings';
 import { setHapticsEnabled } from '../game/haptics';
@@ -217,8 +219,26 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
               <span className="fuel-mode">{tel.fuel.limp ? 'LIMP' : tel.fuel.mode}</span>
             </button>
           )}
+          {tel.pit && tel.phase === 'racing' && !tel.pit.auto && (
+            <button className={`pit-btn${tel.pit.req ? ' on' : ''}`} title="Pedir pit stop nesta volta (tecla B)" onClick={() => raceRef.current?.togglePit()}>
+              {tel.pit.req ? 'BOX ✓' : 'BOX'}{tel.pit.stops > 0 && <small>{tel.pit.stops}×</small>}
+            </button>
+          )}
         </div>
       )}
+      {tel?.pit && (tel.pit.req || tel.pit.stage === 'in') && !inIntro && (
+        <div className="pit-panel">
+          <b>{tel.pit.req ? 'BOX NESTA VOLTA' : 'PNEU NO BOX'}</b>
+          <div className="pit-tyres">
+            {tel.pit.options.map((c, i) => (
+              <button key={c} className={`pit-tyre ${c}${tel.pit!.to === c ? ' sel' : ''}`} onClick={() => raceRef.current?.choosePitTyre(c)}>
+                <i />{TYRE_NAMES[c]}{!touch && <kbd>{i + 1}</kbd>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {tel?.pit?.msg && !inIntro && <div className={`pit-msg${tel.pit.msg === 'CONTROLE ATIVO' ? ' go' : ''}`}>{tel.pit.msg}{tel.pit.service !== null && <em>{tel.pit.service.toFixed(1)} s</em>}</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}

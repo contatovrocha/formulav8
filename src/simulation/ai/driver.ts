@@ -12,6 +12,7 @@ import { DEFAULT_LINE, speedProfile, type LineParams } from './racingLine';
 import type { FieldCar } from './field';
 import type { TyreSet } from '../tyres';
 import type { FuelTank } from '../fuel';
+import { PIT, inPitRange, pitPathLat, pitRel } from '../pitLane';
 
 const WB = EVO26.geometry.wheelbase;
 const SF = EVO26.surfaces;
@@ -177,6 +178,24 @@ export class AIDriver {
   fuel: FuelTank | null = null;
   /** potência extra/menor (unidade de potência danificada) */
   powerMul = 1;
+  /**
+   * Pit stop em andamento: baia (s, metros da linha), serviço restante (s), se já foi atendido e se
+   * está parado na baia. O piloto segue o trajeto do pit lane (pitLane.ts) com o limitador de 80 km/h.
+   */
+  pit: { box: number; service: number; served: boolean; stopped: boolean } | null = null;
+  /** posição no referencial do pit lane (metros da linha de largada, negativo = antes) */
+  get pitS(): number { return pitRel(this.along, this.path.length); }
+  /** está dentro do pit lane (fora da pista de corrida) */
+  get inPitLane(): boolean { return this.pit !== null && inPitRange(this.pitS); }
+
+  /**
+   * Usa este piloto para dirigir outro carro (o do jogador no pit stop automático): recebe o estado
+   * do carro e a posição na pista e devolve os pedais e o volante.
+   */
+  driveFor(state: VehicleState, index: number, along: number, lateral: number, dt: number, cap = Infinity): DriverInput {
+    this.state = state; this.index = index; this.along = along; this.lateral = lateral;
+    return this.drive(dt, 0, cap, false, null);
+  }
 
   constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random, opts: { tyres?: TyreSet; fuel?: FuelTank } = {}) {
     this.tyres = opts.tyres ?? null; this.fuel = opts.fuel ?? null;
@@ -249,7 +268,8 @@ export class AIDriver {
     this.tel.throttle = input.throttle; this.tel.brake = input.brake;
 
     const env: SurfaceEnv = { grip: 1, extraDrag: 0 };
-    this.surface(env, opts.wet);
+    if (this.inPitLane) { this.tel.offTrack = false; if (opts.wet) env.grip *= SF.wetFactor; } // asfalto do pit lane
+    else this.surface(env, opts.wet);
     env.grip *= this.spec.grip * this.dmg.grip;
     env.dragMul = this.spec.dragMul * this.dmg.drag * (opts.env?.dragMul ?? 1);
     env.downMul = this.dmg.down * (opts.env?.downMul ?? 1);
@@ -272,7 +292,7 @@ export class AIDriver {
     // guard-rail: o centro do carro não passa do muro; a velocidade contra o muro morre (massa infinita)
     let q = projectPath(P, next.x, next.z, this.index);
     const limL = P.wallL[q.index] - 0.9, limR = -(P.wallR[q.index] - 0.9);
-    if (q.lateral > limL || q.lateral < limR) {
+    if (!this.inPitLane && (q.lateral > limL || q.lateral < limR)) {
       const push = Math.max(limR, Math.min(limL, q.lateral)) - q.lateral;
       const lx = P.lx[q.index], lz = P.lz[q.index];
       next.x += lx * push; next.z += lz * push;
@@ -301,11 +321,54 @@ export class AIDriver {
     }
     this.lastLapAlong = q.along;
     this.along = q.along;
+    // passou do fim da blend line já atendido: volta a ser carro de pista
+    if (this.pit && this.pit.served && this.pitS > PIT.blendEnd && this.pitS < PIT.blendEnd + 200) this.pit = null;
+  }
+
+  /** Pit lane: segue o trajeto até a baia, para, espera o serviço e sai pelo corredor até a pista. */
+  private pitDrive(dt: number, cap: number): DriverInput {
+    const P = this.path; const s = this.state; const v = Math.max(0, s.speed); const pit = this.pit!;
+    const h = s.heading; const fx = Math.sin(h), fz = Math.cos(h);
+    const sNow = this.pitS;
+    if (s.speed < -0.2) return { throttle: 1, brake: 0, steering: 0 };
+    const Ld = Math.max(7, Math.min(30, 5 + 0.35 * v));
+    const tIdx = wrap(this.index + Math.round(Ld / P.step), P.n);
+    const lat = pitPathLat(sNow + Ld, pit.box);
+    const txp = P.px[tIdx] + P.lx[tIdx] * lat, tzp = P.pz[tIdx] + P.lz[tIdx] * lat;
+    const dx = txp - s.x, dz = tzp - s.z;
+    const right = dx * -Math.cos(h) + dz * Math.sin(h);
+    const k = (2 * right) / Math.max(25, dx * dx + dz * dz);
+    let delta = Math.atan(k * WB) - 0.06 * ((s.yawRate ?? 0) - v * k);
+    const beta = Math.atan2(s.vy ?? 0, Math.max(v, 3));
+    if (Math.abs(beta) > 0.06) delta += beta * 0.9;
+    const steering = Math.max(-1, Math.min(1, delta / (0.44 / (1 + v / 30))));
+    // velocidade: freia para a linha do limitador, 80 km/h no pit lane, encosta e para na baia
+    let target = Math.min(this.targetSpeed(), cap);
+    if (sNow < PIT.limitIn) target = Math.min(target, Math.sqrt(PIT.speed * PIT.speed + 2 * 9 * Math.max(0, PIT.limitIn - 6 - sNow)));
+    else if (sNow <= PIT.limitOut) target = Math.min(target, PIT.speed - 0.4);
+    if (!pit.served) {
+      const d = pit.box - sNow;
+      target = Math.min(target, d > 0 ? Math.sqrt(2 * 5.5 * Math.max(0, d - 0.4)) : 0);
+      if (d < 1.2 && v < 0.6) { pit.stopped = true; return { throttle: 0, brake: 1, steering: 0 }; }
+    }
+    pit.stopped = false;
+    const e = target - v;
+    let throttle = 0, brake = 0;
+    if (e > 1.2) throttle = 1;
+    else if (e > -0.4) throttle = 0.45 + 0.45 * e;
+    else brake = Math.min(1, (-e - 0.4) * 0.3 + 0.1);
+    return { throttle, brake, steering };
   }
 
   /** O piloto: olha a pista à frente e decide volante, acelerador e freio. */
   private drive(dt: number, offset: number, cap: number, finished: boolean, hold: number | null): DriverInput {
     const P = this.path; const s = this.state; const v = Math.max(0, s.speed);
+    // no pit lane: segue o trajeto do box, a não ser que tenha encalhado (bateu/rodou na entrada)
+    if (this.pit && this.reverse <= 0 && (this.stopped < 1.5 || this.pit.stopped)) {
+      const atBox = !this.pit.served && Math.abs(this.pit.box - this.pitS) < 3;
+      this.stopped = v < 1.5 && !atBox ? this.stopped + dt : 0;
+      if (this.stopped < 1.5) return this.pitDrive(dt, cap);
+    }
     const h = s.heading; const fx = Math.sin(h), fz = Math.cos(h);
     const tanX = P.tx[this.index], tanZ = P.tz[this.index];
     const cosA = fx * tanX + fz * tanZ;

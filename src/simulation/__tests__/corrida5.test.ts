@@ -32,7 +32,7 @@ describe('corrida de 5 voltas (escala 14,2×)', () => {
     expect(per(soft)).toBeGreaterThan(per(mid));
     expect(per(hard)).toBeLessThan(per(mid));
   });
-  test('combustível: ~18,5% por volta, sobra pouco no fim de 5 voltas', () => {
+  test('combustível: ~17,5% por volta, sobra pouco no fim de 5 voltas', () => {
     const { fuelPct } = stint('mid', 2);
     const per = fuelPct[0] - fuelPct[1];
     expect(per).toBeGreaterThan(0.15); expect(per).toBeLessThan(0.22);

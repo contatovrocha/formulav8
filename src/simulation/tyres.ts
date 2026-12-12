@@ -120,14 +120,14 @@ export function wearGrip(wear: number): number {
 
 export class TyreSet {
   readonly wheels: TyreWheel[];
-  readonly spec: CompoundSpec;
+  spec: CompoundSpec;
   distance = 0;
   /**
    * Escala do desgaste (corrida curta): 1 = ritmo real; na corrida de 5 voltas cada volta gasta como
    * ~14,2 voltas de um GP de 71 (ver WEAR_RACE_SCALE).
    */
   wearScale = 1;
-  constructor(readonly compound: Compound = 'mid', readonly wet = false, public mass: number = EVO26.vehicle.mass) {
+  constructor(public compound: Compound = 'mid', readonly wet = false, public mass: number = EVO26.vehicle.mass) {
     this.spec = COMPOUNDS[compound];
     const slick = compound === 'soft' || compound === 'mid' || compound === 'hard';
     const start = wet && slick ? this.spec.start - 12 : this.spec.start;
@@ -135,6 +135,12 @@ export class TyreSet {
       id, fz: 0, cap: 0, nom: 0, mu: 1, temp: start, wear: 0, graining: 0, blister: 0, flatSpot: 0,
       kappa: 0, omega: 0, deflection: 0, locked: false, spinning: false, usage: 0, fx: 0, fy: 0,
     }));
+  }
+
+  /** Jogo novo no box: composto escolhido, borracha nova, saindo do cobertor a ~70 °C. */
+  refit(compound: Compound, temp = 70): void {
+    this.compound = compound; this.spec = COMPOUNDS[compound]; this.distance = 0;
+    for (const w of this.wheels) { w.temp = temp; w.wear = 0; w.graining = 0; w.blister = 0; w.flatSpot = 0; w.locked = false; w.spinning = false; }
   }
 
   get tempF(): number { return (this.wheels[0].temp + this.wheels[1].temp) / 2; }
