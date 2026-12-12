@@ -552,5 +552,22 @@ for o in allobs:
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'evo26-lod.glb'), export_format='GLB', export_apply=True, export_yup=True)
 for o in allobs:
     o.modifiers.clear()
+
+# ------------------------------------------------------------------ cockpit da foto (só no .blend)
+# As peças do cockpit reconstruídas da foto (tools/blender/cockpit_photo.py, que exporta o
+# cockpit_photo.glb do jogo) entram no arquivo do carro numa coleção própria, junto com a câmera do
+# piloto calibrada e a foto de referência ao fundo dela. Os GLB acima já foram gravados sem elas.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cockpit_photo  # noqa: E402
+cp_col = bpy.data.collections.new('Cockpit_Foto')
+bpy.context.scene.collection.children.link(cp_col)
+before = set(bpy.data.objects)
+cockpit_photo.build(clear=False)
+cam = cockpit_photo.pilot_camera()
+bpy.context.scene.camera = cam
+for o in set(bpy.data.objects) - before:
+    for c in list(o.users_collection):
+        c.objects.unlink(o)
+    cp_col.objects.link(o)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'evo26.blend'))
 print('OK', OUT)
