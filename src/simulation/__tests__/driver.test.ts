@@ -70,3 +70,16 @@ describe('rivais físicos (AIDriver)', () => {
     expect(offs[Math.floor(offs.length / 2)]).toBeLessThan(4);
   });
 });
+
+describe('rival preso', () => {
+  it('encostado no muro e parado, sai sozinho e volta para a pista', () => {
+    const { path, lc } = ready('lago');
+    const spec = teamCar(0);
+    const d = new AIDriver(path, carProfile(lc, path.step, spec, false), spec, { margin: 1, spread: 0 }, () => 0.5);
+    const i = 1557;
+    d.place(i * path.step, path.wallL[i] - 0.9, 0);
+    for (let k = 0; k < 120 * 6; k++) d.step(DT, { running: true, offset: 0, cap: Infinity, finished: false, wet: false });
+    expect(Math.abs(d.lateral)).toBeLessThan(path.halfWidth);
+    expect(d.state.speed).toBeGreaterThan(20);
+  });
+});

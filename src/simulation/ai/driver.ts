@@ -164,6 +164,8 @@ export class AIDriver {
   private spin = 0;          // tempo rodado/atravessado (recuperação)
   private late = 0;          // erro: freada atrasada (s restantes)
   private offLine = 0;       // quanto o alvo está fora da linha ideal (m)
+  private stopped = 0;       // tempo quase parado (s): preso no muro/brita
+  private reverse = 0;       // manobra de ré para desencalhar (s restantes)
   assistOff = 0;             // depois de uma batida forte, sem ajuda de estabilidade (roda de verdade)
   /** multiplicadores de dano (asa, pneu) vindos do jogo */
   dmg = { grip: 1, down: 1, drag: 1, steer: 1, pull: 0, extraDrag: 0, retired: false };
@@ -262,8 +264,11 @@ export class AIDriver {
       if (into * sgn > 0) {
         this.tel.wall = Math.abs(into); this.tel.wallSide = -sgn;
         const nvx = vx - lx * into, nvz = vz - lz * into;
-        const scrape = 0.85;
-        next.speed = Math.max(0, (nvx * fx + nvz * fz) * scrape);
+        // atrito de raspar: tira da velocidade de frente proporcional à pancada (não um tanto fixo por
+        // passo, que prendia o carro encostado no muro devagar)
+        const fwd = nvx * fx + nvz * fz;
+        next.speed = Math.max(0, Math.abs(fwd) - 0.35 * Math.abs(into)) * Math.sign(fwd || 1);
+        if (next.speed < 0 && s.speed >= 0) next.speed = 0;
         next.vy = (nvx * rx + nvz * rz) * 0.5;
         next.yawRate = (next.yawRate ?? 0) * 0.5;
       }
@@ -289,6 +294,18 @@ export class AIDriver {
     // atravessado ou de ré na pista: tira o pé, corrige e volta devagar (como um piloto depois de rodar)
     const sideways = cosA < 0.5 || Math.abs(s.vy ?? 0) > 6;
     this.spin = sideways ? this.spin + dt : Math.max(0, this.spin - dt * 2);
+
+    // ---- preso (encostado no muro, de bico para ele, ou atolado): dá ré virando para longe do muro e
+    // volta para a pista, como um piloto faz; nada de esperar alguém empurrar
+    this.stopped = v < 1.5 && this.reverse <= 0 ? this.stopped + dt : 0;
+    if (this.stopped > 1.5) { this.reverse = 1.4; this.stopped = 0; }
+    if (this.reverse > 0) {
+      this.reverse -= dt;
+      const toTrack = -Math.sign(this.lateral || 1);            // lado da pista (+ = esquerda)
+      // de ré, o volante gira o bico ao contrário: esterça para o lado do muro para o bico apontar para a pista
+      return { throttle: 0, brake: 1, steering: toTrack > 0 ? 1 : -1 };
+    }
+    if (s.speed < 0) return { throttle: 1, brake: 0, steering: 0 }; // terminou a ré: engata a frente
 
     // ---- volante: persegue um ponto da linha à frente (mais longe quanto mais rápido)
     // com carro do lado o olhar fica mais curto: segura a faixa com mais precisão
