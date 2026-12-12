@@ -348,6 +348,9 @@ export class RaceScene {
     // então o antialias dela era uma segunda tela cheia multiamostrada à toa (pesava em retina)
     const mobileUA = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
     this.renderer = new THREE.WebGLRenderer({ antialias: !lite && mobileUA, powerPreference: 'high-performance', stencil: false });
+    // no site, sem conferir o log de cada shader: essa conferência obriga a página a esperar a placa
+    // terminar de compilar (travada na entrada da pista); no desenvolvimento continua ligada
+    this.renderer.debug.checkShaderErrors = !!(import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV;
     this.track = new Track(lite, this.session.layout, this.wet);
     this.n = this.track.samples.length;
     this.step = this.track.length / this.n;
@@ -452,6 +455,12 @@ export class RaceScene {
     // shaders, texturas e malhas na placa de vídeo: um pedaço da cena por vez (desenhado numa
     // textura minúscula, com os outros pedaços escondidos), para o 1º quadro da corrida não travar
     // grupos grandes (cenário com ~150 peças) entram peça por peça, senão viravam um pedaço de vários segundos
+    // 1º: todos os shaders compilam em paralelo na placa (KHR_parallel_shader_compile), sem
+    // congelar a página; antes cada um era compilado e conferido na hora, e a entrada na pista
+    // travava ~10 s esperando a placa
+    await this.compileAll(this.scene);
+    if (this.disposed) return;
+    onProgress(0.7);
     const parts: THREE.Object3D[] = [];
     for (const c of this.scene.children) { if (c.children.length > 12 && !(c as THREE.Mesh).isMesh) parts.push(...c.children); else parts.push(c); }
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
@@ -460,18 +469,22 @@ export class RaceScene {
     this.renderer.shadowMap.autoUpdate = false;
     for (let i = 0; i < parts.length; i++) {
       if (this.disposed) break;
-      this.warmUp(parts[i], false);
+      this.uploadTextures(parts[i]);
       const culled: THREE.Object3D[] = [];
       parts[i].traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
       parts.forEach((o, j) => { o.visible = j === i ? true : (o as THREE.Light).isLight === true && vis[j]; });
       try { this.renderer.setRenderTarget(rt); this.renderer.render(this.scene, this.camera); } catch { /* segue */ }
       this.renderer.setRenderTarget(null);
       for (const o of culled) o.frustumCulled = true;
-      if (i % 8 === 7) { parts.forEach((o, j) => { o.visible = vis[j]; }); onProgress(0.65 + 0.35 * (i + 1) / parts.length); await tick(); }
+      if (i % 8 === 7) { parts.forEach((o, j) => { o.visible = vis[j]; }); onProgress(0.7 + 0.3 * (i + 1) / parts.length); await tick(); }
     }
     parts.forEach((o, j) => { o.visible = vis[j]; });
     this.renderer.shadowMap.autoUpdate = autoShadow;
     rt.dispose();
+    // um quadro completo (sombra do sol, bloom, gradação) ainda atrás da tela de carregamento:
+    // esses shaders só nascem no 1º quadro de verdade e davam a travada no começo da intro
+    try { this.renderer.shadowMap.needsUpdate = true; this.postfx.render(); } catch { /* segue */ }
+    await tick();
     onProgress(1);
     if (this.disposed) return;
     this.renderer.setAnimationLoop(this.render);
@@ -482,28 +495,38 @@ export class RaceScene {
    * cada coisa nova que entrava na tela (rivais, cockpit, peças) compilava na hora e o jogo dava
    * aquelas travadas de meio segundo.
    */
-  private warmUp(root: THREE.Object3D = this.scene, _whole = true): void {
-    const hidden: THREE.Object3D[] = [];
-    root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  private warmUp(root: THREE.Object3D = this.scene): void {
+    void this.compileAll(root).then(() => { if (!this.disposed) this.uploadTextures(root); });
+  }
+
+  /**
+   * Compila os shaders de `root` (visíveis ou não) sem bloquear: a placa compila em paralelo e a
+   * promessa resolve quando todos estão prontos. A cena é desenhada numa textura intermediária
+   * (pós-processamento e retrovisores), cuja variante de shader é outra: compila essa e, no
+   * celular (tela direta), a da tela também.
+   */
+  private async compileAll(root: THREE.Object3D): Promise<void> {
     try {
-      // a cena é desenhada numa textura intermediária (pós-processamento e retrovisores): os shaders
-      // dessa variante são outros, então compila as duas
-      // (no PC tudo passa pela textura; no celular a tela e os retrovisores usam as duas)
       const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
       const prev = this.renderer.getRenderTarget();
-      this.renderer.setRenderTarget(rt); this.renderer.compile(root, this.camera, this.scene);
-      if (this.mobile) { this.renderer.setRenderTarget(null); this.renderer.compile(root, this.camera, this.scene); }
+      const jobs: Promise<unknown>[] = [];
+      this.renderer.setRenderTarget(rt); jobs.push(this.renderer.compileAsync(root, this.camera, this.scene));
+      if (this.mobile) { this.renderer.setRenderTarget(null); jobs.push(this.renderer.compileAsync(root, this.camera, this.scene)); }
       this.renderer.setRenderTarget(prev);
+      await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 20000))]);
       rt.dispose();
-      const seen = new Set<THREE.Texture>();
-      root.traverse((o) => {
-        const m = (o as THREE.Mesh).material; if (!m) return;
-        for (const mat of Array.isArray(m) ? m : [m]) for (const v of Object.values(mat)) {
-          if (v instanceof THREE.Texture && !seen.has(v) && v.image && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) { seen.add(v); this.renderer.initTexture(v); }
-        }
-      });
     } catch (e) { console.warn('pré-compilação falhou', e); }
-    finally { for (const o of hidden) o.visible = false; }
+  }
+
+  /** Sobe para a placa as texturas de `root` (antes de aparecerem na tela). */
+  private uploadTextures(root: THREE.Object3D): void {
+    const seen = new Set<THREE.Texture>();
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material; if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) for (const v of Object.values(mat)) {
+        if (v instanceof THREE.Texture && !seen.has(v) && v.image && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) { seen.add(v); try { this.renderer.initTexture(v); } catch { /* segue */ } }
+      }
+    });
   }
 
   setCameraMode(mode: CameraMode): void {

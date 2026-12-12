@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { quietRenderer } from './glQuiet';
 import { LOOK, setupRenderer } from './visual';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CarModel, type CarLook } from './CarModel';
@@ -13,7 +14,7 @@ export interface ShowroomOptions { view?: 'hero' | 'side' | 'driver' | 'card'; f
 export class ShowroomScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-  private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  private readonly renderer = quietRenderer(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
   private car: CarModel;
   private look: CarLook;
   private disposed = false;

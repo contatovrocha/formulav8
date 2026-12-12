@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { quietRenderer } from './glQuiet';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 
 type LayoutId = keyof typeof GENERATED_LAYOUTS;
@@ -9,7 +10,7 @@ type LayoutId = keyof typeof GENERATED_LAYOUTS;
  * Mesma curva do jogo (Catmull-Rom centrípeta fechada) e o mesmo espelhamento do minimapa.
  */
 export class TrackPreview {
-  private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  private readonly renderer = quietRenderer(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 10, 20000);
   private readonly ro: ResizeObserver;
