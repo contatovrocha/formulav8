@@ -51,7 +51,16 @@ export interface HitInfo {
   slide?: number;
   /** impulso normal (N·s) */
   jn?: number;
+  /** pico de G do impacto: abaixo do limiar de cada peça ela entorta mas não se solta */
+  g?: number;
+  /** quem bateu ('wall', código do outro carro): toques seguidos do mesmo par em 0,65 s contam como um só */
+  source?: string;
 }
+
+/** Janela em que contatos do mesmo par viram um único evento de dano (raspão de vários quadros). */
+export const HIT_COOLDOWN = 0.65;
+/** Pico de G mínimo para a peça se soltar do carro (abaixo disso fica torta, presa). */
+export const DETACH_G: Partial<Record<Part, number>> = { wingFL: 6.5, wingFR: 6.5, wingR: 8, mirrorL: 8.5, mirrorR: 8.5 };
 
 export interface DamageChange { part: Part; from: number; to: number; broke: boolean }
 
@@ -62,24 +71,43 @@ export class CarDamage {
   readonly leak: Record<Corner, number> = { FL: 0, FR: 0, RL: 0, RR: 0 };
   /** desgaste da prancha (J acumulados raspando) */
   plankWear = 0;
+  private time = 0;
+  private recent = new Map<string, { t: number; e: number }>();
   constructor(private readonly random: () => number = Math.random) {}
 
   reset(): void {
     for (const k of Object.keys(this.level) as Part[]) this.level[k] = 0;
     for (const c of ['FL', 'FR', 'RL', 'RR'] as Corner[]) { this.pressure[c] = 1; this.leak[c] = 0; }
-    this.plankWear = 0;
+    this.plankWear = 0; this.recent.clear();
   }
 
   /** Soma um impacto. Devolve as peças que mudaram e o pneu furado (se furou). */
   hit(h: HitInfo): { changes: DamageChange[]; puncture: Corner | null } {
     const changes: DamageChange[] = [];
+    // mesmo par dentro da janela: só conta o que esta pancada tem a mais que a anterior (um raspão
+    // de 20 quadros é um impacto só, não 20)
+    let prevE = 0;
+    if (h.source) {
+      const key = h.source + ':' + h.zone; const r = this.recent.get(key);
+      if (r && this.time - r.t < HIT_COOLDOWN) {
+        prevE = r.e;
+        if (h.energy <= prevE) return { changes, puncture: null };
+      }
+      this.recent.set(key, { t: r && this.time - r.t < HIT_COOLDOWN ? r.t : this.time, e: Math.max(prevE, h.energy) });
+    }
+    const g = h.g ?? Infinity;
     for (const [part, w] of ZONE_PARTS[h.zone]) {
-      const e = h.energy * w; const [warn, brk] = PART_LIMITS[part];
-      if (e <= warn) continue;
+      const [warn, brk] = PART_LIMITS[part];
+      const inc = (E: number) => Math.max(0, E * w - warn) / (brk - warn);
+      const add = inc(h.energy) - inc(prevE);
+      if (add <= 0) continue;
       const from = this.level[part];
-      const to = Math.min(1, from + (e - warn) / (brk - warn));
+      let to = Math.min(1, from + add);
+      const gate = DETACH_G[part];
+      if (gate !== undefined && g < gate) to = Math.min(to, Math.max(from, 0.9)); // entorta, não solta
       if (to > from) { this.level[part] = to; changes.push({ part, from, to, broke: from < 1 && to >= 1 }); }
     }
+    if (prevE > 0) return { changes, puncture: null };
     let puncture: Corner | null = null;
     const corner = ZONE_TYRE[h.zone];
     if (corner && this.leak[corner] === 0) {
@@ -103,6 +131,8 @@ export class CarDamage {
 
   /** Vazamento: p(t) = p0 · e^(−t/τ). */
   step(dt: number): void {
+    this.time += dt;
+    if (this.recent.size > 8) for (const [k, r] of this.recent) if (this.time - r.t > HIT_COOLDOWN) this.recent.delete(k);
     for (const c of ['FL', 'FR', 'RL', 'RR'] as Corner[]) if (this.leak[c] > 0) this.pressure[c] *= Math.exp(-dt / this.leak[c]);
   }
 
