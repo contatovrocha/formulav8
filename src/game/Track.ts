@@ -384,6 +384,13 @@ export class Track {
     return this.samples[(((this.startIndex + Math.round(s / step)) % n) + n) % n];
   }
 
+  /** Ponto dentro da área da reta dos boxes (pit lane, garagens, arquibancada): sem árvores. */
+  private inStartArea(x: number, z: number): boolean {
+    const q = this.samples[this.startIndex]; const dx = x - q.pos.x, dz = z - q.pos.z;
+    const a = dx * q.tan.x + dz * q.tan.z, l = dx * q.left.x + dz * q.left.z;
+    return a > PIT.inStart - 60 && a < PIT.outEnd + 60 && l > -75 && l < 60;
+  }
+
   /** Painel de luz da saída dos boxes (verde = pit aberto). */
   readonly pitExitLight = new THREE.MeshStandardMaterial({ color: 0x062b10, emissive: 0x18ff5a, emissiveIntensity: 1.6 });
 
@@ -641,7 +648,7 @@ export class Track {
       let near = Infinity;
       for (const s of probe) { const d = (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2; if (d < near) near = d; }
       if (near < 32 * 32) continue;
-      if (Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) continue; // área da arquibancada/boxes
+      if ((Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) || this.inStartArea(x, z)) continue; // área da arquibancada/boxes/pit lane
       spots.push(new THREE.Vector3(x, this.heightAt(x, z), z));
     }
     // cinturão de árvores atrás do alambrado (como em circuito de parque): fileiras densas dos dois
@@ -652,7 +659,7 @@ export class Track {
     let belt = 0;
     for (let i = 0; i < this.samples.length && belt < beltMax; i += step) {
       const sm = this.samples[i];
-      if (Math.abs(sm.pos.x - start.pos.x) < 75 && sm.pos.z > start.pos.z - 80 && sm.pos.z < start.pos.z + 160) continue;
+      if ((Math.abs(sm.pos.x - start.pos.x) < 75 && sm.pos.z > start.pos.z - 80 && sm.pos.z < start.pos.z + 160) || this.inStartArea(sm.pos.x, sm.pos.z)) continue;
       for (const side of [1, -1]) {
         if (r() < 0.18) continue; // clareiras
         const wall = side > 0 ? sm.wallL : sm.wallR;

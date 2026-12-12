@@ -2328,7 +2328,7 @@ export class RaceScene {
     const car = this.car.group.position;
     let pos: THREE.Vector3; let look: THREE.Vector3;
     if (!pit.served) {
-      pos = at(ps - 14, PIT.garage + 3, 9).clone(); look = car.clone(); this.pitFov = 52;
+      pos = at(ps - 15, PIT.wall + 1.5, 7.5).clone(); look = car.clone(); this.pitFov = 50; // alto, sobre o muro dos boxes (~35° de cima)
     } else {
       pos = at(ps - 16, PIT.wall - 7, 3.4).clone(); look = at(ps + 34, PIT.edge + 2, 0.5).clone(); this.pitFov = this.hfov(92);
     }
@@ -2379,7 +2379,7 @@ export class RaceScene {
     const pit = pilot.pit!;
     const light = this.track.boxLights[(this.session.playerTeam ?? 0) % PIT.teams];
     if (pit.stopped && !pit.served) {
-      this.state = { ...this.state, speed: 0, vy: 0, yawRate: 0 };
+      this.state = { ...this.state, speed: 0, vy: 0, yawRate: 0, gear: 1 }; // parado no macaco, em primeira
       if (!this.pitServicing) {
         this.pitServicing = true;
         let t = (this.session.playerPitTime ?? 2.9) + (Math.random() - 0.5) * 0.3;
