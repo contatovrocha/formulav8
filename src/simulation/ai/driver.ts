@@ -326,9 +326,9 @@ export class AIDriver {
   }
 
   /** Pit lane: segue o trajeto até a baia, para, espera o serviço e sai pelo corredor até a pista. */
-  private pitDrive(dt: number, cap: number): DriverInput {
+  private pitDrive(cap: number): DriverInput {
     const P = this.path; const s = this.state; const v = Math.max(0, s.speed); const pit = this.pit!;
-    const h = s.heading; const fx = Math.sin(h), fz = Math.cos(h);
+    const h = s.heading;
     const sNow = this.pitS;
     if (s.speed < -0.2) return { throttle: 1, brake: 0, steering: 0 };
     const Ld = Math.max(7, Math.min(30, 5 + 0.35 * v));
@@ -367,7 +367,7 @@ export class AIDriver {
     if (this.pit && this.reverse <= 0 && (this.stopped < 1.5 || this.pit.stopped)) {
       const atBox = !this.pit.served && Math.abs(this.pit.box - this.pitS) < 3;
       this.stopped = v < 1.5 && !atBox ? this.stopped + dt : 0;
-      if (this.stopped < 1.5) return this.pitDrive(dt, cap);
+      if (this.stopped < 1.5) return this.pitDrive(cap);
     }
     const h = s.heading; const fx = Math.sin(h), fz = Math.cos(h);
     const tanX = P.tx[this.index], tanZ = P.tz[this.index];
