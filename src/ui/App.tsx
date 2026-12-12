@@ -23,7 +23,7 @@ type Modal = null | 'driver' | 'calendar' | 'settings';
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
 const PARTNERS = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
 const PARTNER_NAMES: Record<string, string> = { falume: 'Falume', v8: 'V8', million: 'E-commerce Million', hallschool: 'Hall School', clubedoroi: 'Clube do RØI' };
-const RACE_LAPS = 3;
+const RACE_LAPS = 5; // corrida de 5 voltas = GP de 71 (pneu e combustível na escala 14,2×)
 const QUALI_TIME = 180;
 
 export default function App() {

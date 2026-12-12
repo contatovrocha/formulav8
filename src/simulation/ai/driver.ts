@@ -10,6 +10,8 @@ import { EVO26, surfaceDrag } from '../params';
 import type { DriverInput, SurfaceEnv, VehicleState } from '../types';
 import { DEFAULT_LINE, speedProfile, type LineParams } from './racingLine';
 import type { FieldCar } from './field';
+import type { TyreSet } from '../tyres';
+import type { FuelTank } from '../fuel';
 
 const WB = EVO26.geometry.wheelbase;
 const SF = EVO26.surfaces;
@@ -170,8 +172,15 @@ export class AIDriver {
   /** multiplicadores de dano (asa, pneu) vindos do jogo */
   dmg = { grip: 1, down: 1, drag: 1, steer: 1, pull: 0, extraDrag: 0, retired: false };
 
-  constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random) {
-    this.vehicle = new FormulaVehicle(DEFAULT_SETUP);
+  /** pneus por roda (mesmo modelo do jogador: carga, temperatura, desgaste) e tanque, se houver */
+  tyres: TyreSet | null = null;
+  fuel: FuelTank | null = null;
+  /** potência extra/menor (unidade de potência danificada) */
+  powerMul = 1;
+
+  constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random, opts: { tyres?: TyreSet; fuel?: FuelTank } = {}) {
+    this.tyres = opts.tyres ?? null; this.fuel = opts.fuel ?? null;
+    this.vehicle = new FormulaVehicle(DEFAULT_SETUP, this.tyres ?? undefined);
     this.state = { x: 0, z: 0, heading: 0, speed: 0, steer: 0, rpm: 4000, gear: 1, distance: 0, vy: 0, yawRate: 0 };
   }
 
@@ -212,7 +221,11 @@ export class AIDriver {
     // fora da linha ideal (ultrapassando, defendendo) a curva fica mais fechada: entra mais devagar
     if (this.path.corner[this.index]) margin -= 0.012 * this.offLine;
     if (this.late > 0) margin += 0.035; // freada atrasada: chega quente na curva
-    return m * Math.min(1.01, margin);
+    // o piloto sente o pneu: composto mais macio deixa ir mais rápido; gasto/frio, mais devagar
+    // (velocidade de curva ∝ √μ, mas a freada e a reação pedem folga: abaixo de 1 o piloto tira mais)
+    const tg = this.tyres ? this.tyres.grip : 1;
+    const g = tg >= 1 ? Math.pow(tg, 0.5) : Math.pow(tg, 1.3);
+    return m * Math.min(1.01, margin) * g;
   }
 
   /**
@@ -247,7 +260,13 @@ export class AIDriver {
     this.assistOff = Math.max(0, this.assistOff - dt);
     env.assist = this.assistOff > 0 ? 0 : 1;
 
+    if (this.fuel) {
+      env.extraMass = this.fuel.kg;
+      if (this.tyres) this.tyres.mass = EVO26.vehicle.mass + this.fuel.kg;
+    }
+    env.powerMul = (this.fuel ? this.fuel.powerMul : 1) * this.powerMul;
     const next = this.vehicle.step(s, input, dt, env);
+    if (this.fuel) this.fuel.burn(Math.max(0, next.speed) * dt, input.throttle);
     this.tel.slip = next.slip ?? 0; this.tel.wall = 0;
 
     // guard-rail: o centro do carro não passa do muro; a velocidade contra o muro morre (massa infinita)

@@ -39,9 +39,9 @@ export interface CompoundSpec {
 }
 
 export const COMPOUNDS: Record<Compound, CompoundSpec> = {
-  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 95, halfWidth: 36, heat: 1.15, wear: 1.7, graining: 1.4, blister: 1.3, start: 80 },
+  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.7, graining: 1.4, blister: 1.3, start: 80 },
   mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.0, graining: 1.0, blister: 1.0, start: 80 },
-  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 114, halfWidth: 48, heat: 0.88, wear: 0.6, graining: 0.8, blister: 0.7, start: 80 },
+  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.6, graining: 0.8, blister: 0.7, start: 80 },
   inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 2.4, graining: 0.6, blister: 1.8, start: 60 },
   wet:   { label: 'CHUVA', color: '#1f6fe0', grip: 0.84, wetGrip: 1.06, window: 62, halfWidth: 30, heat: 1.45, wear: 3.6, graining: 0.4, blister: 2.4, start: 50 },
 };
@@ -100,11 +100,34 @@ export interface TyreAxleForces {
   kappaR: number;             // slip ratio das traseiras pela tração (patinagem)
 }
 
+/**
+ * Aderência pelo desgaste (vida = 1 − desgaste): até 40% de vida perde no máximo 6%; de 40% a 15%
+ * cai mais rápido (até −14%); abaixo de 15% é o "cliff" térmico, até −28% com a borracha no fim.
+ */
+/**
+ * Corrida do jogo (5 voltas) representa um GP de 71: cada volta gasta o pneu como ~14,2 voltas reais.
+ * Medido com o piloto virtual: escala 1 dá ~4%/volta no médio; 3,4 leva a ~15% (macio ~25%, duro ~11%),
+ * o que leva a 1–2 paradas em 5 voltas, como nos dados de 2026 (1,96 paradas por piloto no seco).
+ */
+export const WEAR_RACE_SCALE = 3.4;
+
+export function wearGrip(wear: number): number {
+  const life = 1 - Math.min(1, Math.max(0, wear));
+  if (life >= 0.4) return 1 - 0.06 * (1 - life) / 0.6;
+  if (life >= 0.15) return 0.94 - 0.08 * (0.4 - life) / 0.25;
+  return 0.86 - 0.14 * (0.15 - life) / 0.15;
+}
+
 export class TyreSet {
   readonly wheels: TyreWheel[];
   readonly spec: CompoundSpec;
   distance = 0;
-  constructor(readonly compound: Compound = 'mid', readonly wet = false, readonly mass = EVO26.vehicle.mass) {
+  /**
+   * Escala do desgaste (corrida curta): 1 = ritmo real; na corrida de 5 voltas cada volta gasta como
+   * ~14,2 voltas de um GP de 71 (ver WEAR_RACE_SCALE).
+   */
+  wearScale = 1;
+  constructor(readonly compound: Compound = 'mid', readonly wet = false, public mass: number = EVO26.vehicle.mass) {
     this.spec = COMPOUNDS[compound];
     const slick = compound === 'soft' || compound === 'mid' || compound === 'hard';
     const start = wet && slick ? this.spec.start - 12 : this.spec.start;
@@ -123,8 +146,7 @@ export class TyreSet {
     const s = this.spec;
     const x = (w.temp - s.window) / s.halfWidth;
     const thermal = 1 - 0.1 * Math.min(1.8, x * x);
-    // desgaste: perde pouco até ~70% e depois cai no "penhasco"
-    const wear = w.wear < 0.7 ? 1 - 0.07 * (w.wear / 0.7) : 0.93 - 0.25 * Math.min(1, (w.wear - 0.7) / 0.3);
+    const wear = wearGrip(w.wear);
     return thermal * wear * (1 - 0.07 * w.graining) * (1 - 0.1 * w.blister) * (1 - 0.03 * w.flatSpot);
   }
 
@@ -238,11 +260,12 @@ export class TyreSet {
     const slideV = Math.abs(Math.abs(w.omega) * (P.radius - w.deflection / 3) - v); // borracha arrastada (m/s)
     const sliding = w.locked || w.spinning;
     // trabalho do pneu: força × velocidade (curva, freio, tração), arraste e histerese da carga
+    // (curva e carga ×1,7: medido com o piloto virtual, sem isso o pneu ficava 30–50 °C abaixo da janela;
+    // tração/escorregamento não sobem para a traseira não ferver)
     const heat = s.heat * (
-      0.17 * (w.fy / q4) * v * 0.01 +
-      0.07 * (Math.abs(w.fx) / q4) * v * 0.01 +
-      0.9 * (slideV / 10) * (sliding ? 1 : 0.2) +
-      0.3 * (w.fz / (q4 * 9.81)) * v * 0.01
+      1.7 * (0.17 * (w.fy / q4) * v * 0.01 + 0.3 * (w.fz / (q4 * 9.81)) * v * 0.01) +
+      0.045 * (Math.abs(w.fx) / q4) * v * 0.01 +
+      0.6 * (slideV / 10) * (sliding ? 1 : 0.2)
     ) * (this.wet ? 0.7 : 1);
     const cool = (0.012 + 0.00028 * v) * (this.wet ? 1.6 : 1);
     w.temp += (heat - cool * (w.temp - P.ambient)) * dt;
@@ -252,7 +275,7 @@ export class TyreSet {
     const dry = this.wet ? (slick ? 0.8 : 0.6) : this.compound === 'inter' ? 1.4 : this.compound === 'wet' ? 1.8 : 1;
     const hot = Math.max(0, (w.temp - (s.window + s.halfWidth * 0.6)) / s.halfWidth);
     const u = Math.min(1.5, w.usage);
-    w.wear = Math.min(1, w.wear + s.wear * dry * dt * (3.3e-5 * u * u * v + 9e-4 * (sliding ? slideV : 0) / 10 + 6e-6 * hot * v));
+    w.wear = Math.min(1, w.wear + this.wearScale * s.wear * dry * dt * (3.3e-5 * u * u * v + 9e-4 * (sliding ? slideV : 0) / 10 + 6e-6 * hot * v));
     // graining: borracha fria arrastada enrola na banda; limpa devagar quando entra na janela
     const cold = Math.max(0, (s.window - s.halfWidth * 0.55 - w.temp) / 20);
     if (cold > 0 && v > 8) w.graining = Math.min(1, w.graining + s.graining * cold * u * u * v * 2.5e-4 * dt);

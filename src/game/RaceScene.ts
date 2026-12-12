@@ -30,7 +30,8 @@ import {
 import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
 import type { BakedDamageLook, VisualPart } from './damageVisual';
 import { Debris } from './debris';
-import { TyreSet, type Compound } from '../simulation/tyres';
+import { TyreSet, WEAR_RACE_SCALE, type Compound } from '../simulation/tyres';
+import { FuelTank, FUEL_MODES, type FuelMode } from '../simulation/fuel';
 import { SkidMarks } from './skidMarks';
 import type { TyreSkin } from './tyreVisual';
 import { SkyBlend, rotY } from './goldenHour';
@@ -133,6 +134,8 @@ export interface Telemetry {
   aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
   /** pneus: composto e, por roda (FL, FR, RL, RR), °C, desgaste 0..1, quão longe da janela (−1 frio … +1 quente) e travada/patinando */
   tyres: { label: string; color: string; wheels: { t: number; wear: number; win: number; slide: boolean }[] };
+  /** combustível (só na corrida): fração do tanque, modo de mistura, previsão no fim (fração; <0 não termina) e limp mode */
+  fuel: { pct: number; mode: string; forecast: number; limp: boolean } | null;
   post: PostStage | null;
   postLabel: string | null;
   podium: { code: string; color: string; isPlayer: boolean }[] | null;
@@ -228,6 +231,8 @@ export class RaceScene {
   private brakeHeat = 0;
   readonly thermal = new ThermalModel();
   readonly tyres: TyreSet;
+  /** tanque (corrida): sem reabastecimento, o carro fica mais leve a cada volta */
+  readonly fuel: FuelTank | null;
   private readonly gravity: number;
   /** Integridade do chassi e última batida (Etapa 6). */
   readonly chassis = new ChassisIntegrity();
@@ -331,6 +336,9 @@ export class RaceScene {
     // pneus por roda (carga, Pacejka, temperatura, desgaste) com o composto escolhido no acerto
     this.tyres = new TyreSet((this.session.setup ?? DEFAULT_SETUP).tyre, this.wet);
     this.thermal.tyres = this.tyres;
+    // corrida de 5 voltas = GP de 71: cada volta gasta pneu como ~14 voltas reais; larga com o tanque cheio
+    if (this.session.kind === 'race') this.tyres.wearScale = WEAR_RACE_SCALE;
+    this.fuel = this.session.kind === 'race' ? new FuelTank(this.track.length, this.session.laps) : null;
     this.gravity = this.session.gravity ?? 9.81;
     this.vehicle = new FormulaVehicle(this.session.setup ?? DEFAULT_SETUP, this.tyres);
     this.timer.bestLap = this.session.kind === 'practice' ? opts.bestLap : null;
@@ -387,6 +395,7 @@ export class RaceScene {
 
     this.input.onKey = (key) => {
       if (key === 'c') opts.onToggleCamera();
+      if (key === 'm') this.cycleFuelMode();
       if (key === 'r' && !this.paused && this.phase === 'racing') this.resetCar();
       if (key === 'escape' || key === 'p') opts.onPause();
       if (key === 'enter' || key === ' ') this.skipIntro();
@@ -1037,13 +1046,17 @@ export class RaceScene {
       let prof = this.profiles.get(pk);
       if (!prof) { prof = carProfile(this.lineCurv, this.step, spec, this.wet); this.profiles.set(pk, prof); }
       const margin = op.driverGap !== undefined ? driverMargin(op.driverGap, op.difficulty ?? 0) : 1 - (0.958 - op.pace) * 1.5;
-      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 });
+      // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
+      const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
+      const race = this.session.kind === 'race';
+      const tyres = new TyreSet(compound, this.wet);
+      if (race) tyres.wearScale = WEAR_RACE_SCALE;
+      const fuel = race ? new FuelTank(L, this.session.laps) : undefined;
+      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 }, Math.random, { tyres, fuel });
       if (this.session.kind !== 'race') car.speed = prof[this.field.sampleAt(dist)] * margin * 0.97;
       ai.place(dist, lateral, car.speed);
       car.external = true;
       // perto da câmera: modelo completo do Blender; longe: versão simplificada (geometria compartilhada)
-      // composto dos rivais: na chuva intermediário; no seco a estratégia varia entre médio, duro e macio
-      const compound: Compound = this.wet ? 'inter' : (['mid', 'hard', 'soft'] as const)[i % 3];
       const far = bakedCar(op.look, !lite, true, compound);
       // celular: só a versão simplificada (a completa de 11 equipes somava ~125 MB de malha e o iPhone travava no carregamento)
       const near = lite || this.mobile ? null : bakedCar(op.look, true, false, compound);
@@ -1239,6 +1252,9 @@ export class RaceScene {
     env.grip *= D.gripMul * D.rearGripMul;
     env.dragMul = (env.dragMul ?? 1) * D.dragMul; env.extraDrag += D.extraDrag;
     if (this.airY > 0.04) env.grip *= 0.05; // no ar: pneu sem chão
+    // combustível: massa do tanque (inércia, carga nos pneus) e potência pelo modo/limp; unidade de potência danificada rende menos
+    if (this.fuel) { env.extraMass = this.fuel.kg; this.tyres.mass = EVO26.vehicle.mass + this.fuel.kg; }
+    env.powerMul = (this.fuel ? this.fuel.powerMul : 1) * D.powerMul;
     if (D.any) input = { ...input, steering: THREE.MathUtils.clamp(input.steering + D.steerPull, -1, 1), throttle: D.retired ? Math.min(input.throttle, 0.25) : input.throttle };
     this.assistOff = Math.max(0, this.assistOff - dt);
     env.assist = this.assistOff > 0 ? 0 : 1;
@@ -1248,6 +1264,7 @@ export class RaceScene {
       env.grip *= 1 - EVO26.kerb.bumpGripLoss * (0.5 + 0.5 * Math.sin(this.kerbGripPhase));
     }
     const next = this.vehicle.step(this.state, input, dt, env);
+    if (this.fuel && this.phase === 'racing') this.fuel.burn(Math.max(0, next.speed) * dt, input.throttle);
     // impulsos de batida: viram velocidade de lado e giro do próprio carro; quem segura depois são
     // os pneus (Pacejka), não um amortecedor artificial
     if (Math.abs(this.knockLat) > 0.01 || Math.abs(this.knockYaw) > 0.002) {
@@ -1356,7 +1373,7 @@ export class RaceScene {
       env.compression = THREE.MathUtils.clamp((el.vc * v * v) / g, -0.6, 0.8);
       if (b.airY > 0.04) env.grip = (env.grip ?? 1) * 0.05; // no ar: pneu sem chão
       const D = b.dmg;
-      if (D.any) ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired };
+      if (D.any) { ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired }; ai.powerMul = D.powerMul; }
       ai.step(dt, { running, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
       // distância contínua (posição, voltas, checkpoints)
       let da = ai.along - b.aAlong;
@@ -2186,6 +2203,15 @@ export class RaceScene {
     b.label.visible = d2 < 140 * 140 && d2 > 16;
   }
 
+  /** Tecla M: troca o modo de mistura (padrão → ataque → economia). */
+  cycleFuelMode(): void {
+    if (!this.fuel) return;
+    const order: FuelMode[] = ['standard', 'push', 'lift'];
+    this.fuel.mode = order[(order.indexOf(this.fuel.mode) + 1) % order.length];
+    const txt = { standard: 'Mistura padrão.', push: 'Modo ataque. Gasta mais, cuidado com o combustível.', lift: 'Modo economia. Tira o pé antes da freada.' }[this.fuel.mode];
+    this.say('fuelmode', txt, true);
+  }
+
   /** Mensagem do engenheiro: voz (se houver áudio) + legenda. `every` = intervalo mínimo por tipo (s). */
   private say(key: string, text: string, priority = false, every = 1e9): void {
     const last = this.said.get(key);
@@ -2208,6 +2234,12 @@ export class RaceScene {
     const sinceStart = this.simTime - this.sessionStart;
     if (kind === 'race' && this.wet && sinceStart > 8) this.say('wet', 'Chuva fraca na curva quatro. Atenção com as zebras e o spray.', false);
     if (this.brakeHeat > 1.05) this.say('brakes', 'Atenção à temperatura dos freios dianteiros.', false, 45);
+    // combustível: aviso de que não termina no modo atual, e limp mode
+    if (this.fuel && kind === 'race') {
+      const left = Math.max(0, this.session.laps - this.player.laps - Math.max(0, this.along) / this.track.length);
+      if (this.fuel.limp) this.say('limp', 'Combustível crítico, motor protegido. Traz o carro até o fim.', true, 40);
+      else if (left > 0.5 && this.fuel.forecast(left) < 0.01) this.say('fuel', 'Combustível não fecha a corrida. Modo economia, tecla M.', false, 50);
+    }
     if (this.kerbHits >= 6) { this.say('kerbs', 'Cuidado com as zebras, o assoalho está batendo.', false, 60); this.kerbHits = 0; }
     if (kind !== 'race' || this.radioCheck < 1) return;
     this.radioCheck = 0;
@@ -2457,6 +2489,7 @@ export class RaceScene {
           label: this.tyres.spec.label, color: this.tyres.spec.color,
           wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
         },
+        fuel: this.fuel ? { pct: this.fuel.pct, mode: FUEL_MODES[this.fuel.mode].label, forecast: this.fuel.forecast(Math.max(0, totalLaps - this.player.laps - Math.max(0, this.along) / this.track.length)), limp: this.fuel.limp } : null,
         post: this.post, postLabel: null, podium: null,
       };
       this.lastTel = tel;

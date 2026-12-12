@@ -568,6 +568,16 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .tyre-cell i { font-style: normal; font-weight: 500; opacity: .85; font-size: 9px; }
 .tyre-cell.slide { animation: tyre-slide .18s linear infinite alternate; }
 @keyframes tyre-slide { to { filter: brightness(1.8); } }
+/* combustível (sem reabastecimento): barra, % e modo de mistura; toque troca o modo */
+.fuel-hud { pointer-events: auto; width: 82px; margin-top: 2px; padding: 4px 5px; border: 0; border-radius: 5px; background: rgba(255,255,255,.06); color: #fff; display: flex; flex-direction: column; gap: 3px; cursor: pointer; font: 700 9px/1 var(--font-display, sans-serif); letter-spacing: .08em; }
+.fuel-row { display: flex; justify-content: space-between; }
+.fuel-row em { font-style: normal; }
+.fuel-bar { height: 4px; background: rgba(255,255,255,.15); border-radius: 2px; overflow: hidden; }
+.fuel-bar i { display: block; height: 100%; background: #2fb36a; }
+.fuel-mode { font-weight: 500; opacity: .8; font-size: 8px; text-align: left; }
+.fuel-hud.short .fuel-bar i { background: #e8a11c; }
+.fuel-hud.limp .fuel-bar i { background: #e2352b; }
+.fuel-hud.limp .fuel-mode { color: #ff6b5e; opacity: 1; }
 @media (max-width:900px), (max-height:500px){ .tyre-hud{ right: 8px; bottom: 64px; transform: scale(.8); transform-origin: right bottom; } }
 
 /* =====================================================================

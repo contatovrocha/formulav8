@@ -41,6 +41,10 @@ export interface SurfaceEnv {
   gravity?: number;
   slopeCos?: number;
   compression?: number;
+  /** Massa extra além do carro com piloto (kg): combustível no tanque. */
+  extraMass?: number;
+  /** Multiplicador de potência (mistura de combustível, limp mode, unidade de potência danificada). */
+  powerMul?: number;
   /** Assistência de estabilidade (0 = desligada logo após uma batida, para o carro rodar de verdade). */
   assist?: number;
 }

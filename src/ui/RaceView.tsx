@@ -210,6 +210,13 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
               </div>
             ))}
           </div>
+          {tel.fuel && (
+            <button className={`fuel-hud${tel.fuel.limp ? ' limp' : tel.fuel.forecast < 0.01 ? ' short' : ''}`} title="Combustível: toque ou tecla M troca o modo" onClick={() => raceRef.current?.cycleFuelMode()}>
+              <span className="fuel-row"><b>COMB</b><em>{Math.round(tel.fuel.pct * 100)}%</em></span>
+              <span className="fuel-bar"><i style={{ width: `${Math.max(0, Math.min(100, tel.fuel.pct * 100))}%` }} /></span>
+              <span className="fuel-mode">{tel.fuel.limp ? 'LIMP' : tel.fuel.mode}</span>
+            </button>
+          )}
         </div>
       )}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
