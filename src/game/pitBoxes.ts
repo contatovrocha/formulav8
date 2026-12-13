@@ -336,6 +336,12 @@ export class PitBox {
         for (const j of [this.jackF, this.jackR]) { j.getObjectByName('handle')!.rotation.x = -0.55; j.getObjectByName('cradle')!.position.y = 0.16; }
       }
     }
+    // desempenho: equipamento da baia (macacos, pistolas, pneus com cobertor: ~40 peças por baia)
+    // não aparece além de ~75 m (detalhe de poucos pixels); eram ~500 desenhos por quadro na largada
+    const pb = this.group.getWorldPosition(PitBox.tmp);
+    const near = pb.distanceToSquared(camPos) < 75 * 75 || this.state !== 'ready';
+    if (near !== this.group.visible) this.group.visible = near;
+    if (!near) return;
     if (!this.crew.length) return;
     // desempenho: os corpos animados não têm recorte próprio (frustumCulled = false), então a baia
     // inteira some fora do campo de visão ou além de 55 m; longe anima a meio ritmo
