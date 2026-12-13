@@ -315,6 +315,12 @@ export function slideFriction(mu: number, N: number, v: number, mass: number = E
 }
 
 /** Pico de G de um Δv com o tempo de esmagamento τ (pulso meio-seno ≈ 1,5 × a média). */
+/** Pico de G de um carro batendo de lado no guard-rail a vn (m/s): v²/(2·(lateral + recuo)) em pulso meio-seno. */
+export function wallG(vn: number, kind: BarrierKind = 'armco'): number {
+  const d = EVO26.collision.crushDepth.side + EVO26.collision.barriers[kind].give;
+  return (1.5 * vn * vn) / (2 * d) / G;
+}
+
 export function peakG(dv: number, crush: number): number {
   return 1.5 * Math.abs(dv) / crush / G;
 }

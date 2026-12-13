@@ -3,6 +3,7 @@ import {
   applyImpulse, carContact, collisionImpulse, cross, kineticEnergy, plankScrape, tyreLaunch, wallContact, wallImpulse,
   wheelInterlock, zoneAt, type Body2D,
 } from '../contact';
+import { wallG } from '../contact';
 import { CarDamage } from '../damage';
 import { EVO26 } from '../params';
 
@@ -159,24 +160,23 @@ describe('raspadas', () => {
 });
 
 describe('dano por peça', () => {
-  it('asa dianteira: 8 kJ não danifica, 18 kJ entorta, 32 kJ quebra', () => {
+  it('asa dianteira: 18 kJ não danifica, 34 kJ entorta, 60 kJ a 15 g quebra', () => {
     const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWingL', energy: 8000 }); expect(d.level.wingFL).toBe(0);
-    d.hit({ zone: 'frontWingL', energy: 18_000 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
-    const r = d.hit({ zone: 'frontWingL', energy: 32_000 });
+    d.hit({ zone: 'frontWingL', energy: 18_000, g: 15 }); expect(d.level.wingFL).toBe(0);
+    d.hit({ zone: 'frontWingL', energy: 34_000, g: 15 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
+    const r = d.hit({ zone: 'frontWingL', energy: 60_000, g: 15 });
     expect(d.level.wingFL).toBe(1); expect(r.changes.find((c) => c.part === 'wingFL')?.broke).toBe(true);
     expect(d.frontLoss).toBeGreaterThanOrEqual(0.3); expect(d.downMul).toBeLessThan(1);
   });
 
-  it('toque leve (5 m/s de diferença, ~2,5 kJ cada) não estraga nada; o exemplo 1 (36 kJ) só entorta as asas', () => {
+  it('toque leve não estraga nada; traseirada do exemplo 1 (72 km/h a mais, 36 kJ, ~17 g) não quebra a asa', () => {
     const t = new CarDamage(() => 1);
-    t.hit({ zone: 'nose', energy: 2_500 }); t.hit({ zone: 'frontWingL', energy: 6_000 });
+    t.hit({ zone: 'nose', energy: 2_500, g: 3 }); t.hit({ zone: 'frontWingL', energy: 15_000, g: 8 });
     expect(t.any).toBe(false);
     const a = new CarDamage(() => 1), b = new CarDamage(() => 1);
-    a.hit({ zone: 'nose', energy: 36_400 }); b.hit({ zone: 'rearWing', energy: 36_400 });
-    expect(a.level.wingFL).toBeGreaterThan(0); expect(a.level.wingFL).toBeLessThan(1); expect(a.level.nose).toBeLessThan(1);
-    expect(b.level.wingR).toBeGreaterThan(0); expect(b.level.wingR).toBeLessThan(1);
-    const c = new CarDamage(() => 1); c.hit({ zone: 'frontWingL', energy: 40_000 }); expect(c.level.wingFL).toBe(1);
+    a.hit({ zone: 'nose', energy: 36_400, g: 17 }); b.hit({ zone: 'rearWing', energy: 36_400, g: 17 });
+    expect(a.level.wingFL).toBe(0); expect(a.level.nose).toBe(0);
+    expect(b.level.wingR).toBeGreaterThan(0); expect(b.level.wingR).toBeLessThan(0.2);
   });
 
   it('pneu: lâmina de asa passando a mais de 25 m/s fura (30%); vazamento exponencial derruba a aderência daquele canto', () => {
@@ -191,10 +191,17 @@ describe('dano por peça', () => {
     expect(new CarDamage(() => 0.1).hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'frontWingR', slide: 20 }).puncture).toBeNull();
   });
 
-  it('suspensão quebrada = abandono; rival danificado anda mais devagar', () => {
-    const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWheelR', energy: 70_000 }); expect(d.retired).toBe(false); expect(d.steerPull).toBeLessThan(0);
-    expect(d.paceMul).toBeLessThan(1);
-    d.hit({ zone: 'frontWheelR', energy: 105_000 }); expect(d.retired).toBe(true); expect(d.paceMul).toBe(0.3);
+  it('eixo traseiro x muro (guard-rail) a 200 km/h: 10° nada, 20° só entorta, 30° quebra = troca de carro', () => {
+    const v = 200 / 3.6, m = 800, e = 0.2;
+    const hit = (deg: number) => {
+      const vn = v * Math.sin((deg * Math.PI) / 180);
+      const d = new CarDamage(() => 1);
+      d.hit({ zone: 'rearWheelL', energy: 0.5 * m * vn * vn * (1 - e * e), g: wallG(vn), source: 'wall' });
+      return d;
+    };
+    expect(hit(10).level.suspRL).toBe(0);
+    const bent = hit(20); expect(bent.level.suspRL).toBeGreaterThan(0); expect(bent.level.suspRL).toBeLessThan(0.3); expect(bent.retired).toBe(false);
+    const broke = hit(30); expect(broke.level.suspRL).toBe(1); expect(broke.retired).toBe(true); expect(broke.axleBroken).toBe(true);
+    expect(broke.paceMul).toBe(0.3);
   });
 });
