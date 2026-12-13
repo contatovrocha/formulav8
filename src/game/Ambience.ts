@@ -198,6 +198,7 @@ export class Helicopter {
    * com voo suave (sem teleporte ao trocar de alvo).
    */
   follow(target: THREE.Vector3, heading: number, dt: number, time: number): void {
+    this.blink(time);
     // de tempos em tempos (~a cada 50 s) desce para uma passagem rasante a ~14 m, bem mais perto
     const cyc = (time % 50) / 50;
     const low = THREE.MathUtils.smoothstep(cyc, 0.62, 0.72) * (1 - THREE.MathUtils.smoothstep(cyc, 0.86, 0.96));
@@ -214,7 +215,38 @@ export class Helicopter {
     this.group.rotation.set(Math.min(0.25, this.vel.length() * 0.004), yaw, 0, 'YXZ');
     this.rotor.rotation.y = time * 40; this.tailRotor.rotation.x = time * 60;
   }
+  private beacons: { m: THREE.MeshBasicMaterial; on: THREE.Color; ph: number }[] = [];
+  /**
+   * Noite: holofote de busca embaixo do nariz (o "lanterna" que passa varrendo a pista), facho
+   * visível no ar e luzes de navegação piscando (vermelha, verde e o strobo branco).
+   */
+  setNight(): void {
+    const spot = new THREE.SpotLight(0xfff2dc, 9000, 0, 0.16, 0.55, 2);
+    spot.position.set(0, -1.1, 0.8);
+    spot.target.position.set(0, -60, 14);
+    this.group.add(spot, spot.target);
+    const len = 60;
+    const coneG = new THREE.CylinderGeometry(0.25, Math.tan(0.16) * len, len, 20, 1, true);
+    coneG.translate(0, -len / 2, 0);
+    const cone = new THREE.Mesh(coneG, new THREE.MeshBasicMaterial({ color: 0x2a2620, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    cone.position.copy(spot.position); cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -60, 14).normalize());
+    cone.frustumCulled = false;
+    this.group.add(cone);
+    const dot = (c: number, x: number, y: number, z: number, ph: number) => {
+      const m = new THREE.MeshBasicMaterial({ color: c, fog: false }); const b = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m);
+      b.position.set(x, y, z); this.group.add(b); this.beacons.push({ m, on: new THREE.Color(c).multiplyScalar(8), ph });
+    };
+    dot(0xff2020, -0.95, 0, 0.2, 0); dot(0x20ff50, 0.95, 0, 0.2, 0); dot(0xffffff, 0, 1.0, -5.2, 0.5);
+  }
+  private blink(time: number): void {
+    for (const b of this.beacons) {
+      const strobe = b.ph > 0 ? (time + b.ph) % 1.2 < 0.08 : (time % 1.6) < 1.0;
+      b.m.color.copy(b.on).multiplyScalar(strobe ? 1 : 0.05);
+    }
+  }
+
   update(time: number): void {
+    this.blink(time);
     this.following = false;
     const a = time * 0.05;
     this.group.position.set(this.center.x + Math.cos(a) * this.radius, 140 + Math.sin(time * 0.3) * 6, this.center.z + Math.sin(a) * this.radius);

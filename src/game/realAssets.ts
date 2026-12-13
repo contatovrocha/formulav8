@@ -138,24 +138,29 @@ export async function loadHdriSky(renderer: THREE.WebGLRenderer, name: string, o
  * mantendo o brilho de cada pixel da foto: a luz continua física, só a cor muda.
  */
 function goldenGrade(data: Float32Array, W: number, H: number, ch: number, sun: THREE.Vector3, skyAvg: number): void {
-  const hor = [1.0, 0.27, 0.03], high = [1.0, 0.25, 0.07], near = [1.0, 0.55, 0.14], shade = [0.6, 0.12, 0.1];
+  // entardecer de verdade: laranja só no horizonte do lado do sol; o alto do céu esfria para um
+  // azul de fim de tarde e o lado oposto fica lilás/rosado (antes o céu inteiro virava laranja,
+  // como um filtro por cima da tela)
+  const hor = [1.0, 0.45, 0.16], away = [0.78, 0.6, 0.72], high = [0.4, 0.52, 0.92], near = [1.0, 0.6, 0.22], shade = [0.55, 0.36, 0.42];
   const norm = (c: number[]) => { const l = lum(c[0], c[1], c[2]); return c.map((x) => x / l); };
-  const nh = norm(hor), nhi = norm(high), nn = norm(near), ns = norm(shade);
+  const nh = norm(hor), na = norm(away), nhi = norm(high), nn = norm(near), ns = norm(shade);
   const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   for (let y = 0; y < H; y++) {
     const el = (1 - (y + 0.5) / H - 0.5) * Math.PI;
     const ce = Math.cos(el), se = Math.sin(el);
-    const tHigh = THREE.MathUtils.smoothstep(el, 0.02, 0.7);
+    const tHigh = THREE.MathUtils.smoothstep(el, 0.04, 0.9);
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * ch;
       const L = lum(data[i], data[i + 1], data[i + 2]);
       const phi = ((x + 0.5) / W - 0.5) * 2 * Math.PI;
       const cosSun = ce * Math.cos(phi) * sun.x + se * sun.y + ce * Math.sin(phi) * sun.z;
-      let w = mix(nh, nhi, tHigh);
+      const toward = Math.pow(Math.max(0, (cosSun + 1) / 2), 3);
+      let w = mix(na, nh, toward);
+      w = mix(w, nhi, tHigh * (1 - 0.6 * Math.pow(Math.max(0, cosSun), 4)));
       w = mix(w, nn, Math.pow(Math.max(0, cosSun), 10));
       const rel = L / skyAvg;
-      if (rel < 0.8) w = mix(w, ns, (0.8 - rel) * 0.6); // sombra das nuvens puxa para o vermelho
-      const k = 0.96, boost = 1.2;
+      if (rel < 0.8) w = mix(w, ns, (0.8 - rel) * 0.5); // sombra das nuvens: cinza-rosado, não vermelho
+      const k = 0.85, boost = 1.1;
       data[i] = data[i] * (1 - k) + L * w[0] * boost * k;
       data[i + 1] = data[i + 1] * (1 - k) + L * w[1] * boost * k;
       data[i + 2] = data[i + 2] * (1 - k) + L * w[2] * boost * k;

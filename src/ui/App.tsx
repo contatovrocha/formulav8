@@ -97,6 +97,9 @@ export default function App() {
     return ops;
   }
 
+  /** Campeonato é da equipe escolhida: trocar de equipe ou abandonar uma sessão no meio recomeça do zero. */
+  function resetChamp() { saveChamp(null); setChamp(null); }
+
   function startWeekend() {
     setQuali(null); setResult(null);
     if (mode === 'practice') setKind('practice');
@@ -133,8 +136,8 @@ export default function App() {
     time: quali ? formatLap(quali.rows.find((x) => x.id === 'player')?.time ?? null) : '—', color: teamObj.color, number: driver?.number ?? 27,
   } : null;
 
-  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { if (m === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); } setMode(m); setStep('car'); }} />;
-  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => setStep('driver')} audio={settings.sound ? audio : null} volume={settings.volume} />;
+  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { if (m === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); } else if (m === 'champ' && champ) setTeamState(champ.team); setMode(m); setStep('car'); }} />;
+  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => { if (mode === 'champ' && champ && team !== champ.team) resetChamp(); setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
   if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {
@@ -148,7 +151,7 @@ export default function App() {
   if (step === 'session') {
     return (
       <RaceView key={runKey} session={session} look={look} bestLap={bestLap} intro={introCard} title={event.place.toUpperCase()}
-        onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => setStep('menu')} onFinish={onFinish}
+        onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => { if (mode === 'champ') resetChamp(); setStep('menu'); }} onFinish={onFinish}
         onRestart={() => setRunKey((k) => k + 1)} settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
     );
   }

@@ -22,7 +22,7 @@ import { FxAudio } from './audio/FxAudio';
 import { loadCockpit, loadPhotoCockpit } from './cockpit';
 import { RearMirrors } from './mirrors';
 import { PhotoCockpit } from './photoCockpit';
-import { AGX_GAIN, LOOK, PostFX, setupRenderer, socket } from './visual';
+import { LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { ChassisIntegrity, impactEvent, impactFromContact, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
 import {
@@ -892,17 +892,39 @@ export class RaceScene {
     u.sunPosition.value.copy(this.sunDir);
 
     if (night) {
-      // refletores: luz forte, fria, quase a pino; céu escuro
-      this.scene.background = new THREE.Color(0x05070d);
+      // noite de circuito iluminado (tipo corrida noturna de F1): céu azul-marinho com o brilho das
+      // luzes do autódromo no horizonte, refletores quentes-neutros quase a pino e luz de céu
+      // suficiente para as sombras não virarem breu (antes: fundo preto chapado, luz fria dura e
+      // ambiente escuro = contraste forte, cara de "opaco")
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false, fog: false,
+        uniforms: { top: { value: new THREE.Color(0x03060f) }, mid: { value: new THREE.Color(0x0b1426) }, glow: { value: new THREE.Color(0x4e4e5a) } },
+        vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
+        fragmentShader: 'uniform vec3 top, mid, glow; varying vec3 vDir; void main(){ float y = vDir.y; vec3 c = mix(mid, top, smoothstep(0.05, 0.6, y)); c = mix(c, glow, (1.0 - smoothstep(-0.02, 0.16, y)) * 0.9); gl_FragColor = vec4(c, 1.0); }',
+      });
+      const nightSky = new THREE.Mesh(new THREE.SphereGeometry(9000, 32, 16), skyMat);
+      nightSky.frustumCulled = false; nightSky.renderOrder = -1;
+      this.scene.add(nightSky);
+      this.scene.background = new THREE.Color(0x03060f);
+      // reflexos/luz de céu: o mesmo céu + fileiras de refletores em volta (a pintura e o capacete
+      // pegam o brilho das luzes do circuito, como na TV)
       const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const envScene = new THREE.Scene(); envScene.background = new THREE.Color(0x1a2233);
-      this.scene.environment = pmrem.fromScene(envScene, 0).texture;
+      const envScene = new THREE.Scene();
+      envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat));
+      const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(6) });
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        const lamp = new THREE.Mesh(new THREE.PlaneGeometry(14, 3), lampMat);
+        lamp.position.set(Math.cos(a) * 80, 28, Math.sin(a) * 80); lamp.lookAt(0, 0, 0); envScene.add(lamp);
+      }
+      this.scene.environment = pmrem.fromScene(envScene, 0, 0.1, 400).texture;
       pmrem.dispose();
-      this.scene.environmentIntensity = 0.6;
-      this.scene.fog = new THREE.Fog(0x05070d, 160, 900);
-      this.scene.add(new THREE.HemisphereLight(0xaab8ff, 0x1a1f2a, 0.7));
-      this.sun.color.setHex(0xf2f5ff); this.sun.intensity = 2.8;
+      this.scene.environmentIntensity = 0.85;
+      this.scene.fog = new THREE.Fog(0x0a1120, 240, 1300);
+      this.scene.add(new THREE.HemisphereLight(0x8fa3c8, 0x34353a, 1.35));
+      this.sun.color.setHex(0xfff3e4); this.sun.intensity = 3.1;
       this.sunDir.set(0.25, 1, 0.15).normalize();
+      this.track.setNight();
     } else {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const skyScene = new THREE.Scene();
@@ -959,6 +981,7 @@ export class RaceScene {
     const center = new THREE.Vector3((bb.minX + bb.maxX) / 2, 0, (bb.minZ + bb.maxZ) / 2);
     const span = Math.max(bb.maxX - bb.minX, bb.maxZ - bb.minZ) / 2;
     this.heli = new Helicopter(center, Math.max(150, span * 0.6));
+    if (night) this.heli.setNight();
     this.scene.add(this.heli.group);
     if (!night && !this.wet) {
       this.birds = new Birds(center, span + 200); this.scene.add(this.birds.group);
@@ -1037,8 +1060,8 @@ export class RaceScene {
       this.golden = {
         sky, gold, day, swapped: false, exposureDay: 0,
         sunDay: this.sunDir.clone(), sunGold,
-        colDay: this.sun.color.clone(), colGold: new THREE.Color(1, 0.56, 0.26),
-        intDay: this.sun.intensity, intGold: sunIntensity * 0.85,
+        colDay: this.sun.color.clone(), colGold: new THREE.Color(1, 0.72, 0.48),
+        intDay: this.sun.intensity, intGold: sunIntensity * 0.75,
         fogDay: ((this.scene.fog as THREE.Fog | null)?.color ?? new THREE.Color()).clone(), fogGold,
       };
       (this.scene as THREE.Scene & { environmentRotation: THREE.Euler }).environmentRotation.set(0, 0, 0);
@@ -1059,23 +1082,16 @@ export class RaceScene {
     this.sun.color.copy(g.colDay).lerp(g.colGold, k);
     this.sun.intensity = THREE.MathUtils.lerp(g.intDay, g.intGold, k);
     const fog = this.scene.fog as THREE.Fog | null;
-    if (fog) fog.color.copy(g.fogDay).lerp(g.fogGold, k);
-    // fim de tarde: menos luz de céu nas sombras (contraluz como na foto)
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.4, k);
+    // névoa só meio caminho até o tom do horizonte dourado (a névoa cobre a tela toda: no tom cheio
+    // virava uma camada laranja por cima de tudo)
+    if (fog) fog.color.copy(g.fogDay).lerp(g.fogGold, k * 0.45);
+    // fim de tarde: menos luz de céu nas sombras (contraluz). A luz de céu continua a do dia (o alto
+    // do céu segue azulado no entardecer): quem esquenta é o sol, aos poucos. Antes, no meio da
+    // transição, trocava o reflexo/ambiente inteiro para o céu laranja e o tone mapping de AgX para
+    // ACES no mesmo quadro: a tela toda "mudava de filtro" de uma vez
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.48, k);
+    this.renderer.toneMappingExposure = (g.exposureDay || (g.exposureDay = this.renderer.toneMappingExposure)) * THREE.MathUtils.lerp(1, 0.92, k);
     this.track.setDusk(k);
-    const swap = k > 0.5;
-    if (swap !== g.swapped) {
-      g.swapped = swap;
-      this.scene.environment = swap ? g.gold.env : g.day.env;
-      const sc = this.scene as THREE.Scene & { environmentRotation: THREE.Euler };
-      sc.environmentRotation.set(0, swap ? (g.sky.mat.uniforms.yaw.value as number) : 0, 0); // Euler Y(+yaw) = rotY(−yaw)
-      this.car.setEnvironment(this.scene.environment);
-      // pôr do sol em ACES: o AgX desbota o laranja forte do céu para creme; o ACES segura a
-      // saturação do fim de tarde (exposição compensada pelo ganho do AgX)
-      if (g.exposureDay === 0) g.exposureDay = this.renderer.toneMappingExposure;
-      this.renderer.toneMapping = swap ? THREE.ACESFilmicToneMapping : THREE.CustomToneMapping;
-      this.renderer.toneMappingExposure = swap ? g.exposureDay / AGX_GAIN : g.exposureDay;
-    }
   }
 
   /** Batida com física (energia, impulso, pico de G): soma no chassi e enfileira faísca/som/tranco do tipo. */
@@ -1163,6 +1179,7 @@ export class RaceScene {
     shape.moveTo(-1.1, 0); shape.lineTo(0, 0.9); shape.lineTo(1.1, 0); shape.lineTo(1.1, -0.45); shape.lineTo(0, 0.45); shape.lineTo(-1.1, -0.45);
     const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
+    geo.rotateY(Math.PI); // ponta para a frente (no sentido da corrida); antes apontava para trás
     const colors = [0x22d36b, 0xf5c518, 0xff2a1a];
     const per = 3;
     const meshes = colors.map((c) => new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({
@@ -1174,7 +1191,7 @@ export class RaceScene {
       offsets.forEach((list, ci) => list.forEach((off, k) => {
         const rel = ((z.brakeIndex + off) % this.n + this.n) % this.n;
         const s = this.track.samples[(rel + this.track.startIndex) % this.n];
-        const pos = s.pos.clone().addScaledVector(s.left, line[rel]); pos.y = 0.05;
+        const pos = s.pos.clone().addScaledVector(s.left, line[rel]); pos.y = s.pos.y + 0.05; // no asfalto (a pista tem subida/descida; em y fixo as setas flutuavam)
         q.setFromAxisAngle(up, Math.atan2(s.tan.x, s.tan.z));
         m.compose(pos, q, scale);
         meshes[ci].setMatrixAt(zi * per + k, m);
