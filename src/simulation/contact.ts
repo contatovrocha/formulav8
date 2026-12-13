@@ -217,6 +217,23 @@ export function pairMaterial(za: Zone, zb: Zone): Material & { crush: number } {
   return P.sideToSide;
 }
 
+/**
+ * Toque lateral leve (doc EVO-26, Bloco 3: "zero efeito pinball"): dois carros lado a lado que se
+ * encostam com velocidade lateral relativa abaixo de 2,5 m/s quase não quicam (e = 0,08) e o atrito
+ * do contato é suave (μ 0,12): raspam pneu/carenagem, soltam faísca e borracha e seguem disputando,
+ * sem girar nem ser arremessados. Batida de frente/traseira e roda encaixada seguem o material normal.
+ */
+export const LIGHT_TOUCH = { vLat: 2.5, e: 0.08, mu: 0.12 } as const;
+export function lightTouch(A: Body2D, B: Body2D, c: Contact, mat: Material & { crush: number }): Material & { crush: number; light: boolean } {
+  const vA = pointVelocity(A, c.p); const vB = pointVelocity(B, c.p);
+  const vn = dot({ x: vA.x - vB.x, z: vA.z - vB.z }, c.n);
+  // contato de lado: a normal aponta para o lado dos dois carros (não para a frente/trás)
+  const lA = leftOf(A.heading), lB = leftOf(B.heading);
+  const lateral = Math.abs(dot(c.n, lA)) > 0.7 && Math.abs(dot(c.n, lB)) > 0.7;
+  if (lateral && vn < LIGHT_TOUCH.vLat) return { e: LIGHT_TOUCH.e, mu: LIGHT_TOUCH.mu, crush: mat.crush, light: true };
+  return { ...mat, light: false };
+}
+
 // --------------------------------------------------------------------------------- roda com roda
 
 /**

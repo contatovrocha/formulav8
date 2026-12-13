@@ -24,7 +24,7 @@ import { AGX_GAIN, LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { ChassisIntegrity, impactEvent, impactFromContact, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
 import {
-  carContact, collisionImpulse, wallG, damagedOutline, dot, scaleImpulse, type Contact, forwardOf, leftOf, pairMaterial, peakG, plankScrape, separation, toLocal, tyreLaunch, wallContact, wallImpulse,
+  carContact, collisionImpulse, lightTouch, wallG, damagedOutline, dot, scaleImpulse, type Contact, forwardOf, leftOf, pairMaterial, peakG, plankScrape, separation, toLocal, tyreLaunch, wallContact, wallImpulse,
   wheelInterlock, zoneAt, type Body2D, type ImpulseResult, type Vec2, type Zone,
 } from '../simulation/contact';
 import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
@@ -168,6 +168,9 @@ export interface RaceSceneOptions {
 
 const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
+/** Vácuo (doc EVO-26, Bloco 3): até 28 m atrás de outro carro na reta o arrasto cai até 18%. */
+const SLIP_DIST = 28;
+const SLIP_DRAG = 0.18;
 /** Troca para o carro reserva (eixo quebrado): piloto sai, mecânicos empurram o reserva, ajustam o banco (s). */
 const SPARE_CAR_TIME = 24;
 
@@ -1431,13 +1434,13 @@ export class RaceScene {
     for (const b of this.bots) {
       const ai = b.ai; if (!ai) continue;
       const car = b.car; const idx = ai.index;
-      const lane = laneChoice(car, cars, this.path.line[idx], L, lapped, ai.profile[idx] * ai.traits.margin, dt);
+      const lane = laneChoice(car, cars, this.path.line[idx], L, lapped, ai.profile[idx] * ai.traits.margin, dt, ai.laneOpts(this.session.kind === 'race'));
       const v = ai.state.speed;
       const env: Partial<SurfaceEnv> = { extraDrag: 0 };
       // vácuo (menos arrasto atrás de outro carro na reta) e ar sujo (menos aderência colado na curva)
-      if (running && lane.gap < 30 && v > 25) {
-        const f = 1 - lane.gap / 30;
-        if (this.path.corner[idx]) env.grip = 1 - 0.07 * f; else env.dragMul = 1 - 0.35 * f;
+      if (running && lane.gap < SLIP_DIST && v > 25) {
+        const f = 1 - lane.gap / SLIP_DIST;
+        if (this.path.corner[idx]) env.grip = 1 - 0.07 * f; else env.dragMul = 1 - SLIP_DRAG * f;
       }
       // relevo: gravidade freia na subida e empurra na descida; vale comprime, crista alivia
       const el = this.track.elevAt(car.dist + startD);
@@ -1532,8 +1535,8 @@ export class RaceScene {
   }
 
   /**
-   * Esteira aerodinâmica do carro da frente (mesma linha, até 30 m): na reta o vácuo tira até
-   * ~35% do arrasto (ganho de velocidade para ultrapassar); nas curvas o ar sujo tira até ~7% da
+   * Esteira aerodinâmica do carro da frente (mesma linha, até 28 m): na reta o vácuo tira até
+   * 18% do arrasto (+12–18 km/h no fim da reta para emparelhar na freada); nas curvas o ar sujo tira até ~7% da
    * aderência quando colado. Os rivais têm o mesmo efeito na IA (field.ts).
    */
   private aeroWake(env: SurfaceEnv): void {
@@ -1544,15 +1547,14 @@ export class RaceScene {
     for (const b of this.bots) {
       let dd = b.car.dist - this.player.dist;
       if (wrap) dd -= Math.round(dd / L) * L;
-      if (dd < CAR_LEN || dd > 30 || Math.abs(b.car.lateral - this.player.lateral) > 1.6) continue;
+      if (dd < CAR_LEN || dd > SLIP_DIST || Math.abs(b.car.lateral - this.player.lateral) > 1.6) continue;
       best = Math.min(best, dd);
     }
     if (best === Infinity) return;
-    const f = 1 - best / 30; this.slip = f;
-    const v = this.state.speed;
+    const f = 1 - best / SLIP_DIST; this.slip = f;
     const corner = this.track.samples[this.trackIndex].corner;
     if (corner) env.grip *= 1 - 0.07 * f;
-    else env.extraDrag -= 0.35 * f * 0.00085 * v * v; // ~35% do arrasto aerodinâmico
+    else env.dragMul = (env.dragMul ?? 1) * (1 - SLIP_DRAG * f); // até −18% de C_D: +12–18 km/h no fim da reta
   }
 
   /**
@@ -1567,7 +1569,7 @@ export class RaceScene {
     const target = straight ? 1 : 0;
     const rate = straight ? 2.2 : 7;
     this.aeroOpen += Math.max(-rate * dt, Math.min(rate * dt, target - this.aeroOpen));
-    env.dragMul = 1 - 0.28 * this.aeroOpen;
+    env.dragMul = (1 - 0.28 * this.aeroOpen) * (env.dragMul ?? 1); // mantém o vácuo (aeroWake)
     env.downMul = 1 - 0.4 * this.aeroOpen;
   }
 
@@ -1691,7 +1693,8 @@ export class RaceScene {
       const la = toLocal(a.body, c.p), lb = toLocal(b.body, c.p);
       za = zoneAt(la.u, la.s); zb = zoneAt(lb.u, lb.s);
     }
-    const mat = pairMaterial(za, zb);
+    // toque leve de lado (< 2,5 m/s): e = 0,08 e atrito suave, sem efeito pinball (contact.lightTouch)
+    const mat = launches.length ? { ...pairMaterial(za, zb), light: false } : lightTouch(a.body, b.body, c, pairMaterial(za, zb));
     let r = collisionImpulse(a.body, b.body, c, mat);
     // asa que quebra só transmite impulso até a energia de ruptura dela (aí solta e o carro segue)
     if (r) {
@@ -1721,6 +1724,16 @@ export class RaceScene {
     this.crashEvent(a, za, zb, E, r, Math.hypot(r.dvA.x, r.dvA.z), mat.crush, c.p, 'CAR_TO_CAR_CONTACT', idB);
     this.crashEvent(b, zb, za, E, r, Math.hypot(r.dvB.x, r.dvB.z), mat.crush, c.p, 'CAR_TO_CAR_CONTACT', idA);
     this.sparkAt(c.p, Math.min(220, 8 + E / 250 + Math.abs(r.jt * r.slide) / 400), a.body);
+    if (mat.light) this.rubberPuff(c.p); // pneu raspando no outro: fiapo de borracha queimada
+  }
+
+  /** Raspão leve roda com roda: duas ou três baforadas curtas de fumaça de borracha no ponto. */
+  private rubberPuff(p: Vec2): void {
+    const y = this.car.group.position.y + 0.3;
+    for (let i = 0; i < 3; i++) {
+      this.tmpV.set((Math.random() - 0.5) * 2, 0.4 + Math.random() * 0.6, (Math.random() - 0.5) * 2);
+      this.smoke.emit(this.tmp.set(p.x, y, p.z), this.tmpV, 0.5 + Math.random() * 0.4);
+    }
   }
 
   /** Um carro recebeu um impulso: dano por peça, evento de batida (som, tranco) e rádio. */

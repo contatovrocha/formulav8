@@ -21,7 +21,7 @@ const ROLLING = V.rolling;
 const GEAR_TOP = V.gearTop;
 const REDLINE = V.redline;
 /** Velocidade final (m/s) em 8ª, limitada pelo arrasto/relação final. Os bots usam o mesmo valor. */
-export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~332 km/h a ~11.600 rpm: abaixo do corte, sem engasgar o som
+export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~346 km/h a ~11.600 rpm (só no vácuo; sozinho o arrasto segura em ~335): abaixo do corte, sem engasgar o som
 /** Potência por massa (W/kg = m²/s³), compartilhada com o perfil de velocidade dos bots. */
 export const POWER_PER_KG = POWER / MASS;
 
