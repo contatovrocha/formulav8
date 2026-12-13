@@ -2728,6 +2728,7 @@ export class RaceScene {
 
   private lastFrame = 0;
   private readonly mirrorLod: THREE.Group[] = [];
+  private readonly mirrorBoxVis: boolean[] = [];
   private readonly render = (now?: number): void => {
     // teto de ~60 quadros/s: em monitor de 120/144 Hz a placa de vídeo desenhava o dobro à toa (ventoinha a mil)
     if (now !== undefined) { const el = now - this.lastFrame, iv = 1000 / 60; if (el < iv - 1.5) return; this.lastFrame = el > 3 * iv ? now : now - (el % iv); }
@@ -2999,7 +3000,11 @@ export class RaceScene {
       const nearG = b.group.userData.near as THREE.Group | null;
       if (nearG?.visible) { nearG.visible = false; (b.group.userData.far as THREE.Group).visible = true; swapped.push(b.group); }
     }
+    // boxes no espelho: só a estrutura (o equipamento das baias some na imagem pequena)
+    const boxVis = this.mirrorBoxVis; boxVis.length = 0;
+    for (const pb of this.pitBoxes) { boxVis.push(pb.group.visible); if (!pb.busy) pb.group.visible = false; }
     this.mirrors?.update(this.renderer, this.scene, (this.cameraMode === 'cockpit' || this.cameraMode === 'onboard') && this.phase !== 'intro');
+    this.pitBoxes.forEach((pb, i) => { pb.group.visible = boxVis[i]; });
     for (const g of swapped) { (g.userData.near as THREE.Group).visible = true; (g.userData.far as THREE.Group).visible = false; }
     this.postfx.setSpeed(this.cameraMode === 'tv' ? 0 : Math.abs(this.state.speed));
     const cockpit = this.cameraMode === 'cockpit' && this.phase !== 'intro' && !this.pitCamOn;
