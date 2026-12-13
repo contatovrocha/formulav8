@@ -272,7 +272,7 @@ export class RaceScene {
   private readonly debris = new Debris();
   private leakTimer = 0;
   private airY = 0; private airVy = 0; private airPeak = 0;
-  private wallTouch = 0; private wallTan = 0;
+  private wallTouch = 0; private wallTan = 0; private wallNx = 0; private wallNz = 0;
   private impactAt: Vec2 | null = null;
   private crashHud: HTMLDivElement | null = null;
   lastImpact: ImpactEvent | null = null;
@@ -1407,6 +1407,15 @@ export class RaceScene {
       this.knockLat = 0; this.knockYaw = 0;
     }
     this.contactCool = Math.max(0, this.contactCool - dt);
+    // zebra inclinada: a face do concreto sobe para fora, então a força normal (peso + downforce) tem
+    // uma componente lateral para dentro da pista. É o que "segura" o carro na saída da curva quando o
+    // piloto encosta as rodas na zebra: o pneu morde e o carro volta para o trilho
+    if (onKerb && !inLane && this.airY <= 0.04) {
+      const vk = Math.abs(next.speed);
+      const aN = this.gravity * g3.slopeCos + EVO26.vehicle.downforceK * (env.downMul ?? 1) * vk * vk;
+      const dv = -this.kerbSide * aN * Math.sin(EVO26.kerb.bank) * dt;
+      this.applyImpulse(next, q.sample.left.x * dv, q.sample.left.z * dv, 0);
+    }
 
     // colisão com os muros: contorno real do carro contra o guard-rail (impulso com massa infinita)
     let nq = this.track.query(next.x, next.z, q.index);
@@ -1876,7 +1885,12 @@ export class RaceScene {
     // guard-rail e o carro gira até ficar paralelo, para o lado em que segue a pista. De bico no
     // muro, sem isso, só dava para sair de ré
     this.wallTouch = Math.max(0, this.wallTouch - this.fixedDt);
-    if (this.wallTouch > 0 && this.throttle > 0.1 && Math.abs(next.speed) < 20) {
+    // Só com o bico apontando PARA o muro: apontando para fora (o piloto já esterçou para voltar à
+    // pista) a ajuda girava o carro de volta para o muro a cada raspada da traseira e o carro
+    // "enganchava" no guard-rail
+    const fw = forwardOf(next.heading);
+    const intoWall = fw.x * this.wallNx + fw.z * this.wallNz > 0.03;
+    if (this.wallTouch > 0 && intoWall && this.throttle > 0.1 && Math.abs(next.speed) < 20) {
       const dir = Math.cos(next.heading - this.wallTan) >= 0 ? this.wallTan : this.wallTan + Math.PI;
       const diff = Math.atan2(Math.sin(dir - next.heading), Math.cos(dir - next.heading));
       next.heading += Math.sign(diff) * Math.min(Math.abs(diff), 1.4 * this.throttle * this.fixedDt);
@@ -1895,7 +1909,7 @@ export class RaceScene {
       const tanSpeed = Math.abs(dot({ x: body.vx, z: body.vz }, { x: s.tan.x, z: s.tan.z }));
       if (tanSpeed > 3) { this.scrape = 1; this.sparkAt(c.p, 6, body); }
       const r = wallImpulse(body, c.p, n, 'armco');
-      this.wallTouch = 0.35; this.wallTan = Math.atan2(s.tan.x, s.tan.z);
+      this.wallTouch = 0.35; this.wallTan = Math.atan2(s.tan.x, s.tan.z); this.wallNx = n.x; this.wallNz = n.z;
       if (!r) continue;
       // impulso vira frente, deriva e giro do próprio carro (pneus Pacejka seguram depois); batida
       // forte desliga a assistência de estabilidade por 1,2 s para o carro rodar de verdade
@@ -2163,15 +2177,18 @@ export class RaceScene {
     let dh = s.heading - this.prevHeading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     const lat = (dh / dt) * s.speed;
     this.prevSpeed = s.speed; this.prevHeading = s.heading;
-    // balanço orgânico (doc EVO-26, Bloco 2): mola + amortecedor de 2,2 Hz / ζ 0,7 no chassi.
+    // balanço orgânico (doc EVO-26, Bloco 2): mola + amortecedor de 2,6 Hz / ζ 1,0 no chassi.
     // roll ∝ G lateral, com a barra estabilizadora endurecendo em alta (metade do roll a 300 km/h);
     // pitch: mergulho progressivo do bico na frenagem (−1,4° a ~5 g, 340 → 85 km/h) e leve
     // levantada na arrancada. Só o carro balança: a câmera não gira o horizonte.
     const vAbs = Math.abs(s.speed);
     const arb = 1 - 0.45 * THREE.MathUtils.smoothstep(vAbs, 40, 85);
-    const rollT = THREE.MathUtils.clamp(lat * 0.0009 * arb, -0.04, 0.04);
+    // carro pesado (pedido do Victor, 13/12): monoposto real rola ~0,5–1° a 5 g. Antes 2,3° com
+    // ζ 0,7 e o tecla-solta-tecla do volante fazia o carro gingar como se fosse leve. Agora rola
+    // pouco e o amortecimento é crítico (ζ 1: assenta sem voltar)
+    const rollT = THREE.MathUtils.clamp(lat * 0.0003 * arb, -0.016, 0.016);
     const pitchT = THREE.MathUtils.clamp(-accel * 0.0005, -0.008, 1.4 * Math.PI / 180);
-    const wB = 2 * Math.PI * 2.2, zB = 0.7;
+    const wB = 2 * Math.PI * 2.6, zB = 1.0;
     this.rollV += (-wB * wB * (this.roll - rollT) - 2 * zB * wB * this.rollV) * dt; this.roll += this.rollV * dt;
     this.pitchV += (-wB * wB * (this.pitch - pitchT) - 2 * zB * wB * this.pitchV) * dt; this.pitch += this.pitchV * dt;
     this.car.setDriverLoad(lat / 9.81, accel / 9.81);

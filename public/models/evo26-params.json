@@ -56,11 +56,12 @@
   },
   "kerb": {
     "pitch": 0.9,
-    "bumpGripLoss": 0.05
+    "bumpGripLoss": 0.015,
+    "bank": 0.08
   },
   "surfaces": {
     "kerb": {
-      "grip": 0.98
+      "grip": 1
     },
     "runoff": {
       "grip": 0.9,

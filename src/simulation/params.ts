@@ -55,11 +55,12 @@ export const EVO26 = {
     loadSensitivity: 0.1,     // μ = μ0·(1 − k·(Fz/Fz0 − 1)) na transferência de carga
     peakSlipRatio: 0.1,       // κ = (ω·r − v)/v no pico de tração/frenagem
   },
-  /** zebra: concreto pintado com degraus; aderência oscila com a carga a f = v / passo */
-  kerb: { pitch: 0.9, bumpGripLoss: 0.05 },
+  /** zebra: concreto pintado com degraus (a carga oscila a f = v / passo) e borda inclinada ~4,5°
+   *  subindo para fora: a normal do concreto empurra o carro de volta para a pista (m·(g + downforce)·sen θ) */
+  kerb: { pitch: 0.9, bumpGripLoss: 0.015, bank: 0.08 },
   /** aderência (multiplicador do mu) e arrasto extra (m/s²) por superfície */
   surfaces: {
-    kerb: { grip: 0.98 },
+    kerb: { grip: 1.0 },
     runoff: { grip: 0.9, extraDrag: 0.2 },                                  // área de escape asfaltada
     grass: { grip: 0.72, dragMax: 0.9, dragPerV: 0.3, dragPerV2: 0.0009 },
     gravel: { grip: 0.68, dragMax: 1.5, dragPerV: 0.4, dragPerV2: 0.0011 },
