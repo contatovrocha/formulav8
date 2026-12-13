@@ -20,7 +20,7 @@ export interface Gravity3D {
   kappaV: number;
 }
 
-export const COMPRESSION_MIN = -0.7;
+export const COMPRESSION_MIN = -0.4; // crista: no máximo 40% mais leve (13/12: carro firme nas subidas/descidas)
 export const COMPRESSION_MAX = 1.6;
 
 export function gravity3D(grade: number, vc: number, speed: number, g = 9.81): Gravity3D {

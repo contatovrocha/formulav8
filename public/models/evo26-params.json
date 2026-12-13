@@ -15,7 +15,7 @@
     "gravity": 9.81,
     "mass": 800,
     "power": 552000,
-    "mu": 1.35,
+    "mu": 1.55,
     "downforceK": 0.0052,
     "dragK": 0.00085,
     "rolling": 0.2,

@@ -73,6 +73,8 @@ const SLIP_LIMIT_RAD = 13 * Math.PI / 180;
 export const LAT_DAMP = 0.35;
 const LAT_TO_FWD = 0.5;
 /** contra-esterço: deriva da frente mínima (rad), mordida além do alinhamento e velocidade das mãos (rad/s) */
+/** até onde o volante leva a deriva da frente (fração do pico, logo abaixo: o piloto sente o limite) */
+const STEER_PEAK = 0.9;
 const CS_MIN = 0.045;
 const CS_BITE = 0.8; // além do alinhamento: a frente morde no pico e freia o giro
 const CS_RATE = 1.6;
@@ -167,7 +169,7 @@ export class FormulaVehicle implements VehicleModel {
     const geomSteer = 0.44 / (1 + absV / 30);
     const betaF = absV > 3 ? Math.atan2(vy + A_CG * r, Math.max(vx, 0.1)) : 0;
     let target = clamp(input.steering, -1, 1) * geomSteer;
-    if (absV > 3) target = clamp(target, betaF - 0.9 * PEAK_F * (env.steerMul ?? 1), betaF + 0.9 * PEAK_F * (env.steerMul ?? 1)); // asa dianteira quebrada: frente segura menos
+    if (absV > 3) target = clamp(target, betaF - STEER_PEAK * PEAK_F * (env.steerMul ?? 1), betaF + STEER_PEAK * PEAK_F * (env.steerMul ?? 1)); // asa dianteira quebrada: frente segura menos
     // contra-esterço (drift): com a traseira escapando (bico apontando para fora da trajetória), o
     // volante virado para o lado da derrapagem alinha as rodas da frente com a trajetória delas
     // (e, enquanto o carro ainda gira para fora, um pouco além, mordendo para frear o giro) na proporção do comando, como as mãos de um piloto segurando o carro.
@@ -175,11 +177,14 @@ export class FormulaVehicle implements VehicleModel {
     // para o outro lado (pêndulo) e o piloto dosa o drift com o volante e o acelerador
     const inSign = Math.sign(input.steering);
     // (frente indo para um lado e o carro girando para o outro: numa curva normal os dois têm o mesmo sinal)
-    let counter = absV > 8 && Math.abs(betaF) > CS_MIN && inSign === Math.sign(betaF) && inSign !== 0 && (Math.sign(r) !== inSign || Math.abs(r) < 0.05);
+    // e o corpo já derrapando (> 3°). Sem giro para fora (r ≈ 0, entrada de curva freando) não é
+    // contra-esterço: antes isso travava o volante no centro na freada (o carro não virava)
+    const bodySlip = Math.abs(Math.atan2(vy, Math.max(Math.abs(vx), 0.1)));
+    let counter = absV > 8 && bodySlip > 0.05 && Math.abs(betaF) > CS_MIN && inSign === Math.sign(betaF) && inSign !== 0 && Math.sign(r) === -inSign && Math.abs(r) > 0.05;
     // segurou o carro: enquanto a mesma tecla continua apertada logo depois (até 0,45 s), as rodas
     // seguem a trajetória em vez de virar tudo para o outro lado (sem pêndulo de teclado)
     if (counter) { this.csHold = CS_HOLD; this.csSign = inSign; }
-    else if (this.csHold > 0 && inSign === this.csSign) { counter = absV > 8; this.csHold -= dt; }
+    else if (this.csHold > 0 && inSign === this.csSign && (bodySlip > 0.02 || Math.abs(r) > 0.4)) { counter = absV > 8; this.csHold -= dt; } // só enquanto ainda derrapa ou gira forte (numa sequência de curvas o volante volta a valer na hora)
     else this.csHold = 0;
     if (counter) target = Math.sign(betaF) * Math.min(0.5, Math.abs(input.steering) * (Math.abs(betaF) + CS_BITE * PEAK_F * Math.min(1, Math.abs(betaF) / 0.12) * clamp(-r * Math.sign(betaF) / 0.25, 0, 1)));
     // volante com peso: em alta o piloto gira mais devagar (~0,25 s até o batente), o carro entra na

@@ -28,7 +28,7 @@ describe('gravidade 3D (Bloco 2)', () => {
     const valley = gravity3D(0, 1 / 600, 75, g);       // fundo da depressão, R_v 600 m, 270 km/h
     expect(valley.compression).toBeCloseTo((75 * 75) / 600 / g, 3); // ≈ +0,96 g de carga extra
     const crest = gravity3D(0, -1 / 600, 75, g);
-    expect(crest.compression).toBeLessThan(-0.6);       // carro leve no topo
+    expect(crest.compression).toBeCloseTo(-0.4, 6);     // carro leve no topo, no máximo 40% (13/12)
     expect(crest.compression).toBeGreaterThanOrEqual(-0.7); // nunca decola sozinho
   });
 

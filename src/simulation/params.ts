@@ -27,7 +27,7 @@ export const EVO26 = {
     gravity: 9.81,            // m/s²
     mass: 800,                // kg com piloto
     power: 552_000,           // W (750 cv)
-    mu: 1.35,                 // aderência do slick no asfalto seco
+    mu: 1.55,                 // aderência do slick no asfalto seco (13/12: 1,35 → 1,55, carro grudado como pediu o Victor)
     downforceK: 0.0052,       // (m/s²) extras por (m/s)²
     dragK: 0.00085,           // 1/m
     rolling: 0.2,             // m/s²

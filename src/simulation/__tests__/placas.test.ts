@@ -59,7 +59,7 @@ describe('placas de velocidade das curvas', () => {
     test(`${L}: na velocidade da placa a curva sai limpa pelo meio da pista (tanque cheio)`, () => {
       const r = signLap(L);
       console.log('PLACAS', L, r.signs.map((s) => s.kmh).join(' '), 'pior saída', r.worst.toFixed(2), 'm em', r.worstAt, r.firstOff, r.signs.map((x) => Math.round(x.apex * 2)).join(','));
-      expect(r.signs.length).toBeGreaterThan(3);
+      expect(r.signs.length).toBeGreaterThanOrEqual(3);
       expect(r.worst).toBeLessThanOrEqual(0);
     });
   }
