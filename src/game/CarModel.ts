@@ -122,7 +122,7 @@ function roundRect(w: number, h: number, r: number): THREE.Shape {
 export const MIRROR = { cx: 0.5, cy: 0.756, w: 0.15, h: 0.058, zBack: 0.63 };
 
 /** Ponto de fixação da haste no casco, achado por raio (calculado uma vez por modelo). */
-const mirrorAnchors = new Map<THREE.Object3D, THREE.Vector3[]>();
+const mirrorAnchors = new WeakMap<THREE.Object3D, THREE.Vector3[]>(); // fraco: não segura a cena antiga depois do dispose
 function mirrorAnchor(body: THREE.Object3D, sx: number, M: typeof MIRROR = MIRROR): THREE.Vector3 {
   let list = mirrorAnchors.get(body);
   if (!list) {
