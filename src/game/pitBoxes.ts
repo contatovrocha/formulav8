@@ -317,6 +317,7 @@ export class PitBox {
   private static readonly tmp = new THREE.Vector3();
   private static readonly sphere = new THREE.Sphere(new THREE.Vector3(), 6.5);
   private crewVis = true;
+  private shadows = true;
   private animT = 0;
 
   update(dt: number, camPos: THREE.Vector3, frustum?: THREE.Frustum): void {
@@ -342,6 +343,9 @@ export class PitBox {
     const near = pb.distanceToSquared(camPos) < 75 * 75 || this.state !== 'ready';
     if (near !== this.group.visible) this.group.visible = near;
     if (!near) return;
+    // sombra só das baias bem perto (longe a sombra de um macaco/pneu some no chão do box)
+    const sh = pb.distanceToSquared(camPos) < 30 * 30;
+    if (sh !== this.shadows) { this.shadows = sh; this.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.cs !== false) { if (o.userData.cs === undefined) o.userData.cs = o.castShadow; o.castShadow = sh && o.userData.cs; } }); }
     if (!this.crew.length) return;
     // desempenho: os corpos animados não têm recorte próprio (frustumCulled = false), então a baia
     // inteira some fora do campo de visão ou além de 55 m; longe anima a meio ritmo
