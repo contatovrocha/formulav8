@@ -8,6 +8,9 @@ import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { applyWidthAndWalls, layoutProfile, type ProfilePoint } from '../simulation/track/layoutProfile';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
+import { cornerSigns, type CornerSign } from '../simulation/track/cornerSigns';
+import { DEFAULT_SETUP, setupCoefficients } from '../simulation/FormulaVehicle';
+import { EVO26 } from '../simulation/params';
 import { PIT, boxS, inLimiter, pitLaneLat, pitRel, pitWallRange } from '../simulation/pitLane';
 import {
   armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, grassTexture, windowTexture,
@@ -395,6 +398,7 @@ export class Track {
     this.buildGantries();
     this.buildAdBoards();
     this.buildBrakeZones();
+    this.buildCornerSigns();
     if (look.trees) this.buildTrees();
     if (look.hills !== null) this.buildHills(look.hills);
   }
@@ -909,6 +913,65 @@ export class Track {
    * curva e marcas de borracha das travadas no último trecho, mais escuras perto do ponto de
    * freada. Dão a referência de distância e a noção de velocidade que a reta pede.
    */
+  /** Placas de velocidade de cada curva (km/h), também usadas pelo HUD. */
+  cornerSignList: CornerSign[] = [];
+
+  /**
+   * Em cada curva, uma placa amarela com a velocidade em que ela sai limpa pelo meio da pista com
+   * tanque cheio (simulation/track/cornerSigns.ts): fica do lado de fora, onde a curva começa, e
+   * repete 120 m antes para dar tempo de frear. A seta mostra o lado da curva.
+   */
+  private buildCornerSigns(): void {
+    const n = this.samples.length;
+    const step = this.length / n;
+    const coef = setupCoefficients(DEFAULT_SETUP);
+    const lp = { ...DEFAULT_LINE, mu: coef.mu * (this.wet ? EVO26.surfaces.wetFactor : 1), downforceK: coef.downforceK };
+    const signs = cornerSigns(this.samples.map((q) => q.curv), step, lp);
+    this.cornerSignList = signs;
+    const mats = new Map<string, THREE.MeshStandardMaterial>();
+    const signMat = (kmh: number, dir: number) => {
+      const key = `${kmh}:${dir}`;
+      let m = mats.get(key);
+      if (!m) {
+        const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#ffcc00'; g.fillRect(0, 0, 320, 240);
+        g.strokeStyle = '#111'; g.lineWidth = 12; g.strokeRect(6, 6, 308, 228);
+        g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = 'bold 128px Arial, sans-serif'; g.fillText(String(kmh), 160, 98);
+        g.font = 'bold 40px Arial, sans-serif'; g.fillText('km/h', 160, 200);
+        // seta da curva (esquerda/direita), pequena no canto
+        g.beginPath();
+        const x = dir > 0 ? 40 : 280, sx = dir > 0 ? 1 : -1;
+        g.moveTo(x, 200); g.lineTo(x + sx * 34, 178); g.lineTo(x + sx * 34, 222); g.closePath(); g.fill();
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.18 });
+        mats.set(key, m);
+      }
+      return m;
+    };
+    const back = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.6, metalness: 0.3 });
+    const post = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 });
+    const geo = new THREE.BoxGeometry(2.0, 1.5, 0.08);
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.6, 8);
+    for (const sg of signs) {
+      const outside = sg.dir > 0 ? -1 : 1; // curva para a esquerda → placa à direita
+      for (const before of [0, 120]) {
+        const j = (sg.entry - Math.round(before / step) + n) % n;
+        const q = this.samples[j];
+        const wallSide = outside > 0 ? q.wallL : q.wallR;
+        const lat = Math.min(wallSide - 1.3, q.hw + KERB_WIDTH + 3.2) * outside;
+        const grp = new THREE.Group(); grp.position.copy(q.pos).addScaledVector(q.left, lat);
+        grp.rotation.y = Math.atan2(q.tan.x, q.tan.z) + Math.PI; // de frente para quem vem
+        const b = new THREE.Mesh(geo, [back, back, back, back, signMat(sg.kmh, sg.dir), back]);
+        b.position.y = 1.95; b.castShadow = true; grp.add(b);
+        for (const x of [-0.7, 0.7]) { const p = new THREE.Mesh(postGeo, post); p.position.set(x, 0.8, -0.07); grp.add(p); }
+        grp.name = `EVO26_CornerSpeed_${sg.kmh}`;
+        this.group.add(grp);
+      }
+    }
+  }
+
   private buildBrakeZones(): void {
     const n = this.samples.length;
     const step = this.length / n;
