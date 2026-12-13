@@ -38,6 +38,12 @@ export interface WheelDisplay {
   /** temperatura dos discos dianteiros e média dos pneus (°C) */
   brakeC?: number;
   tyreC?: number;
+  /** vida do pneu (0..1), combustível (0..1) e integridade das peças (1 = inteira) */
+  tyreLife?: number;
+  fuel?: number;
+  parts?: { wing: number; susp: number; floor: number; pu: number };
+  /** texto de status no rodapé (READY, AUTO PIT PILOT, LIMP...) */
+  status?: string;
 }
 
 // EVO-26 (cotas conceituais): comprimento 5.630, entre-eixos 3.400, largura 2.000,
@@ -1192,7 +1198,7 @@ export class CarModel {
   private oledKey = '';
   private drawOled(d: WheelDisplay): void {
     // só redesenha (e manda a textura de novo para a placa) quando algo visível mudou
-    const key = [d.gear, Math.round(d.speed), Math.floor(d.rpmFrac * 32), Math.round(d.rpm ?? 0), d.lap, d.lapTime, d.delta, d.drs, Math.round(d.brakeC ?? 0), Math.round(d.tyreC ?? 0), d.rpmFrac > 0.97 ? Math.floor(performance.now() / 90) % 2 : 2].join('|');
+    const key = [d.gear, Math.round(d.speed), Math.floor(d.rpmFrac * 32), Math.round(d.rpm ?? 0), d.lap, d.lapTime, d.delta, d.drs, Math.round(d.brakeC ?? 0), Math.round(d.tyreC ?? 0), Math.round((d.tyreLife ?? 1) * 50), Math.round((d.fuel ?? 1) * 50), d.parts ? Object.values(d.parts).map((v) => Math.round(v * 20)).join(',') : '', d.status ?? '', d.rpmFrac > 0.97 ? Math.floor(performance.now() / 90) % 2 : 2].join('|');
     if (key === this.oledKey) return;
     this.oledKey = key;
     const c = this.screenCtx; const w = 512; const h = 310;
@@ -1222,16 +1228,26 @@ export class CarModel {
     c.fillStyle = '#e8eaed'; c.font = 'bold 20px Arial'; c.fillText(`LAP: ${d.lap ?? '--'}`, 494, 168);
     c.fillStyle = d.delta.startsWith('-') ? '#1fd65f' : '#e8eaed'; c.fillText(d.delta, 494, 200);
     c.textAlign = 'left'; c.fillStyle = '#e8eaed'; c.fillText(d.lapTime, 18, 200);
-    // rodapé
-    c.font = 'bold 22px Arial'; c.fillStyle = '#e8eaed'; c.fillText('E-26 STATUS:', 18, 262);
-    c.fillStyle = '#1fd65f'; c.fillText('READY', 168, 262);
+    // rodapé: status (READY / AUTO PIT PILOT / LIMP), barras de pneu, combustível e integridade das peças
+    const st = d.status ?? 'READY';
+    c.font = 'bold 20px Arial'; c.fillStyle = '#e8eaed'; c.fillText('STATUS', 18, 248);
+    c.fillStyle = st === 'READY' ? '#1fd65f' : st === 'LIMP' ? '#ff3b30' : '#ffd400'; c.fillText(st, 104, 248);
+    const bar = (x: number, y: number, w: number, label: string, v: number) => {
+      const col = v > 0.6 ? '#1fd65f' : v > 0.3 ? '#f4b400' : '#ff3b30';
+      c.font = 'bold 14px Arial'; c.fillStyle = '#7f8a98'; c.textAlign = 'left'; c.fillText(label, x, y);
+      c.fillStyle = '#151a21'; c.fillRect(x, y + 9, w, 9);
+      c.fillStyle = col; c.fillRect(x, y + 9, w * Math.max(0, Math.min(1, v)), 9);
+    };
+    if (d.tyreLife !== undefined) bar(18, 276, 76, `TYRE ${Math.round(d.tyreLife * 100)}`, d.tyreLife);
+    if (d.fuel !== undefined) bar(104, 276, 76, `FUEL ${Math.round(d.fuel * 100)}`, d.fuel);
+    if (d.parts) { const p = d.parts; bar(196, 276, 42, 'WING', p.wing); bar(246, 276, 42, 'SUSP', p.susp); bar(296, 276, 42, 'FLR', p.floor); bar(346, 276, 34, 'PU', p.pu); }
     // temperaturas: pneu (azul frio, verde na janela, vermelho quente) e freio (laranja acima de 900 °C)
     c.textAlign = 'right';
     if (d.tyreC !== undefined && d.brakeC !== undefined) {
       const ty = Math.round(d.tyreC), br = Math.round(d.brakeC);
       c.font = 'bold 20px Arial';
       c.fillStyle = ty < 75 ? '#4aa3ff' : ty > 120 ? '#ff3b30' : '#1fd65f'; c.fillText(`TYR ${ty}°`, 494, 262);
-      c.fillStyle = br > 950 ? '#ff3b30' : br > 800 ? '#ff9500' : br < 250 ? '#4aa3ff' : '#e8eaed'; c.fillText(`BRK ${br}°`, 386, 262);
+      c.fillStyle = br > 950 ? '#ff3b30' : br > 800 ? '#ff9500' : br < 250 ? '#4aa3ff' : '#e8eaed'; c.fillText(`BRK ${br}°`, 494, 292);
     } else { c.fillStyle = '#e8eaed'; c.fillText('BIAS 54.2%', 494, 262); }
     this.screenTex.needsUpdate = true;
   }

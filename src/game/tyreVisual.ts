@@ -215,6 +215,11 @@ export class TyreSkin {
     }
   }
 
+  /** Rodas fora do carro durante a troca no box (o pneu solto da baia aparece no lugar). */
+  setHidden(hidden: boolean): void {
+    for (const w of this.wheels) { w.tread.visible = !hidden; w.side.visible = !hidden; }
+  }
+
   materials(i: number): [THREE.Material, THREE.Material] {
     const w = this.wheels[Math.min(i, this.wheels.length - 1)];
     return [w.tread, w.side];

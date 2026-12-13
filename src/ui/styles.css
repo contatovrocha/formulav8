@@ -578,6 +578,9 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .fuel-hud.short .fuel-bar i { background: #e8a11c; }
 .fuel-hud.limp .fuel-bar i { background: #e2352b; }
 .fuel-hud.limp .fuel-mode { color: #ff6b5e; opacity: 1; }
+.parts-hud { width: 82px; margin-top: 2px; padding: 4px 5px; border-radius: 5px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; gap: 2px; }
+.part-row { display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 3px; font: 700 7px/1 var(--font-display, sans-serif); letter-spacing: .06em; color: rgba(255,255,255,.75); }
+.part-row b { font-weight: 700; }
 .pit-btn { pointer-events: auto; width: 82px; margin-top: 3px; padding: 6px 0; border: 1px solid rgba(255,215,0,.5); border-radius: 5px; background: #111827; color: #ffd700; font: 800 11px/1 var(--font-display, sans-serif); letter-spacing: .18em; cursor: pointer; }
 .pit-btn small { margin-left: 4px; font-size: 8px; opacity: .7; letter-spacing: 0; }
 .pit-btn.on { background: #ffd700; color: #111827; animation: pit-blink .6s steps(2) infinite; }
@@ -592,6 +595,9 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .pit-msg { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 7; padding: 6px 14px; background: #111827; color: #ffd700; border-left: 4px solid #ffd700; font: 800 12px/1 var(--font-display, sans-serif); letter-spacing: .18em; display: flex; gap: 10px; }
 .pit-msg em { font-style: normal; color: #fff; }
 .pit-msg.go { background: #0f7a3a; color: #fff; border-left-color: #9effc0; }
+.pit-msg.warn { background: #7a4a0f; color: #fff; border-left-color: #ffd700; animation: pitWarn .5s steps(2) infinite; }
+@keyframes pitWarn { 50% { background: #111827; } }
+.pit-msg.go { font-size: 15px; }
 @media (max-width:900px), (max-height:500px){ .tyre-hud{ right: 8px; bottom: 64px; transform: scale(.8); transform-origin: right bottom; } }
 
 /* =====================================================================

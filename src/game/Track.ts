@@ -9,7 +9,7 @@ import { GENERATED_LAYOUTS } from './layouts.gen';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import { PIT, boxS, inLimiter, pitLaneLat, pitRel, pitWallRange } from '../simulation/pitLane';
 import {
-  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, garageTexture, grassTexture, windowTexture,
+  armcoTexture, asphaltTexture, checkerTexture, gravelTexture, sandTexture, marblesTexture, normalFromNoise, rubberTexture, crowdTexture, fenceTexture, grassTexture, windowTexture,
 } from './textures';
 
 export const HALF_WIDTH = 7;
@@ -44,6 +44,9 @@ export const LAYOUT_IDS = Object.keys(GENERATED_LAYOUTS) as LayoutId[];
 export const LAYOUTS = GENERATED_LAYOUTS as unknown as Record<LayoutId, [number, number][]>;
 
 const SPACING = 2;
+/** Garagens dos boxes: fundo e pé-direito (m). */
+export const GARAGE_DEPTH = 10;
+export const GARAGE_HEIGHT = 4.6;
 /** Amplitude do relevo (m) por traçado; os demais são planos. */
 const ELEVATION: Record<string, number> = { serra: 9, costa: 6, lago: 5 };
 
@@ -429,6 +432,15 @@ export class Track {
     // fast lane (entrada → saída) e área de trabalho de concreto entre a fast lane e as garagens
     strip(PIT.inStart, PIT.outEnd, (s) => (s > w0 && s < w1 ? Math.min(PIT.wall + 0.3, pitLaneLat(s) - halfLane) : pitLaneLat(s) - halfLane), (s) => pitLaneLat(s) + halfLane, 0.012, asphalt);
     strip(PIT.firstBox - 30, boxS(PIT.teams - 1) + 30, () => PIT.lane + halfLane, () => PIT.garage, 0.012, concrete);
+    // faixa colorida separando a fast lane da área de trabalho e marcas de borracha na saída de cada baia
+    const band = new THREE.MeshStandardMaterial({ color: 0x1f4fa8, roughness: 0.7, ...off(2) });
+    strip(PIT.firstBox - 30, boxS(PIT.teams - 1) + 30, () => PIT.lane + halfLane, () => PIT.lane + halfLane + 0.45, 0.016, band);
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.95, transparent: true, opacity: 0.38, depthWrite: false, ...off(2) });
+    for (let t = 0; t < PIT.teams; t++) {
+      const sb = boxS(t);
+      // arrancada: duas faixas escuras saindo das rodas traseiras e abrindo para a fast lane
+      for (const side of [-0.8, 0.8]) strip(sb - 1.7, sb + 16, (q) => PIT.box + side - 0.18 - 3.2 * Math.max(0, (q - sb - 2) / 14) ** 2, (q) => PIT.box + side + 0.18 - 3.2 * Math.max(0, (q - sb - 2) / 14) ** 2, 0.018, rubber, 1 / 3);
+    }
     // linhas: borda da fast lane, dupla branca na entrada (não cruzar) e blend line na saída
     strip(PIT.inStart, PIT.outEnd, (s) => pitLaneLat(s) + halfLane - 0.25, (s) => pitLaneLat(s) + halfLane, 0.02, white);
     strip(PIT.inStart, PIT.inEnd + 20, (s) => pitLaneLat(s) - halfLane, (s) => pitLaneLat(s) - halfLane + 0.2, 0.02, white);
@@ -493,6 +505,18 @@ export class Track {
     put(new THREE.BoxGeometry(2.2, 6, 2.2), towerMat, PIT.limitOut - 6, PIT.wall - 1.6, 3);
     const panel = put(new THREE.BoxGeometry(0.15, 1.2, 1.8), this.pitExitLight, PIT.limitOut - 6, PIT.wall - 0.45, 5.2, false);
     panel.name = 'EVO26_PitExit_Light';
+    // painel de texto da direção de prova na torre: PIT OPEN (verde)
+    const pc = document.createElement('canvas'); pc.width = 256; pc.height = 96;
+    const pcx = pc.getContext('2d')!;
+    pcx.fillStyle = '#050607'; pcx.fillRect(0, 0, 256, 96);
+    pcx.fillStyle = '#22ff66'; pcx.font = '900 46px Arial'; pcx.textAlign = 'center'; pcx.textBaseline = 'middle'; pcx.fillText('PIT OPEN', 128, 50);
+    const pTex = new THREE.CanvasTexture(pc); pTex.colorSpace = THREE.SRGBColorSpace;
+    const openMat = new THREE.MeshStandardMaterial({ map: pTex, emissive: 0xffffff, emissiveMap: pTex, emissiveIntensity: 1.4, roughness: 0.4 });
+    for (const sOpen of [PIT.limitOut - 6, PIT.inEnd + 4]) {
+      const open = put(new THREE.BoxGeometry(2.1, 0.75, 0.12), openMat, sOpen, PIT.wall - 1.6, sOpen === PIT.limitOut - 6 ? 6.45 : 3.2, false);
+      open.name = 'EVO26_PitOpen';
+      if (sOpen !== PIT.limitOut - 6) put(new THREE.BoxGeometry(0.14, 3.2, 0.14), towerMat, sOpen, PIT.wall - 1.6, 1.6, false);
+    }
     // placa de 80 km/h na entrada do limitador
     const sc = document.createElement('canvas'); sc.width = sc.height = 128;
     const cx = sc.getContext('2d')!;
@@ -615,16 +639,20 @@ export class Track {
     back.position.set(baseX - 22.5, 7, 40); area.add(back);
 
     // boxes (lado esquerdo = +x local)
-    const pitX = PIT.garage + 7; // fachada das garagens atrás da área de trabalho do pit lane
-    const garage = garageTexture(); garage.repeat.set(5, 1);
-    const glass = windowTexture(); glass.repeat.set(20, 1);
+    // prédio dos boxes: garagens abertas para o pit lane (o interior de cada equipe é montado em
+    // pitBoxes.ts), laje por cima, bloco de escritórios atrás e o andar envidraçado no alto
     const white = new THREE.MeshStandardMaterial({ color: 0xeceeef, roughness: 0.6 });
-    const pits = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 200),
-      [white, new THREE.MeshStandardMaterial({ map: garage, roughness: 0.7 }), white, white, white, white]);
-    pits.position.set(pitX, 3, -10); pits.castShadow = true; pits.receiveShadow = true; area.add(pits);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(11, 4, 200),
-      [white, new THREE.MeshStandardMaterial({ map: glass, roughness: 0.15, metalness: 0.5 }), white, white, white, white]);
-    upper.position.set(pitX + 1.5, 8, -10); upper.castShadow = true; area.add(upper);
+    const glass = windowTexture(); glass.repeat.set(20, 1);
+    const G0 = PIT.garage, G1 = PIT.garage + GARAGE_DEPTH, gz0 = boxS(0) - PIT.boxGap / 2, gz1 = boxS(PIT.teams - 1) + PIT.boxGap / 2;
+    const bz0 = gz0 - 12, bz1 = gz1 + 12, blen = bz1 - bz0, bmid = (bz0 + bz1) / 2;
+    const block = (w: number, h: number, l: number, x: number, y: number, z: number, mat: THREE.Material | THREE.Material[] = white) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; area.add(m); return m;
+    };
+    block(6, 6, blen, G1 + 3, 3, bmid);                                   // escritórios atrás das garagens
+    block(G1 - G0, 1.4, blen, (G0 + G1) / 2, GARAGE_HEIGHT + 0.7, bmid);  // laje sobre as garagens
+    block(G1 - G0, GARAGE_HEIGHT, bz1 - gz1, (G0 + G1) / 2, GARAGE_HEIGHT / 2, (gz1 + bz1) / 2); // pontas fechadas
+    block(G1 - G0, GARAGE_HEIGHT, gz0 - bz0, (G0 + G1) / 2, GARAGE_HEIGHT / 2, (bz0 + gz0) / 2);
+    block(11, 4, blen, G0 + 8.5, 8, bmid, [white, new THREE.MeshStandardMaterial({ map: glass, roughness: 0.15, metalness: 0.5 }), white, white, white, white]);
 
     // torres de iluminação
     for (let k = 0; k < 4; k++) {
