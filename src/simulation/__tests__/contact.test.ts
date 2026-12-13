@@ -160,13 +160,15 @@ describe('raspadas', () => {
 });
 
 describe('dano por peça', () => {
-  it('asa dianteira (resistência 3,2×): 30 kJ não danifica, 57,6 kJ entorta, 100 kJ a 15 g quebra', () => {
+  it('asa dianteira quase inquebrável (13/12): 100 kJ nada, 230 kJ a 20 g entorta, só > 40 g e 500 kJ quebra', () => {
     const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWingL', energy: 30_000, g: 15 }); expect(d.level.wingFL).toBe(0);
-    d.hit({ zone: 'frontWingL', energy: 57_600, g: 15 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
-    const r = d.hit({ zone: 'frontWingL', energy: 100_000, g: 15 });
-    expect(d.level.wingFL).toBe(1); expect(r.changes.find((c) => c.part === 'wingFL')?.broke).toBe(true);
-    expect(d.frontLoss).toBeGreaterThanOrEqual(0.3); expect(d.downMul).toBeLessThan(1);
+    d.hit({ zone: 'frontWingL', energy: 100_000, g: 20 }); expect(d.level.wingFL).toBe(0);
+    d.hit({ zone: 'frontWingL', energy: 230_400, g: 20 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
+    d.hit({ zone: 'frontWingL', energy: 500_000, g: 30 }); expect(d.level.wingFL).toBe(0.9); // < 40 g só entorta
+    const b = new CarDamage(() => 1);
+    const r = b.hit({ zone: 'frontWingL', energy: 500_000, g: 45 });
+    expect(b.level.wingFL).toBe(1); expect(r.changes.find((c) => c.part === 'wingFL')?.broke).toBe(true);
+    expect(b.frontLoss).toBeGreaterThanOrEqual(0.3); expect(b.downMul).toBeLessThan(1);
   });
 
   it('toque leve não estraga nada; traseirada do exemplo 1 (72 km/h a mais, 36 kJ, ~17 g) não quebra a asa', () => {

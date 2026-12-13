@@ -18,7 +18,7 @@ export const STRUCTURAL_TOUGHNESS = 3.2;
 
 /** Calibração base (10/12, commit c3d36cc) em J: [entorta, quebra], antes do multiplicador. */
 const BASE_LIMITS: Record<Part, [number, number]> = {
-  wingFL: [10_000, 30_000], wingFR: [10_000, 30_000],
+  wingFL: [40_000, 120_000], wingFR: [40_000, 120_000], // 13/12 Victor: asa quase inquebrável (só batida a ~300 km/h)
   nose: [30_000, 80_000],
   suspFL: [40_000, 100_000], suspFR: [40_000, 100_000],
   suspRL: [45_000, 110_000], suspRR: [45_000, 110_000],
@@ -44,6 +44,8 @@ export const PART_LIMITS: Record<Part, [number, number]> = Object.fromEntries(
  */
 export const LIGHT_G = 3.5;
 export const MEDIUM_G = 7.5;
+/** perda de 5–15% da asa em contato médio (doc EVO-26); desligada a pedido do Victor em 13/12 */
+export const WING_MEDIUM_LOSS = false;
 /** Zonas de contato de frente (asa dianteira/bico). */
 const FRONTAL: ReadonlySet<Zone> = new Set<Zone>(['nose', 'frontWingL', 'frontWingR']);
 
@@ -84,9 +86,9 @@ export interface HitInfo {
 /** Janela em que contatos do mesmo par viram um único evento de dano (raspão de vários quadros). */
 export const HIT_COOLDOWN = 0.65;
 /** Pico de G mínimo para a peça se soltar/quebrar (abaixo disso fica torta, presa). */
-export const DETACH_G: Partial<Record<Part, number>> = { wingFL: 12, wingFR: 12, wingR: 14, mirrorL: 10, mirrorR: 10, suspFL: 30, suspFR: 30, suspRL: 30, suspRR: 30 };
+export const DETACH_G: Partial<Record<Part, number>> = { wingFL: 40, wingFR: 40, wingR: 14, mirrorL: 10, mirrorR: 10, suspFL: 30, suspFR: 30, suspRL: 30, suspRR: 30 };
 /** Abaixo deste pico de G a peça trabalha no regime elástico: flexiona e volta, sem dano nenhum. */
-export const ELASTIC_G: Partial<Record<Part, number>> = { wingFL: 5, wingFR: 5, wingR: 6, mirrorL: 4, mirrorR: 4, suspFL: 10, suspFR: 10, suspRL: 10, suspRR: 10 };
+export const ELASTIC_G: Partial<Record<Part, number>> = { wingFL: 15, wingFR: 15, wingR: 6, mirrorL: 4, mirrorR: 4, suspFL: 10, suspFR: 10, suspRL: 10, suspRR: 10 };
 
 export interface DamageChange { part: Part; from: number; to: number; broke: boolean }
 
@@ -126,7 +128,8 @@ export class CarDamage {
     if (g < LIGHT_G) return { changes, puncture: null };
     // contato médio: só a asa dianteira (de frente) perde de 5% a 15% da pressão dela; nada solta
     if (g < MEDIUM_G) {
-      if (!FRONTAL.has(h.zone)) return { changes, puncture: null };
+      // 13/12 (Victor): asa dianteira quase inquebrável; contato médio não entorta mais nada
+      if (!FRONTAL.has(h.zone) || !WING_MEDIUM_LOSS) return { changes, puncture: null };
       const lvl = Math.min(0.95, 1 / 3 + (2 / 3) * (g - LIGHT_G) / (MEDIUM_G - LIGHT_G)); // perda = 0,15 × nível
       const wings: Part[] = h.zone === 'frontWingL' ? ['wingFL'] : h.zone === 'frontWingR' ? ['wingFR'] : ['wingFL', 'wingFR'];
       for (const part of wings) {

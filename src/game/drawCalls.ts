@@ -38,7 +38,9 @@ export function collapseMaterialGroups(root: THREE.Object3D): void {
       cache.set(key, hit);
     }
     o.geometry = hit.geo;
-    o.material = hit.mats.length === 1 ? hit.mats[0] : [...hit.mats];
+    // materiais do PRÓPRIO mesh (a geometria é compartilhada; antes todas as placas com a mesma caixa
+    // herdavam o material do primeiro mesh e mostravam o mesmo número)
+    o.material = uniq.length === 1 ? uniq[0] : [...uniq];
   });
 }
 
