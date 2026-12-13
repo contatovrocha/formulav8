@@ -77,6 +77,8 @@ const CS_MIN = 0.045;
 const CS_BITE = 0.8; // além do alinhamento: a frente morde no pico e freia o giro
 const CS_RATE = 1.6;
 const CS_HOLD = 0.45;
+/** acima deste freio o acelerador é ignorado */
+const BRAKE_CUT = 0.05;
 const SUB_DT = 1 / 500; // passo interno de 2 ms (estável com a inércia real de giro)
 
 /**
@@ -127,8 +129,11 @@ export class FormulaVehicle implements VehicleModel {
   }
 
   private sub(s: VehicleState, input: DriverInput, dt: number, env: SurfaceEnv): VehicleState {
-    const throttle = clamp(input.throttle, 0, 1);
     const brake = clamp(input.brake, 0, 1);
+    // freio tem prioridade (como o corte de torque do carro real ao pisar no freio): com acelerador e
+    // freio apertados juntos (comum no celular, um dedo em cada botão) o motor empurrava contra o freio
+    // traseiro e o carro não descia de ~60 km/h. Agora pisou no freio, o motor corta
+    const throttle = brake > BRAKE_CUT ? 0 : clamp(input.throttle, 0, 1);
     let vx = s.speed; let vy = s.vy ?? 0; let r = s.yawRate ?? 0;
     const absV = Math.abs(vx);
 
