@@ -2201,8 +2201,15 @@ export class RaceScene {
     const rollT = THREE.MathUtils.clamp(lat * 0.0003 * arb, -0.016, 0.016);
     const pitchT = THREE.MathUtils.clamp(-accel * 0.0005, -0.008, 1.4 * Math.PI / 180);
     const wB = 2 * Math.PI * 2.6, zB = 1.0;
-    this.rollV += (-wB * wB * (this.roll - rollT) - 2 * zB * wB * this.rollV) * dt; this.roll += this.rollV * dt;
-    this.pitchV += (-wB * wB * (this.pitch - pitchT) - 2 * zB * wB * this.pitchV) * dt; this.pitch += this.pitchV * dt;
+    // integra em passos de ≤ 1/240 s: com o quadro lento (dt grande) o Euler explícito explodia e o
+    // carro "capotava" sem parar na tela (rolagem/arfagem → ±∞), principalmente na saída do box
+    const nSub = Math.min(60, Math.max(1, Math.ceil(dt * 240))), h = dt / nSub;
+    for (let i = 0; i < nSub; i++) {
+      this.rollV += (-wB * wB * (this.roll - rollT) - 2 * zB * wB * this.rollV) * h; this.roll += this.rollV * h;
+      this.pitchV += (-wB * wB * (this.pitch - pitchT) - 2 * zB * wB * this.pitchV) * h; this.pitch += this.pitchV * h;
+    }
+    if (!Number.isFinite(this.roll) || !Number.isFinite(this.pitch)) { this.roll = this.pitch = this.rollV = this.pitchV = 0; }
+    this.roll = THREE.MathUtils.clamp(this.roll, -0.06, 0.06); this.pitch = THREE.MathUtils.clamp(this.pitch, -0.06, 0.06);
     this.car.setDriverLoad(lat / 9.81, accel / 9.81);
     // freios e pneus em °C (Etapa 5): o brilho dos discos e o aviso do rádio vêm da temperatura real
     this.thermal.step(dt, { speed: s.speed, brakeDecel: this.braking ? Math.max(0, -accel) : 0, driveAccel: Math.max(0, accel), latAcc: lat, slip: s.slip ?? 0 });
@@ -2228,8 +2235,10 @@ export class RaceScene {
       this.heaveV += (Math.random() - 0.4) * 0.05 * a; this.kRollV += (Math.random() - 0.5) * 0.2 * a; this.kPitchV += (Math.random() - 0.5) * 0.12 * a;
     }
     const spring = (x: number, xv: number, w: number, z: number, target = 0): [number, number] => {
-      const acc = -w * w * (x - target) - 2 * z * w * xv;
-      xv += acc * dt; return [x + xv * dt, xv];
+      const n = Math.min(60, Math.max(1, Math.ceil(dt * 240))), h = dt / n; // passos curtos: estável com quadro lento
+      for (let i = 0; i < n; i++) { xv += (-w * w * (x - target) - 2 * z * w * xv) * h; x += xv * h; }
+      if (!Number.isFinite(x) || !Number.isFinite(xv)) return [target, 0];
+      return [x, xv];
     };
     const W = 2 * Math.PI * 3;
     [this.heave, this.heaveV] = spring(this.heave, this.heaveV, W, 0.35);
@@ -2499,7 +2508,9 @@ export class RaceScene {
   private pitCamFov(frameDt: number): number | null {
     const pit = this.pitPilot?.pit;
     const ps = this.playerPitS();
-    if (!pit || ps < PIT.inStart + 30 || ps > PIT.blendEnd) { if (this.pitCamOn) this.setPitCam(false); return null; }
+    // classificação: depois de sair da baia a câmera volta a ser a do jogador (cockpit/perseguição)
+    const quOut = this.session.kind === 'quali' && ps > boxS((this.session.playerTeam ?? 0) % PIT.teams) + 10;
+    if (!pit || quOut || ps < PIT.inStart + 30 || ps > PIT.blendEnd) { if (this.pitCamOn) this.setPitCam(false); return null; }
     if (!this.pitCamOn) this.setPitCam(true);
     const q0 = this.track.samples[this.track.startIndex];
     const at = (sv: number, d: number, y: number) => this.tmpV.copy(q0.pos).addScaledVector(q0.tan, sv).addScaledVector(q0.left, d).setY(q0.pos.y + y);
