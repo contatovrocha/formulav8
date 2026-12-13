@@ -209,6 +209,8 @@ export class RaceScene {
   private crew: GridCrew | null = null;
   /** baias do pit lane (equipe, macacos, pneus) — índice = equipe */
   private pitBoxes: PitBox[] = [];
+  private readonly pitFrustum = new THREE.Frustum();
+  private readonly tmpM = new THREE.Matrix4();
   private introTime = INTRO_TIME_OLD;
   private readonly session: SessionConfig;
   private engine: EngineAudio | null = null;
@@ -2668,7 +2670,7 @@ export class RaceScene {
   private readonly render = (now?: number): void => {
     // teto de ~60 quadros/s: em monitor de 120/144 Hz a placa de vídeo desenhava o dobro à toa (ventoinha a mil)
     if (now !== undefined) { const el = now - this.lastFrame, iv = 1000 / 60; if (el < iv - 1.5) return; this.lastFrame = el > 3 * iv ? now : now - (el % iv); }
-    const frameDt = Math.min(this.clock.getDelta(), 0.05);
+    const frameDt = Math.min(this.clock.getDelta(), 0.1); // até 10 fps o tempo de jogo acompanha o relógio (antes, abaixo de 20 fps a corrida inteira ficava em câmera lenta)
     if (this.post !== null && this.post !== 'flag') {
       if (!this.paused) this.cinematic(frameDt);
       this.adaptResolution(frameDt);
@@ -2722,7 +2724,11 @@ export class RaceScene {
     this.car.setBrakeGlow(THREE.MathUtils.smoothstep(this.brakeHeat, 0.25, 1));
 
     const camPos = this.camera.position;
-    for (const pb of this.pitBoxes) pb.update(frameDt, camPos);
+    if (this.pitBoxes.length) {
+      this.camera.updateMatrixWorld();
+      this.pitFrustum.setFromProjectionMatrix(this.tmpM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+      for (const pb of this.pitBoxes) pb.update(frameDt, camPos, this.pitFrustum);
+    }
     for (const b of this.bots) {
       if (b.ai) { this.placeBotPhys(b, b.ai, alpha, frameDt, camPos); continue; }
       const jump = Math.abs(b.car.dist - b.pDist) > 30;

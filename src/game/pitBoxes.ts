@@ -220,6 +220,8 @@ export class PitBox {
       if (!h) return;
       h.group.position.set(ready[0], 0, ready[1]); h.group.rotation.y = ry;
       h.play('mech_idle', { fade: 0 });
+      h.setDetail(true); // materiais do corpo perto compilam no carregamento (não na chegada ao box)
+      if (!full) h.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; }); // sombra só na baia do jogador
       this.group.add(h.group);
       this.crew.push({ h, role, wheel, ready: new THREE.Vector3(ready[0], 0, ready[1]), work: new THREE.Vector3(work[0], 0, work[1]), ry });
     };
@@ -227,8 +229,9 @@ export class PitBox {
       const sx = Math.sign(wx); const face = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
       // pistola (ajoelhado na roda), quem tira o pneu velho e quem põe o novo
       add('gun', i, [sx * 1.65, wz], [sx * 1.45, wz], face);
-      add('on', i, [sx * 2.35, wz - 0.85], [sx * 1.6, wz - 0.75], face);
-      if (full) add('off', i, [sx * 2.35, wz + 0.85], [sx * 1.6, wz + 0.8], face);
+      // em prontidão colados ao carro: do lado da fast lane ninguém passa de 2,05 m (a faixa de passagem fica livre)
+      add('on', i, [sx * 2.05, wz - 0.85], [sx * 1.6, wz - 0.75], face);
+      if (full) add('off', i, [sx * 2.05, wz + 0.85], [sx * 1.6, wz + 0.8], face);
     });
     add('jackF', 0, [0, 4.75], [0, 4.75], Math.PI);
     add('jackR', 0, [2.4, -5.1], [0, -5.1], 0);
@@ -311,7 +314,12 @@ export class PitBox {
     WHEELS.forEach((_, i) => { this.newT[i].visible = false; this.oldT[i].position.y = 0.36; });
   }
 
-  update(dt: number, camPos: THREE.Vector3): void {
+  private static readonly tmp = new THREE.Vector3();
+  private static readonly sphere = new THREE.Sphere(new THREE.Vector3(), 6.5);
+  private crewVis = true;
+  private animT = 0;
+
+  update(dt: number, camPos: THREE.Vector3, frustum?: THREE.Frustum): void {
     if (this.state === 'done') {
       this.doneT += dt;
       // volta à formação de espera com pneus novos (com cobertor) para a próxima parada
@@ -329,14 +337,21 @@ export class PitBox {
       }
     }
     if (!this.crew.length) return;
-    const p = this.group.getWorldPosition(new THREE.Vector3());
+    // desempenho: os corpos animados não têm recorte próprio (frustumCulled = false), então a baia
+    // inteira some fora do campo de visão ou além de 55 m; longe anima a meio ritmo
+    const p = this.group.getWorldPosition(PitBox.tmp);
     const d2 = p.distanceToSquared(camPos);
-    const vis = d2 < 75 * 75;
+    PitBox.sphere.center.copy(p); PitBox.sphere.center.y += 1;
+    const vis = d2 < 55 * 55 && (!frustum || frustum.intersectsSphere(PitBox.sphere));
+    if (vis !== this.crewVis) { this.crewVis = vis; for (const m of this.crew) m.h.group.visible = vis; }
+    if (!vis) return;
+    this.animT += dt;
+    const far = d2 > 22 * 22;
+    if (far && this.animT < 1 / 30) return;
+    const step = this.animT; this.animT = 0;
     for (const m of this.crew) {
-      m.h.group.visible = vis;
-      if (!vis) continue;
-      m.h.setDetail(d2 < 18 * 18);
-      m.h.update(dt);
+      m.h.setDetail(d2 < 14 * 14);
+      m.h.update(step);
     }
   }
 

@@ -23,9 +23,10 @@ export const PIT = {
   wall: 19,
   /** centro da fast lane e da área de trabalho (onde o carro para) */
   lane: 23.5,
-  box: 27.5,
+  /** baia: 5,5 m da fast lane, com a equipe toda na área de trabalho (fora da faixa de passagem) */
+  box: 29,
   /** fachada das garagens */
-  garage: 31,
+  garage: 32.5,
   firstBox: -90,
   boxGap: 16,
   teams: 11,
@@ -64,7 +65,8 @@ export function boxS(team: number): number { return PIT.firstBox + (((team % PIT
 export function pitPathLat(s: number, sb: number | null): number {
   const base = pitLaneLat(s);
   if (sb === null) return base;
-  const k = s < sb ? smooth((s - (sb - 22)) / 18) : 1 - smooth((s - (sb + 4)) / 18);
+  // entra e sai da baia no espaço entre as equipes vizinhas (sem passar por dentro dos mecânicos delas)
+  const k = s < sb ? smooth((s - (sb - 14)) / 11) : 1 - smooth((s - (sb + 3)) / 11);
   return base + (PIT.box - PIT.lane) * k;
 }
 
