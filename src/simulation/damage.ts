@@ -11,15 +11,17 @@ export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 
 /** Limiares em J: [avaria, quebra]. */
 export const PART_LIMITS: Record<Part, [number, number]> = {
-  // calibrado para o jogo: toque leve só risca; asa entorta antes de quebrar; eixo aguenta muito
-  wingFL: [10_000, 30_000], wingFR: [10_000, 30_000],
-  nose: [30_000, 80_000],
-  suspFL: [40_000, 100_000], suspFR: [40_000, 100_000],
-  suspRL: [45_000, 110_000], suspRR: [45_000, 110_000],
+  // [entorta, quebra] em J de esmagamento local. Calibrado para durar (pedido do Victor, 12/12):
+  // eixo traseiro a 200 km/h só quebra batendo de lado no muro acima de ~28°; asa dianteira
+  // aguenta traseirada de até ~100 km/h de diferença só entortando (contas no doc de batidas)
+  wingFL: [20_000, 55_000], wingFR: [20_000, 55_000],
+  nose: [40_000, 100_000],
+  suspFL: [100_000, 250_000], suspFR: [100_000, 250_000],
+  suspRL: [110_000, 280_000], suspRR: [110_000, 280_000],
   sidepodL: [35_000, 90_000], sidepodR: [35_000, 90_000],
   floor: [30_000, 80_000],
-  wingR: [20_000, 50_000],
-  mirrorL: [3_000, 6_000], mirrorR: [3_000, 6_000],
+  wingR: [30_000, 80_000],
+  mirrorL: [4_000, 8_000], mirrorR: [4_000, 8_000],
   pu: [40_000, 140_000],   // unidade de potência/câmbio: batida traseira forte
 };
 
@@ -59,8 +61,10 @@ export interface HitInfo {
 
 /** Janela em que contatos do mesmo par viram um único evento de dano (raspão de vários quadros). */
 export const HIT_COOLDOWN = 0.65;
-/** Pico de G mínimo para a peça se soltar do carro (abaixo disso fica torta, presa). */
-export const DETACH_G: Partial<Record<Part, number>> = { wingFL: 6.5, wingFR: 6.5, wingR: 8, mirrorL: 8.5, mirrorR: 8.5 };
+/** Pico de G mínimo para a peça se soltar/quebrar (abaixo disso fica torta, presa). */
+export const DETACH_G: Partial<Record<Part, number>> = { wingFL: 12, wingFR: 12, wingR: 14, mirrorL: 10, mirrorR: 10, suspFL: 30, suspFR: 30, suspRL: 30, suspRR: 30 };
+/** Abaixo deste pico de G a peça trabalha no regime elástico: flexiona e volta, sem dano nenhum. */
+export const ELASTIC_G: Partial<Record<Part, number>> = { wingFL: 5, wingFR: 5, wingR: 6, mirrorL: 4, mirrorR: 4, suspFL: 10, suspFR: 10, suspRL: 10, suspRR: 10 };
 
 export interface DamageChange { part: Part; from: number; to: number; broke: boolean }
 
@@ -98,6 +102,7 @@ export class CarDamage {
     const g = h.g ?? Infinity;
     for (const [part, w] of ZONE_PARTS[h.zone]) {
       const [warn, brk] = PART_LIMITS[part];
+      if (g < (ELASTIC_G[part] ?? 0)) continue;
       const inc = (E: number) => Math.max(0, E * w - warn) / (brk - warn);
       const add = inc(h.energy) - inc(prevE);
       if (add <= 0) continue;
@@ -224,6 +229,16 @@ export class CarDamage {
     if (bent.length) { bent.forEach((k) => { L[k] = 0; }); parts.push(...bent); seconds += 8; }
     for (const c of ['FL', 'FR', 'RL', 'RR'] as Corner[]) { this.pressure[c] = 1; this.leak[c] = 0; } // pneus novos
     return { seconds, parts };
+  }
+
+  /** Eixo (suspensão) quebrado: não tem conserto no box, o piloto troca para o carro reserva. */
+  get axleBroken(): boolean { return this.retired; }
+
+  /** Cópia do estado (para o carro abandonado na garagem). */
+  copy(): CarDamage {
+    const d = new CarDamage(this.random);
+    Object.assign(d.level, this.level); Object.assign(d.pressure, this.pressure); d.plankWear = this.plankWear;
+    return d;
   }
 
   get any(): boolean { return Object.values(this.level).some((v) => v > 0) || Object.values(this.leak).some((v) => v > 0); }

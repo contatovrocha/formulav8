@@ -26,7 +26,7 @@ import { AGX_GAIN, LOOK, PostFX, setupRenderer, socket } from './visual';
 import { ThermalModel } from '../simulation/thermal';
 import { ChassisIntegrity, impactEvent, impactFromContact, type ImpactEvent, type ImpactKind } from '../simulation/impacts';
 import {
-  carContact, collisionImpulse, damagedOutline, dot, scaleImpulse, type Contact, forwardOf, leftOf, pairMaterial, peakG, plankScrape, separation, toLocal, tyreLaunch, wallContact, wallImpulse,
+  carContact, collisionImpulse, wallG, damagedOutline, dot, scaleImpulse, type Contact, forwardOf, leftOf, pairMaterial, peakG, plankScrape, separation, toLocal, tyreLaunch, wallContact, wallImpulse,
   wheelInterlock, zoneAt, type Body2D, type ImpulseResult, type Vec2, type Zone,
 } from '../simulation/contact';
 import { CarDamage, PART_LIMITS, type Corner } from '../simulation/damage';
@@ -171,6 +171,8 @@ export interface RaceSceneOptions {
 
 const INTRO_TIME_OLD = 5.5;
 const CAR_LEN = EVO26.geometry.collisionLength;
+/** Troca para o carro reserva (eixo quebrado): piloto sai, mecânicos empurram o reserva, ajustam o banco (s). */
+const SPARE_CAR_TIME = 24;
 
 /** Perfil de estratégia do rival: para cedo (undercut), no meio (padrão) ou estica (overcut). */
 type PitProfile = 'undercut' | 'standard' | 'overcut';
@@ -253,7 +255,9 @@ export class RaceScene {
   readonly fuel: FuelTank | null;
   private readonly gravity: number;
   /** Integridade do chassi e última batida (Etapa 6). */
-  readonly chassis = new ChassisIntegrity();
+  chassis = new ChassisIntegrity();
+  /** carro abandonado na garagem depois de trocar pelo reserva (eixo quebrado) */
+  private wreck: { group: THREE.Group; dispose: () => void } | null = null;
   /** Dano por peça do carro do jogador (asas, suspensão, pneus...). */
   readonly damage = new CarDamage();
   lastCrash: CrashInfo | null = null;
@@ -829,7 +833,7 @@ export class RaceScene {
     this.botAudio?.dispose();
     this.fx?.dispose();
     [this.sparks, this.smoke, this.spray].forEach((p) => p?.dispose());
-    this.debris.dispose(); this.crashHud?.remove();
+    this.debris.dispose(); this.crashHud?.remove(); this.wreck?.dispose();
     this.skid?.dispose();
     this.rain?.dispose();
     this.input.detach();
@@ -1505,7 +1509,7 @@ export class RaceScene {
       const vn = ai.tel.wall;
       if (vn > 2) {
         const E = 0.5 * EVO26.vehicle.mass * vn * vn;
-        const res = D.hit({ zone: ai.tel.wallSide > 0 ? 'sideL' : 'sideR', energy: E, g: peakG(vn, EVO26.collision.crushDepth.side), source: 'wall' });
+        const res = D.hit({ zone: ai.tel.wallSide > 0 ? 'sideL' : 'sideR', energy: E, g: wallG(vn), source: 'wall' });
         if (res.changes.length) this.refreshDamage(b);
         if (vn > 6) ai.assistOff = 1.2;
         const s = ai.state;
@@ -1811,7 +1815,7 @@ export class RaceScene {
       if (!ch.broke) continue;
       if (ch.part === 'wingFL' || ch.part === 'wingFR') this.say('fwing', 'Perdemos a asa dianteira. O carro vai sair de frente, cuidado na freada.', true, 10);
       else if (ch.part === 'wingR') this.say('rwing', 'Asa traseira danificada. Traseira solta na tração.', true, 10);
-      else if (ch.part.startsWith('susp')) this.say('susp', 'Suspensão quebrada. Encosta o carro, acabou para nós.', true, 10);
+      else if (ch.part.startsWith('susp')) this.say('susp', 'Eixo quebrado! Traz devagar para o box (tecla B), o carro reserva já está pronto.', true, 10);
     }
   }
 
@@ -1932,7 +1936,7 @@ export class RaceScene {
         const lim = Math.sign(b.car.lateral) > 0 ? sm.wallL - 1.0 : -(sm.wallR - 1.0);
         if (Math.sign(b.knock) === Math.sign(b.car.lateral) && Math.abs(b.car.lateral) >= Math.abs(lim) - 0.05) {
           const vn = Math.abs(b.knock); const E = 0.5 * EVO26.vehicle.mass * vn * vn * (1 - 0.01);
-          const res = b.dmg.hit({ zone: b.car.lateral > 0 ? 'sideL' : 'sideR', energy: E, g: peakG(vn, EVO26.collision.crushDepth.side), source: 'wall' });
+          const res = b.dmg.hit({ zone: b.car.lateral > 0 ? 'sideL' : 'sideR', energy: E, g: wallG(vn), source: 'wall' });
           if (res.changes.length) this.refreshDamage(b);
           b.car.lateral = lim; b.knock = -0.2 * b.knock; b.car.mistake = Math.max(b.car.mistake, 1.5);
           const p = this.samplePose(b.car.dist, lim + Math.sign(lim) * 0.95);
@@ -2515,12 +2519,21 @@ export class RaceScene {
         this.pitServicing = true;
         let t = (this.session.playerPitTime ?? 2.9) + (Math.random() - 0.5) * 0.3;
         if (Math.random() < 0.05) { t += 2 + Math.random() * 3; this.say('slowstop', 'Porca presa na traseira, segura!', true); }
+        if (this.damage.axleBroken) {
+          // eixo quebrado não se conserta: o carro fica na garagem e o piloto pula no reserva
+          t += SPARE_CAR_TIME;
+          this.leaveWreck();
+          this.damage.reset(); this.chassis = new ChassisIntegrity();
+          this.car.setDamage(null); this.refreshDamage(null);
+          this.say('spare', 'Eixo quebrado não tem conserto. Desce e pula no carro reserva!', true);
+          this.pitMsg = { text: 'TROCA PARA O CARRO RESERVA', until: Infinity };
+        }
         const rep = this.damage.repairInPit();
         if (rep.parts.length) { t += rep.seconds; this.car.setDamage(null); this.refreshDamage(null); this.say('repair', rep.parts.includes('nose') ? 'Trocando o bico.' : 'Reforçando a suspensão.', true); }
         const to = this.pitTo ?? this.pitSuggestion();
         this.tyres.refit(to); this.car.tyreSkin.setCompound(to); this.usedCompounds.add(to);
         pit.service = t;
-        this.pitMsg = { text: `PIT STOP · ${this.tyreLabel(to).toUpperCase()}`, until: Infinity };
+        this.pitMsg = { text: `${t > SPARE_CAR_TIME ? 'CARRO RESERVA · ' : 'PIT STOP · '}${this.tyreLabel(to).toUpperCase()}`, until: Infinity };
         if (light) { light.red.emissiveIntensity = 3; light.green.emissiveIntensity = 0; }
         this.pitBoxes[(this.session.playerTeam ?? 0) % PIT.teams]?.begin(to, rep.parts.includes('nose'), t, 'player', this.tmpV.set(this.state.x, 0, this.state.z));
       }
@@ -2548,6 +2561,18 @@ export class RaceScene {
       this.fx?.beep(2);
       this.fx?.radio('Controle com você.', true);
     }
+  }
+
+  /** Deixa o carro do eixo quebrado (sem piloto, com o dano) dentro da garagem, ao lado da baia. */
+  private leaveWreck(): void {
+    this.wreck?.group.removeFromParent(); this.wreck?.dispose();
+    const w = bakedCar(this.opts.look, true, this.mobile, (this.session.setup ?? DEFAULT_SETUP).tyre, true);
+    w.damage.apply(this.damage.copy());
+    const h = this.state.heading; const into = PIT.garage - PIT.box + 3; // da área de trabalho para dentro da garagem
+    w.group.position.set(this.state.x + Math.cos(h) * into, this.car.group.position.y, this.state.z - Math.sin(h) * into);
+    w.group.rotation.set(0, h + Math.PI, 0); // empurrado de ré para dentro
+    this.scene.add(w.group);
+    this.wreck = { group: w.group, dispose: w.dispose };
   }
 
   /** Tecla M: troca o modo de mistura (padrão → ataque → economia). */
