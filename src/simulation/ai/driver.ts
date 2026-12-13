@@ -28,20 +28,22 @@ export interface PathData {
   curv: Float64Array;                   // curvatura assinada (+ = esquerda)
   corner: Uint8Array;
   wallL: Float64Array; wallR: Float64Array;
+  /** meia-largura do asfalto por amostra (largura própria de cada circuito/trecho) */
+  hw: Float64Array;
   line: number[];                       // linha de corrida (deslocamento lateral, + = esquerda)
   halfWidth: number; kerbWidth: number; gravelFrom: number; gravelTo: number;
 }
 
-export interface PathSample { x: number; z: number; tan: { x: number; z: number }; left: { x: number; z: number }; curv: number; corner: boolean; wallL: number; wallR: number }
+export interface PathSample { x: number; z: number; tan: { x: number; z: number }; left: { x: number; z: number }; curv: number; corner: boolean; wallL: number; wallR: number; hw?: number }
 
 export function makePath(samples: PathSample[], startIndex: number, length: number, line: number[], dims: { halfWidth: number; kerbWidth: number; gravelFrom: number; gravelTo: number }): PathData {
   const n = samples.length;
   const f = () => new Float64Array(n);
-  const p: PathData = { n, step: length / n, length, px: f(), pz: f(), tx: f(), tz: f(), lx: f(), lz: f(), curv: f(), corner: new Uint8Array(n), wallL: f(), wallR: f(), line, ...dims };
+  const p: PathData = { n, step: length / n, length, px: f(), pz: f(), tx: f(), tz: f(), lx: f(), lz: f(), curv: f(), corner: new Uint8Array(n), wallL: f(), wallR: f(), hw: f(), line, ...dims };
   for (let i = 0; i < n; i++) {
     const s = samples[(i + startIndex) % n];
     p.px[i] = s.x; p.pz[i] = s.z; p.tx[i] = s.tan.x; p.tz[i] = s.tan.z; p.lx[i] = s.left.x; p.lz[i] = s.left.z;
-    p.curv[i] = s.curv; p.corner[i] = s.corner ? 1 : 0; p.wallL[i] = s.wallL; p.wallR[i] = s.wallR;
+    p.curv[i] = s.curv; p.corner[i] = s.corner ? 1 : 0; p.wallL[i] = s.wallL; p.wallR[i] = s.wallR; p.hw[i] = s.hw ?? dims.halfWidth;
   }
   return p;
 }
@@ -74,7 +76,7 @@ export function projectPath(p: PathData, x: number, z: number, hint: number): { 
  * É a trajetória mais aberta possível: a que deixa passar mais rápido nas curvas.
  */
 export function optimalLine(p: PathData, margin = 1.3, iters = 500): number[] {
-  const n = p.n; const lat = new Float64Array(n); const lim = p.halfWidth - margin;
+  const n = p.n; const lat = new Float64Array(n);
   const xs = new Float64Array(n), zs = new Float64Array(n);
   for (let it = 0; it < iters; it++) {
     for (let i = 0; i < n; i++) { xs[i] = p.px[i] + p.lx[i] * lat[i]; zs[i] = p.pz[i] + p.lz[i] * lat[i]; }
@@ -83,6 +85,7 @@ export function optimalLine(p: PathData, margin = 1.3, iters = 500): number[] {
       const a = wrap(i - K, n), b = wrap(i + K, n);
       const mx = (xs[a] + xs[b]) / 2, mz = (zs[a] + zs[b]) / 2;
       const want = (mx - p.px[i]) * p.lx[i] + (mz - p.pz[i]) * p.lz[i];
+      const lim = p.hw[i] - margin;
       lat[i] = Math.max(-lim, Math.min(lim, lat[i] + (want - lat[i]) * 0.6));
     }
   }
@@ -122,15 +125,15 @@ export interface CarSpec { grip: number; dragMul: number }
 export function teamCar(gapPct: number): CarSpec {
   return { grip: 1 - TEAM_GRIP * gapPct, dragMul: 1 + TEAM_DRAG * gapPct };
 }
-export const TEAM_GRIP = 0.017;
-export const TEAM_DRAG = 0.031;
+export const TEAM_GRIP = 0.013; // recalibrado (13/12) com a 8ª longa e a deriva em 3 zonas
+export const TEAM_DRAG = 0.024;
 
 /**
  * Quanto do limite o piloto usa (1 = no limite do carro). `driverGapPct`: déficit para o companheiro
  * mais rápido; `difficulty`: deslocamento da dificuldade (0 difícil, −0,04 médio, −0,09 fácil).
  */
 export function driverMargin(driverGapPct: number, difficulty: number): number {
-  return 1 - 0.02 * driverGapPct + difficulty;
+  return 1 - 0.0145 * driverGapPct + difficulty;
 }
 
 /** Folga do perfil: a fórmula de curva (μ·(g + k·v²)) fica ~2% abaixo do que o modelo de pneu segura. */
@@ -227,21 +230,21 @@ export class AIDriver {
       const j = wrap(i + k, P.n);
       if (P.corner[j] && Math.abs(P.curv[j]) > 1 / 250) { inside = Math.sign(P.curv[j]); break; }
     }
-    return { half: P.halfWidth - 1.4, inside, defend: this.style.defend, race };
+    return { half: P.hw[i] - 1.4, inside, defend: this.style.defend, race };
   }
 
   /** Superfície sob o carro (zebra, brita, grama), como no carro do jogador. */
   private surface(env: SurfaceEnv, wet: boolean): void {
     const P = this.path; const i = this.index; const a = Math.abs(this.lateral);
-    const corner = P.corner[i] === 1;
-    const kerb = corner && a > P.halfWidth && a < P.halfWidth + P.kerbWidth;
-    const off = a > P.halfWidth + (corner ? P.kerbWidth : 0.3) + 0.6;
+    const corner = P.corner[i] === 1; const HW = P.hw[i];
+    const kerb = corner && a > HW && a < HW + P.kerbWidth;
+    const off = a > HW + (corner ? P.kerbWidth : 0.3) + 0.6;
     this.tel.offTrack = off;
     if (kerb) env.grip = SF.kerb.grip;
-    if (corner && a > P.halfWidth + P.kerbWidth + P.gravelFrom && a < P.halfWidth + P.kerbWidth + P.gravelTo) {
+    if (corner && a > HW + P.kerbWidth + P.gravelFrom && a < HW + P.kerbWidth + P.gravelTo) {
       env.grip = SF.gravel.grip; env.extraDrag = surfaceDrag(SF.gravel, this.state.speed);
     } else if (off) {
-      if (corner && a < P.halfWidth + P.kerbWidth + 9) { env.grip = SF.runoff.grip; env.extraDrag = SF.runoff.extraDrag; }
+      if (corner && a < HW + P.kerbWidth + 9) { env.grip = SF.runoff.grip; env.extraDrag = SF.runoff.extraDrag; }
       else { env.grip = SF.grass.grip; env.extraDrag = surfaceDrag(SF.grass, this.state.speed); }
     }
     if (wet) env.grip *= SF.wetFactor;
@@ -352,7 +355,8 @@ export class AIDriver {
     if (s.speed < -0.2) return { throttle: 1, brake: 0, steering: 0 };
     const Ld = Math.max(7, Math.min(30, 5 + 0.35 * v));
     const tIdx = wrap(this.index + Math.round(Ld / P.step), P.n);
-    const lat = pitPathLat(sNow + Ld, pit.box);
+    let lat = pitPathLat(sNow + Ld, pit.box);
+    if (sNow + Ld < PIT.inStart) lat = Math.min(lat, P.hw[tIdx] - 0.9); // ainda na pista: dentro do asfalto
     const txp = P.px[tIdx] + P.lx[tIdx] * lat, tzp = P.pz[tIdx] + P.lz[tIdx] * lat;
     const dx = txp - s.x, dz = tzp - s.z;
     const right = dx * -Math.cos(h) + dz * Math.sin(h);
@@ -383,7 +387,9 @@ export class AIDriver {
   private drive(dt: number, offset: number, cap: number, finished: boolean, hold: number | null): DriverInput {
     const P = this.path; const s = this.state; const v = Math.max(0, s.speed);
     // no pit lane: segue o trajeto do box, a não ser que tenha encalhado (bateu/rodou na entrada)
-    if (this.pit && this.reverse <= 0 && (this.stopped < 1.5 || this.pit.stopped)) {
+    // longe da entrada (ainda na curva antes da reta) segue a linha de corrida: em rua estreita a
+    // faixa do box (5,5 m) passaria do muro colado
+    if (this.pit && this.reverse <= 0 && (this.stopped < 1.5 || this.pit.stopped) && (this.pit.served || this.pitS > PIT.inStart - 160 || this.pitS > 0)) {
       const atBox = !this.pit.served && Math.abs(this.pit.box - this.pitS) < 3;
       this.stopped = v < 1.5 && !atBox ? this.stopped + dt : 0;
       if (this.stopped < 1.5) return this.pitDrive(cap);
@@ -415,10 +421,10 @@ export class AIDriver {
     // ataque de zebra: no ápice o piloto agressivo põe a roda de dentro na zebra (até 0,7 m para dentro)
     const cv = P.curv[tIdx];
     const kerbIn = hold === null && P.corner[tIdx] && Math.abs(cv) > 1 / 300 ? Math.sign(cv) * 0.7 * this.style.kerb : 0;
-    const edge = P.halfWidth - 0.9 + (kerbIn !== 0 ? 0.7 * this.style.kerb : 0);
+    const edge = P.hw[tIdx] - 0.9 + (kerbIn !== 0 ? 0.7 * this.style.kerb : 0);
     const lat = Math.max(-edge, Math.min(edge, hold ?? P.line[tIdx] + offset + kerbIn));
     this.offLine = Math.abs(lat - P.line[tIdx]);
-    const lat2 = this.spin > 0.4 ? Math.max(-P.halfWidth + 1.5, Math.min(P.halfWidth - 1.5, lat * 0.5)) : lat;
+    const lat2 = this.spin > 0.4 ? Math.max(-P.hw[tIdx] + 1.5, Math.min(P.hw[tIdx] - 1.5, lat * 0.5)) : lat;
     const txp = P.px[tIdx] + P.lx[tIdx] * lat2, tzp = P.pz[tIdx] + P.lz[tIdx] * lat2;
     const dx = txp - s.x, dz = tzp - s.z;
     const ahead = dx * fx + dz * fz;

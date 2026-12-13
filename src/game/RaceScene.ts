@@ -414,7 +414,7 @@ export class RaceScene {
     const profile = speedProfile(curv, this.step, lineParams);
     const line = racingLine(curv, lineParams);
     this.field = new Field({ length: this.track.length, step: this.step, profile, line, laps: this.session.kind === 'race' ? this.session.laps : null });
-    this.path = makePath(this.track.samples.map((s) => ({ x: s.pos.x, z: s.pos.z, tan: s.tan, left: s.left, curv: s.curv, corner: s.corner, wallL: s.wallL, wallR: s.wallR })),
+    this.path = makePath(this.track.samples.map((s) => ({ x: s.pos.x, z: s.pos.z, tan: s.tan, left: s.left, curv: s.curv, corner: s.corner, wallL: s.wallL, wallR: s.wallR, hw: s.hw })),
       this.track.startIndex, this.track.length, line, { halfWidth: HALF_WIDTH, kerbWidth: KERB_WIDTH, gravelFrom: GRAVEL_FROM, gravelTo: GRAVEL_TO });
     this.path.line = optimalLine(this.path);
     this.lineCurv = lineCurvature(this.path);
@@ -1302,14 +1302,15 @@ export class RaceScene {
     const q = this.track.query(this.state.x, this.state.z, this.trackIndex);
     const absLat = Math.abs(q.lateral);
     const env: SurfaceEnv = { grip: 1, extraDrag: 0 };
-    const onKerb = q.sample.corner && absLat > HALF_WIDTH && absLat < HALF_WIDTH + KERB_WIDTH;
-    const runoff = q.sample.corner && absLat < HALF_WIDTH + KERB_WIDTH + 9;
-    this.offTrack = absLat > HALF_WIDTH + (q.sample.corner ? KERB_WIDTH : 0.3) + 0.6;
+    const HW = q.sample.hw; // largura própria do circuito neste ponto
+    const onKerb = q.sample.corner && absLat > HW && absLat < HW + KERB_WIDTH;
+    const runoff = q.sample.corner && absLat < HW + KERB_WIDTH + 9;
+    this.offTrack = absLat > HW + (q.sample.corner ? KERB_WIDTH : 0.3) + 0.6;
     const SF = EVO26.surfaces;
     if (onKerb) env.grip = SF.kerb.grip;
     this.onKerb = onKerb;
     this.kerbSide = onKerb ? Math.sign(q.lateral) : 0;
-    this.onGravel = q.sample.corner && absLat > HALF_WIDTH + KERB_WIDTH + GRAVEL_FROM && absLat < HALF_WIDTH + KERB_WIDTH + GRAVEL_TO;
+    this.onGravel = q.sample.corner && absLat > HW + KERB_WIDTH + GRAVEL_FROM && absLat < HW + KERB_WIDTH + GRAVEL_TO;
     if (this.onGravel) {
       // brita: menos aderência e um freio moderado (antes travava o carro: até ~2,5 g)
       env.grip = SF.gravel.grip; env.extraDrag = surfaceDrag(SF.gravel, this.state.speed);
@@ -2947,9 +2948,22 @@ export class RaceScene {
       this.photo!.mesh.visible = true;
       this.car.setPhotoHidden(true);
     }
+    // túnel (circuito de rua): luz do dia cai ~80% em ~0,3 s ao entrar e volta na saída
+    this.tunnelK += ((this.track.samples[this.trackIndex]?.tunnel ? 1 : 0) - this.tunnelK) * Math.min(1, frameDt * 3.5);
+    const tk = this.tunnelK > 0.01 ? this.tunnelK : 0;
+    let saved: number[] | null = null;
+    if (tk) {
+      this.hemis ??= (() => { const h: THREE.HemisphereLight[] = []; this.scene.traverse((o) => { if (o instanceof THREE.HemisphereLight) h.push(o); }); return h; })();
+      saved = [this.sun.intensity, this.scene.environmentIntensity, ...this.hemis.map((h) => h.intensity)];
+      this.sun.intensity *= 1 - 0.85 * tk; this.scene.environmentIntensity *= 1 - 0.7 * tk;
+      for (const h of this.hemis) h.intensity *= 1 - 0.7 * tk;
+    }
     this.postfx.render();
+    if (saved) { this.sun.intensity = saved[0]; this.scene.environmentIntensity = saved[1]; this.hemis!.forEach((h, i) => { h.intensity = saved![2 + i]; }); }
     if (photo) { this.car.setPhotoHidden(false); this.photo!.mesh.visible = false; }
   };
+  private tunnelK = 0;
+  private hemis: THREE.HemisphereLight[] | null = null;
 }
 
 /** Cor da equipe na torre de tempos: cores quase pretas (fundo do HUD) usam o acento. */
