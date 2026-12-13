@@ -633,6 +633,7 @@ export class Track {
     // (frente e verso) e a logo pintada no asfalto entre a linha de chegada e o grid.
     const falTex = boardTexture('falume');
     const falMat = new THREE.MeshStandardMaterial({ map: falTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: falTex, emissiveIntensity: 0.35 });
+    this.glow.push(falMat);
     const topBoard = new THREE.Mesh(new THREE.BoxGeometry(13, 2.4, 0.3), [steel, steel, steel, steel, falMat, falMat]);
     topBoard.position.set(0, 9.6, 0); topBoard.castShadow = true; area.add(topBoard);
     const sideW = HALF_WIDTH + 2 - 3.3;
@@ -698,13 +699,21 @@ export class Track {
     block(G1 - G0, 1.4, blen, (G0 + G1) / 2, GARAGE_HEIGHT + 0.7, bmid);  // laje sobre as garagens
     block(G1 - G0, GARAGE_HEIGHT, bz1 - gz1, (G0 + G1) / 2, GARAGE_HEIGHT / 2, (gz1 + bz1) / 2); // pontas fechadas
     block(G1 - G0, GARAGE_HEIGHT, gz0 - bz0, (G0 + G1) / 2, GARAGE_HEIGHT / 2, (bz0 + gz0) / 2);
-    block(11, 4, blen, G0 + 8.5, 8, bmid, [white, new THREE.MeshStandardMaterial({ map: glass, roughness: 0.15, metalness: 0.5 }), white, white, white, white]);
+    const glassMat = new THREE.MeshStandardMaterial({ map: glass, roughness: 0.15, metalness: 0.5, emissive: 0xffe2b8, emissiveMap: glass, emissiveIntensity: 0 });
+    block(11, 4, blen, G0 + 8.5, 8, bmid, [white, glassMat, white, white, white, white]);
+    // luminárias no teto das garagens (fraquinhas de dia, acesas à noite)
+    const ceil = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, emissive: 0xfff6ea, emissiveIntensity: 0.25 });
+    const strip = block(G1 - G0 - 1, 0.06, gz1 - gz0, (G0 + G1) / 2, GARAGE_HEIGHT - 0.04, (gz0 + gz1) / 2, ceil);
+    strip.castShadow = false;
+    this.garageGlow.push({ m: glassMat, night: 0.9 }, { m: ceil, night: 3.2 });
 
     // torres de iluminação
+    const towerLamp = new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2d8, emissiveIntensity: 0.6 });
+    this.glow.push(towerLamp);
     for (let k = 0; k < 4; k++) {
       const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 24, 8), steel);
       tower.position.set(baseX - 26, 12, -30 + k * 50); area.add(tower);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2d8, emissiveIntensity: 0.6 }));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.6), towerLamp);
       lamp.position.set(baseX - 25.5, 24, -30 + k * 50); lamp.rotation.y = Math.PI / 2; area.add(lamp);
     }
     mergeStaticByMaterial(area); // ~130 peças soltas → algumas malhas por material
@@ -857,6 +866,7 @@ export class Track {
     const n = this.samples.length;
     const frame = new THREE.MeshStandardMaterial({ color: 0x1b1f26, metalness: 0.5, roughness: 0.5 });
     const mats = BRANDS.map((b) => new THREE.MeshStandardMaterial({ map: boardTexture(b), roughness: 0.5, emissive: 0xffffff, emissiveMap: boardTexture(b), emissiveIntensity: 0.3 }));
+    this.glow.push(...mats); // painéis de LED: acendem forte à noite
     const geo = new THREE.BoxGeometry(7, 1.5, 0.12);
     // cada face da caixa como geometria própria (para juntar as placas por material)
     const faces = geo.groups.map((gr) => {
@@ -982,6 +992,7 @@ export class Track {
     const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.6, roughness: 0.4 });
     const tex = sponsorBanner();
     const banner = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 });
+    this.glow.push(banner);
     let placed = 0;
     for (const f of [0.18, 0.42, 0.66, 0.85]) {
       if (placed >= (this.lite ? 1 : 3)) break;
@@ -1004,6 +1015,59 @@ export class Track {
   readonly standLights = new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: 0xffc27a, emissiveIntensity: 0, roughness: 0.4 });
   /** 0 = dia, 1 = pôr do sol: acende as luzes da arquibancada. */
   setDusk(k: number): void { this.standLights.emissiveIntensity = k * 6; }
+
+  /** Materiais que brilham (LED, faixas, refletores): à noite acendem forte. */
+  private readonly glow: THREE.MeshStandardMaterial[] = [];
+  private readonly garageGlow: { m: THREE.MeshStandardMaterial; night: number }[] = [];
+
+  /**
+   * Corrida noturna: painéis de LED, faixas, refletores e boxes acesos, e postes de iluminação ao
+   * longo da pista com a mancha de luz no asfalto embaixo de cada um (luz "pintada", sem o custo
+   * de uma luz de verdade por poste).
+   */
+  setNight(): void {
+    for (const m of this.glow) m.emissiveIntensity = Math.max(m.emissiveIntensity * 3.2, 1.1);
+    for (const g of this.garageGlow) g.m.emissiveIntensity = g.night;
+    this.standLights.emissiveIntensity = 6;
+    const n = this.samples.length;
+    const every = Math.max(1, Math.round(38 / (this.length / n)));
+    const spots: { p: THREE.Vector3; side: number; s: TrackSample }[] = [];
+    for (let i = 0, k = 0; i < n; i += every, k++) {
+      const s = this.samples[i];
+      const side = k % 2 ? 1 : -1;
+      const off = side > 0 ? s.wallL + 1.6 : -(s.wallR + 1.6);
+      spots.push({ p: new THREE.Vector3(s.pos.x + s.left.x * off, s.pos.y, s.pos.z + s.left.z * off), side, s });
+    }
+    const H = 15;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.6, roughness: 0.45 });
+    const head = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0xfff3e2, emissiveIntensity: 9 });
+    const poleG = new THREE.CylinderGeometry(0.16, 0.24, H, 8); poleG.translate(0, H / 2, 0);
+    const armG = new THREE.BoxGeometry(0.15, 0.15, 2.6); armG.translate(0, H - 0.2, 1.2);
+    const headG = new THREE.BoxGeometry(0.9, 0.22, 0.55); headG.translate(0, H - 0.4, 2.4);
+    const poles = new THREE.InstancedMesh(poleG, steel, spots.length);
+    const arms = new THREE.InstancedMesh(armG, steel, spots.length);
+    const heads = new THREE.InstancedMesh(headG, head, spots.length);
+    // mancha de luz no chão: círculo com degradê, somado à cor do asfalto
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d')!; const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,244,226,1)'); gr.addColorStop(0.45, 'rgba(255,240,215,0.45)'); gr.addColorStop(1, 'rgba(255,236,205,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    const poolTex = new THREE.CanvasTexture(c); poolTex.colorSpace = THREE.SRGBColorSpace;
+    const poolG = new THREE.PlaneGeometry(1, 1); poolG.rotateX(-Math.PI / 2);
+    const pools = new THREE.InstancedMesh(poolG, new THREE.MeshBasicMaterial({ map: poolTex, color: 0x6a6762, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), spots.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), big = new THREE.Vector3(28, 1, 28);
+    spots.forEach(({ p, side, s }, i) => {
+      // braço (+z local) aponta para dentro da pista
+      q.setFromAxisAngle(up, Math.atan2(-side * s.left.x, -side * s.left.z)); m.compose(p, q, one);
+      poles.setMatrixAt(i, m); arms.setMatrixAt(i, m); heads.setMatrixAt(i, m);
+      const wall = side > 0 ? s.wallL : s.wallR;
+      const c2 = s.pos.clone().addScaledVector(s.left, side * Math.max(0, wall - 5)); c2.y = s.pos.y + 0.03;
+      m.compose(c2, q.identity(), big); pools.setMatrixAt(i, m);
+    });
+    for (const im of [poles, arms, heads, pools]) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); this.group.add(im); }
+    poles.castShadow = true;
+    poles.name = 'EVO26_Night_Poles'; heads.name = 'EVO26_Night_Heads'; pools.name = 'EVO26_Night_Pools';
+  }
 
   /** Copas balançando ao vento (deslocamento no shader proporcional à altura). */
   readonly windUniform = { value: 0 };

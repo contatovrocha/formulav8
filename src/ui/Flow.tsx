@@ -1,6 +1,9 @@
 import { LAYOUTS, type LayoutId } from '../game/Track';
 import { useEffect, useRef, useState, type ReactNode, type PointerEvent as RPE } from 'react';
-import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun, CloudRain } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun, CloudRain, Flag as FlagIcon } from 'lucide-react';
+import { Logo, V8Mark } from './Brand';
+import { CircuitBanner } from './Info';
+import { COUNTRY_NAME, DRIVER_COUNTRY, Flag, circuitPhoto, countryOf, photoUrl } from './media';
 import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
 import type { CarLook } from '../game/CarModel';
 import type { FigureLook } from '../game/Figure';
@@ -15,7 +18,7 @@ import { pointsFor, standings, type Championship } from '../career/weekend';
 import { playRevIn, stopRevIn } from '../game/audio/RevIn';
 import { COMPOUNDS } from '../simulation/tyres';
 
-export type Mode = 'quick' | 'champ' | 'practice';
+export type Mode = 'quick' | 'champ' | 'quali' | 'practice';
 
 function Shell({ title, step, onBack, children, action, className = '' }: {
   title: string; step?: string; onBack?: () => void; children: ReactNode; action?: ReactNode; className?: string;
@@ -55,19 +58,27 @@ const Next = ({ onClick, label = 'CONTINUAR' }: { onClick: () => void; label?: s
 );
 
 // --------------------------------------------------------------------- modos
+/** Tela de modos: foto de largada em movimento lento, trama de pontos e a marca no alto (referência de pôster de GP). */
 export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => void; onBack: () => void; champ: Championship | null }) {
   const tiles: { m: Mode | 'online'; icon: ReactNode; t: string; s: string }[] = [
-    { m: 'quick', icon: <Zap size={34} />, t: 'CORRIDA RÁPIDA', s: '22 carros · 5 voltas · pit stop' },
-    { m: 'champ', icon: <Trophy size={34} />, t: 'CAMPEONATO', s: champ ? `Etapa ${Math.min(champ.round + 1, SEASON.length)}/${SEASON.length}` : '6 etapas' },
-    { m: 'practice', icon: <Timer size={34} />, t: 'TREINO LIVRE', s: 'Sozinho na pista' },
-    { m: 'online', icon: <Users size={34} />, t: 'DUELO ONLINE', s: 'Em breve' },
+    { m: 'quick', icon: <Zap size={30} />, t: 'CORRIDA', s: '22 carros · 5 voltas · pit stop' },
+    { m: 'champ', icon: <Trophy size={30} />, t: 'CAMPEONATO', s: champ ? `Etapa ${Math.min(champ.round + 1, SEASON.length)}/${SEASON.length}` : `${SEASON.length} etapas · pontos` },
+    { m: 'quali', icon: <FlagIcon size={30} />, t: 'CLASSIFICAÇÃO', s: 'Volta rápida e grid de largada' },
+    { m: 'practice', icon: <Timer size={30} />, t: 'TREINO LIVRE', s: 'Sozinho na pista' },
+    { m: 'online', icon: <Users size={30} />, t: 'ONLINE', s: 'Em breve' },
   ];
   return (
-    <Shell title="MODO DE JOGO" onBack={onBack} className="modes">
-      <div className="mode-grid">
+    <Shell title="MODO DE JOGO" onBack={onBack} className="modes modes2">
+      <div className="mx-bg" aria-hidden><i /><b /><span className="mx-streak a" /><span className="mx-streak b" /><span className="mx-streak c" /></div>
+      <div className="mx-hero">
+        <div className="mx-brand"><span className="mx-bar" /><Logo size={46} sub={false} /><span className="mx-bar" /></div>
+        <h2 className="mx-tag">PURA <b>VELOCIDADE</b></h2>
+        <p className="mx-line">TEMPORADA 2027 · 22 CARROS · {SEASON.length} CIRCUITOS</p>
+      </div>
+      <div className="mode-grid mx-grid">
         {tiles.map((x, i) => (
           <button key={x.m} className={`mode-tile ${x.m === 'online' ? 'off' : ''}`} disabled={x.m === 'online'} autoFocus={i === 0}
-            onClick={() => x.m !== 'online' && onPick(x.m)}>
+            onClick={() => x.m !== 'online' && onPick(x.m)} style={{ animationDelay: `${0.08 * i}s` }}>
             {x.icon}<b>{x.t}</b><small>{x.s}</small>
           </button>
         ))}
@@ -94,11 +105,6 @@ export function Helmet({ color, accent, number }: { color: string; accent: strin
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
 export const readable = (t: Team) => (lum(t.color) < 0.3 ? t.accent : t.color);
 
-const ink = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return l > 0.62 ? '#111' : '#fff';
-};
 
 export function CarSelect({ team, number, driver, onChange, onNext, onBack, audio = null, volume = 0.7 }: {
   team: string; number: number; driver?: DriverProfile | null; onChange: (t: string) => void; onNext: () => void; onBack: () => void;
@@ -124,54 +130,42 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
   const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor, model: t.id };
   const mates = RIVALS.filter((r) => r.team === t.id);
   const lead = mates[0];
-  const fg = ink(t.card[0]);
   const prev = TEAMS[(i - 1 + TEAMS.length) % TEAMS.length];
   const next = TEAMS[(i + 1) % TEAMS.length];
-  const stat = (label: string, v: number) => (
-    <div className="cs-stat"><label>{label}</label><i><em style={{ width: `${v}%` }} /></i><b>{v}</b></div>
-  );
+  const country = countryOf(driver?.nationality);
+  const tone = readable(t);
   return (
-    <Shell title="ESCOLHA SEU CARRO" step="1/3" onBack={onBack} className="carsel"
+    <Shell title="ESCOLHA SEU CARRO" step="1/3" onBack={onBack} className="carsel carsel2"
       action={<Next onClick={onNext} label="ESCOLHER" />}>
-      <button className="cs-peek left" style={{ background: `linear-gradient(135deg, ${prev.card[0]}, ${prev.card[1]})` }} onClick={() => go(-1)} aria-label={`Anterior: ${prev.name}`}>
-        <span>{prev.model}</span>
-      </button>
-      <button className="cs-peek right" style={{ background: `linear-gradient(135deg, ${next.card[0]}, ${next.card[1]})` }} onClick={() => go(1)} aria-label={`Próximo: ${next.name}`}>
-        <span>{next.model}</span>
-      </button>
-      <div key={t.id} className={`cs-card ${dir > 0 ? 'in-r' : dir < 0 ? 'in-l' : ''}`} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}
-        style={{ ['--c1' as string]: t.card[0], ['--c2' as string]: t.card[1], ['--fg' as string]: fg, ['--ac' as string]: t.id === 'fc' ? t.color : t.accent }}>
-        <div className="cs-logo">
-          {t.id === 'fc'
-            ? <span className="cs-evo">26</span>
-            : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'color' ? '' : t.logoTone} draggable={false} />}
-        </div>
-        <header className="cs-title">
-          <h2>{t.name}</h2>
-          <p>{t.model}{t.id === 'fc' ? ' · CARRO OFICIAL' : ` · ${t.tag}`}</p>
-        </header>
-        <div className="cs-drivers">
-          <figure>
-            <span className="cs-av" style={{ ['--h' as string]: lead?.helmet ?? t.accent }}><Helmet color={lead?.helmet ?? t.accent} accent={t.color} number={lead?.number} /></span>
-            <figcaption>{lead?.flag} {lead?.name.split(' ').slice(-1)[0]}</figcaption>
-          </figure>
-          <figure className="me">
-            <span className="cs-av"><Helmet color={driver?.color ?? '#f4f4f2'} accent={t.color} number={number} /></span>
-            <figcaption>VOCÊ</figcaption>
-          </figure>
+      <div className="cs2-room" aria-hidden style={{ ['--tc' as string]: tone }}><i className="cs2-ring" /><i className="cs2-floor" /></div>
+      <div className="cs2-brand"><Logo size={30} sub={false} /><span>2027</span></div>
+      <div key={t.id} className={`cs2-panels ${dir > 0 ? 'in-r' : dir < 0 ? 'in-l' : ''}`} style={{ ['--tc' as string]: tone }}>
+        {([['MOTOR', t.stats.motor], ['AERODINÂMICA', t.stats.aero], ['FREIOS', t.stats.freio]] as const).map(([l, v]) => (
+          <div key={l} className="cs2-panel"><span>{l}</span><b>{v}</b><i><em style={{ width: `${v}%` }} /></i></div>
+        ))}
+        <div className="cs2-panel mate">
+          <span>COMPANHEIRO</span>
+          {lead && <div className="cs2-mate"><img src={photoUrl(lead.id)} alt="" /><div><Flag code={DRIVER_COUNTRY[lead.id]} /><b>{lead.name.split(' ').slice(-1)[0].toUpperCase()}</b><small>#{lead.number} · {COUNTRY_NAME[DRIVER_COUNTRY[lead.id]]}</small></div></div>}
         </div>
       </div>
-      {/* o 3D fica fora do cartão animado: o canvas não é recriado a cada troca */}
-      <div className="cs-stage" onPointerDown={onDown} onPointerUp={onUp}>
+      <button className="cs2-arrow l" onClick={() => go(-1)} aria-label={`Anterior: ${prev.name}`}><ChevronLeft size={26} /></button>
+      <button className="cs2-arrow r" onClick={() => go(1)} aria-label={`Próximo: ${next.name}`}><ChevronRight size={26} /></button>
+      {/* o 3D fica fora do bloco animado: o canvas não é recriado a cada troca */}
+      <div className="cs-stage cs2-stage" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}>
         <CardStage look={look} dir={dir} audio={audio} volume={volume} />
       </div>
-      <div className="cs-info" style={{ ['--fg' as string]: fg }}>
-        {stat('MOTOR', t.stats.motor)}
-        {stat('AERO', t.stats.aero)}
-        {stat('FREIO', t.stats.freio)}
+      <div className="cs2-bottom">
+        <div className="cs2-me">
+          <Flag code={country} className="big" />
+          <div><b>{(driver?.name ?? 'Novo Piloto').toUpperCase()}</b><small>{COUNTRY_NAME[country] ?? 'Brasil'} · #{number}</small></div>
+        </div>
+        <div key={t.id} className="cs2-team" style={{ ['--tc' as string]: tone }}>
+          <div className="cs2-teamlogo">{t.id === 'fc' ? <V8Mark size={30} /> : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'dark' ? 'white' : t.logoTone} draggable={false} />}</div>
+          <div><b>{t.name} <em>{t.id === 'fc' ? 'FORMULA V8' : t.tag}</em></b><small>{t.model}{t.id === 'fc' ? ' · CARRO OFICIAL' : ''}</small></div>
+        </div>
       </div>
-      <div className="cs-dots">
-        {TEAMS.map((x, k) => <button key={x.id} className={x.id === t.id ? 'on' : ''} style={{ background: x.card[0] }} onClick={() => go(k - i)} aria-label={x.name} />)}
+      <div className="cs-dots cs2-dots">
+        {TEAMS.map((x, k) => <button key={x.id} className={x.id === t.id ? 'on' : ''} style={{ background: readable(x) }} onClick={() => go(k - i)} aria-label={x.name} />)}
         <span>{i + 1}/{TEAMS.length}</span>
       </div>
     </Shell>
@@ -348,16 +342,13 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
 }) {
   useEffect(() => { prefetchSky(event.layout, wet, night); }, [event.layout, wet, night]);
   return (
-    <Shell title={mode === 'champ' ? `ETAPA ${event.round}` : mode === 'quick' ? 'CORRIDA RÁPIDA' : 'TREINO LIVRE'} onBack={onBack}
+    <Shell title={mode === 'champ' ? `ETAPA ${event.round}` : mode === 'quick' ? 'CORRIDA RÁPIDA' : mode === 'quali' ? 'CLASSIFICAÇÃO' : 'TREINO LIVRE'} onBack={onBack}
       className={`round ${night ? 'night' : ''}`} action={<Next onClick={onStart} label="LARGAR" />}>
+      <div className="round-bgphoto" style={{ backgroundImage: `url(${circuitPhoto(event.layout)})` }} aria-hidden />
       <div className="round-card">
         <div className="round-row">
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(-1)} aria-label="Anterior"><ChevronLeft /></button>}
-          <div>
-            <span className="tag">ROUND {event.round}</span>
-            <h2>{event.place}</h2>
-            <p>{event.short}</p>
-          </div>
+          <div className="round-banner"><CircuitBanner index={event.round - 1} compact /><p>{event.place} · {event.short}</p></div>
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(1)} aria-label="Próximo"><ChevronRight /></button>}
         </div>
         <Track3D layout={event.layout} night={night} />

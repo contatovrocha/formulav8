@@ -13,12 +13,15 @@ import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '
 import { Logo, V8Mark } from './Brand';
 import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
+import { CarModal, CircuitsModal, GridModal, PeopleModal, SeriesModal, SponsorModal, StatModal } from './Info';
 import { setMusicAllowed } from './MusicPlayer';
 import { RaceView, type IntroCard } from './RaceView';
-import { CarSelect, DriverSelect, ModesScreen, ResultsScreen, RoundIntro, SetupScreen, TrackMap, type Mode } from './Flow';
+import { ResultsScreen2 } from './Results';
+import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, TrackMap, type Mode } from './Flow';
 
 type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results';
 type Modal = null | 'driver' | 'calendar' | 'settings';
+type Info = null | { k: 'people'; tab: 'drivers' | 'teams' } | { k: 'circuits'; focus: number | null } | { k: 'grid' } | { k: 'sponsor'; id: string } | { k: 'car' } | { k: 'series' } | { k: 'speed' };
 
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
 const PARTNERS = ['falume', 'v8', 'million', 'hallschool', 'clubedoroi'];
@@ -29,6 +32,7 @@ const QUALI_TIME = 180;
 export default function App() {
   const [step, setStep] = useState<Step>('menu');
   const [modal, setModal] = useState<Modal>(null);
+  const [info, setInfo] = useState<Info>(null);
   useEffect(() => setMusicAllowed(step !== 'session'), [step]); // na pista, só motores
   const [driver, setDriver] = useState<DriverProfile | null>(() => loadCareer()?.driver ?? null);
   const [bestLap, setBestLap] = useState<number | null>(() => loadBestLap());
@@ -46,6 +50,18 @@ export default function App() {
   const [quali, setQuali] = useState<SessionResult | null>(null);
   const [result, setResult] = useState<SessionResult | null>(null);
   const [runKey, setRunKey] = useState(0);
+  // prévia das telas de fim de sessão sem correr: ?previa=classificacao | ?previa=corrida
+  useEffect(() => {
+    const pv = new URLSearchParams(location.search).get('previa');
+    if (pv !== 'classificacao' && pv !== 'corrida') return;
+    const ids = [...rivalsFor(team).map((r) => r.id)];
+    ids.splice(4, 0, 'player');
+    let t = 81.2;
+    const rows = ids.map((id, k) => { const time = k === ids.length - 1 && pv === 'corrida' ? null : (t += 0.05 + Math.random() * 0.35); return { id, time, gap: time === null ? null : time - 81.25, laps: 5, best: time }; });
+    if (pv === 'corrida') rows.forEach((r) => { if (r.time !== null) { r.time *= 5; r.gap = r.gap! * 9; } });
+    setResult({ kind: pv === 'corrida' ? 'race' : 'quali', rows });
+    setStep('results');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const updateSettings = (s: Settings) => { setSettings(s); saveSettings(s); };
   const setTeam = (t: string) => { setTeamState(t); saveTeam(t); };
   const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
@@ -59,7 +75,7 @@ export default function App() {
   const wet = mode === 'champ' ? event.layout === 'lago' : quickWet; // Lago Frio: chuva no fim de semana
 
   useEffect(() => {
-    if (step !== 'menu' || modal) return;
+    if (step !== 'menu' || modal || info) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) play(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -142,9 +158,9 @@ export default function App() {
   if (step === 'results' && result) {
     const seasonOver = mode === 'champ' && (champ?.round ?? 0) >= SEASON.length && result.kind === 'race';
     return (
-      <ResultsScreen result={result} driver={driver} playerTeam={teamObj} champ={mode === 'champ' ? champ : null} onMenu={() => setStep('menu')}
+      <ResultsScreen2 result={result} driver={driver} playerTeam={teamObj} event={event} champ={mode === 'champ' ? champ : null} onMenu={() => setStep('menu')}
         onNext={afterResults}
-        nextLabel={result.kind === 'quali' ? 'CORRIDA' : seasonOver ? 'FIM DA TEMPORADA' : mode === 'champ' ? 'PRÓXIMA ETAPA' : 'CORRER DE NOVO'} />
+        nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : seasonOver ? 'FIM DA TEMPORADA' : mode === 'champ' ? 'PRÓXIMA ETAPA' : 'CORRER DE NOVO'} />
     );
   }
 
@@ -156,36 +172,36 @@ export default function App() {
           <Logo size={30} />
           <div className="series">
             {CATEGORY_ORDER.slice().reverse().map((c) => (
-              <span key={c} className={`series-${c} ${driver?.category === c ? 'on' : ''}`}>{c === 'F1' ? 'V8' : c}</span>
+              <button key={c} className={`series-${c} ${driver?.category === c ? 'on' : ''}`} onClick={() => setInfo({ k: 'series' })} aria-label={`Categoria ${c}`}>{c === 'F1' ? 'V8' : c}</button>
             ))}
           </div>
           <nav className="mainnav">
-            <a onClick={play}>JOGAR</a><a onClick={() => setModal('driver')}>PILOTO</a><a onClick={() => setModal('calendar')}>CARREIRA</a><a onClick={() => setModal('settings')} aria-label="Ajustes"><Gear size={15} /></a>
+            <a onClick={play}>JOGAR</a><a onClick={() => setModal('driver')}>PILOTO</a><a onClick={() => setInfo({ k: 'people', tab: 'drivers' })}>PILOTOS</a><a onClick={() => setInfo({ k: 'people', tab: 'teams' })}>EQUIPES</a><a onClick={() => setInfo({ k: 'circuits', focus: null })}>CIRCUITOS</a><a onClick={() => setModal('calendar')}>CARREIRA</a><a onClick={() => setModal('settings')} aria-label="Ajustes"><Gear size={15} /></a>
           </nav>
         </header>
 
         <section className="hero">
           <div className="hero-ghost" aria-hidden>{teamObj.model.replace('-', '')}</div>
           <div className="hero-left">
-            <span className="tag">TEMPORADA 2027 · {CATEGORY_LABEL[driver?.category ?? 'F4']}</span>
+            <button className="tag" onClick={() => setInfo({ k: 'series' })}>TEMPORADA 2027 · {CATEGORY_LABEL[driver?.category ?? 'F4']}</button>
             <h1><span className="outline">FEITO PARA</span><b>Dominar</b></h1>
-            <p className="sub">{CATEGORY_NAME[driver?.category ?? 'F4']}</p>
+            <button className="sub" onClick={() => setInfo({ k: 'series' })}>{CATEGORY_NAME[driver?.category ?? 'F4']}</button>
             <div className="ctas">
               <button className="btn-red btn-play" onClick={play} autoFocus>JOGAR</button>
               <button className="btn-live" onClick={() => setModal('driver')}><V8Mark size={14} /> PILOTO</button>
             </div>
-            <dl className="hero-stats">
-              <div><dt>22</dt><dd>CARROS</dd></div>
-              <div><dt>11</dt><dd>EQUIPES</dd></div>
-              <div><dt>{SEASON.length}</dt><dd>ETAPAS</dd></div>
-              <div><dt>350</dt><dd>KM/H</dd></div>
-            </dl>
+            <div className="hero-stats">
+              <button onClick={() => setInfo({ k: 'people', tab: 'drivers' })}><b>22</b><small>CARROS</small></button>
+              <button onClick={() => setInfo({ k: 'people', tab: 'teams' })}><b>11</b><small>EQUIPES</small></button>
+              <button onClick={() => setInfo({ k: 'circuits', focus: null })}><b>{SEASON.length}</b><small>ETAPAS</small></button>
+              <button onClick={() => setInfo({ k: 'speed' })}><b>350</b><small>KM/H</small></button>
+            </div>
           </div>
 
-          <Showroom look={look} />
+          <Showroom look={look} onClick={() => setInfo({ k: 'car' })} />
 
           <aside className="hero-right">
-            <div className="team" style={{ ['--tc' as string]: teamObj.id === 'fc' ? teamObj.accent : teamObj.color }}><b>{teamObj.name}</b><span>{teamObj.id === 'fc' ? 'FORMULA V8' : teamObj.tag}</span></div>
+            <button className="team" onClick={() => setInfo({ k: 'people', tab: 'teams' })} style={{ ['--tc' as string]: teamObj.id === 'fc' ? teamObj.accent : teamObj.color }}><b>{teamObj.name}</b><span>{teamObj.id === 'fc' ? 'FORMULA V8' : teamObj.tag}</span></button>
             {driver ? (
               <>
                 <button className="driver-card" onClick={() => setModal('driver')}>
@@ -193,8 +209,8 @@ export default function App() {
                   <span className="who"><span><em>{driver.name.split(' ').slice(0, -1).join(' ')}</em> <b>{driver.name.split(' ').slice(-1)[0]}</b></span><small>Pontos {driver.points ?? 0}</small></span>
                   <Star size={14} className="star" />
                 </button>
-                <span className="chip">{CATEGORY_NAME[driver.category]}</span>
-                <span className="chip"><Timer size={10} /> Melhor volta {formatLap(bestLap)}</span>
+                <button className="chip" onClick={() => setInfo({ k: 'series' })}>{CATEGORY_NAME[driver.category]}</button>
+                <button className="chip" onClick={() => setModal('driver')}><Timer size={10} /> Melhor volta {formatLap(bestLap)}</button>
               </>
             ) : (
               <button className="driver-card empty" onClick={() => setModal('driver')}>
@@ -206,7 +222,7 @@ export default function App() {
         </section>
 
         <section className="bcast">
-          <article className="bc-card bc-next">
+          <article className="bc-card bc-next" role="button" tabIndex={0} onClick={() => setInfo({ k: 'circuits', focus: nextRound })} onKeyDown={(e) => e.key === 'Enter' && setInfo({ k: 'circuits', focus: nextRound })}>
             <header><span className="bc-tag">PRÓXIMA ETAPA</span><span className="bc-round">R{String(SEASON[nextRound].round).padStart(2, '0')}</span></header>
             <div className="bc-next-body">
               <div className="bc-map"><TrackMap layout={SEASON[nextRound].layout} /></div>
@@ -217,7 +233,7 @@ export default function App() {
               </div>
             </div>
           </article>
-          <article className="bc-card bc-tower">
+          <article className="bc-card bc-tower" role="button" tabIndex={0} onClick={() => setInfo({ k: 'grid' })} onKeyDown={(e) => e.key === 'Enter' && setInfo({ k: 'grid' })}>
             <header><span className="bc-tag">GRID 2027</span><span className="bc-round">RITMO</span></header>
             <ol>
               {[...TEAMS].sort((x, y) => x.gap - y.gap).slice(0, 5).map((t, k) => (
@@ -225,7 +241,7 @@ export default function App() {
               ))}
             </ol>
           </article>
-          <article className="bc-card bc-car">
+          <article className="bc-card bc-car" role="button" tabIndex={0} onClick={() => setInfo({ k: 'car' })} onKeyDown={(e) => e.key === 'Enter' && setInfo({ k: 'car' })}>
             <header><span className="bc-tag">SEU CARRO</span><span className="bc-round">{teamObj.model}</span></header>
             <div className="bc-gauges">
               {([['MOTOR', teamObj.stats.motor], ['AERO', teamObj.stats.aero], ['FREIO', teamObj.stats.freio]] as const).map(([l, v]) => (
@@ -238,7 +254,7 @@ export default function App() {
         <footer className="partners">
           <span className="partners-label">PATROCINADORES OFICIAIS</span>
           <div className="partners-row">
-            {PARTNERS.map((p) => <span key={p} className="partner-logo"><img src={`./brands/${p}.png`} alt={PARTNER_NAMES[p]} /></span>)}
+            {PARTNERS.map((p) => <button key={p} className="partner-logo" onClick={() => setInfo({ k: 'sponsor', id: p })} aria-label={`Sobre ${PARTNER_NAMES[p]}`}><img src={`./brands/${p}.png`} alt={PARTNER_NAMES[p]} /></button>)}
           </div>
         </footer>
         <div className="hint"><kbd>ENTER</kbd> Jogar</div>
@@ -249,13 +265,20 @@ export default function App() {
           onSave={(d) => { saveCareer(d); setDriver(d); setModal(null); }}
           onReset={() => { clearCareer(); setDriver(null); setBestLap(null); setModal(null); }} />
       )}
-      {modal === 'calendar' && <CalendarModal onClose={() => setModal(null)} driver={driver} />}
+      {modal === 'calendar' && <CalendarModal onClose={() => setModal(null)} driver={driver} onOpen={(i) => { setModal(null); setInfo({ k: 'circuits', focus: i }); }} />}
+      {info?.k === 'people' && <PeopleModal tab={info.tab} driver={driver} team={teamObj} onClose={() => setInfo(null)} />}
+      {info?.k === 'circuits' && <CircuitsModal focus={info.focus} onClose={() => setInfo(null)} />}
+      {info?.k === 'grid' && <GridModal team={team} onClose={() => setInfo(null)} />}
+      {info?.k === 'sponsor' && <SponsorModal id={info.id} onClose={() => setInfo(null)} />}
+      {info?.k === 'car' && <CarModal team={teamObj} onClose={() => setInfo(null)} onTeams={() => setInfo({ k: 'people', tab: 'teams' })} />}
+      {info?.k === 'series' && <SeriesModal current={driver?.category ?? 'F4'} onClose={() => setInfo(null)} />}
+      {info?.k === 'speed' && <StatModal kind="speed" onClose={() => setInfo(null)} onOpen={() => setInfo({ k: 'circuits', focus: null })} />}
       {modal === 'settings' && <SettingsModal settings={settings} onChange={updateSettings} onClose={() => setModal(null)} />}
     </div>
   );
 }
 
-function Showroom({ look }: { look: { color: string; number: number } }) {
+function Showroom({ look, onClick }: { look: { color: string; number: number }; onClick?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ShowroomScene | null>(null);
   const lookRef = useRef(look);
@@ -270,7 +293,7 @@ function Showroom({ look }: { look: { color: string; number: number } }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { sceneRef.current?.setLook(look); }, [look]);
-  return <div className="showroom" ref={ref} />;
+  return <div className="showroom" ref={ref} onClick={onClick} role="button" aria-label="Ficha do carro" />;
 }
 
 function DriverModal({ driver, onClose, onSave, onReset }: {
@@ -306,7 +329,7 @@ function DriverModal({ driver, onClose, onSave, onReset }: {
   );
 }
 
-function CalendarModal({ onClose, driver }: { onClose: () => void; driver: DriverProfile | null }) {
+function CalendarModal({ onClose, driver, onOpen }: { onClose: () => void; driver: DriverProfile | null; onOpen: (i: number) => void }) {
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal cal" onClick={(e) => e.stopPropagation()}>
@@ -314,7 +337,7 @@ function CalendarModal({ onClose, driver }: { onClose: () => void; driver: Drive
         <h2>Carreira {driver ? CATEGORY_LABEL[driver.category] : 'F4'}</h2>
         <ol>
           {SEASON.map((e) => (
-            <li key={e.round}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
+            <li key={e.round} role="button" tabIndex={0} onClick={() => onOpen(e.round - 1)}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
           ))}
         </ol>
         <p className="note">Top 3 = sobe de categoria</p>
