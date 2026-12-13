@@ -25,6 +25,8 @@ export interface VehicleState {
   /** ângulos de deriva dianteiro e traseiro (rad), para telemetria/prancha */
   alphaF?: number;
   alphaR?: number;
+  /** zona da curva de deriva: 0 aderência ótima (≤ 7°), 1 limite (7–13°, vibra), 2 escapando (> 13°) */
+  slipZone?: number;
 }
 
 export interface SurfaceEnv {
