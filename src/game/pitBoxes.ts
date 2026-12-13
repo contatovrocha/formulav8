@@ -1,0 +1,347 @@
+/**
+ * Boxes das equipes no pit lane: interior das garagens (piso, paredes, luzes, pneus, armários,
+ * monitores e o nome da equipe), a equipe de mecânicos em formação na baia, os macacos dianteiro e
+ * traseiro (front jack / rear jack), as pistolas pneumáticas e os jogos de pneus com cobertor.
+ *
+ * Referencial: um grupo na linha de largada, girado com a reta (x local = esquerda da pista, z local
+ * = metros a partir da linha), o mesmo de Track.buildStartArea e de simulation/pitLane.ts. Cada baia
+ * tem o seu grupo com o referencial do carro parado (x = esquerda do carro, z = frente).
+ */
+import * as THREE from 'three';
+import { PIT, boxS } from '../simulation/pitLane';
+import { mergeStaticByMaterial } from './drawCalls';
+import { makeHuman, humansReady, seedOf, type Human, type HumanClip } from './humans';
+import { GARAGE_DEPTH, GARAGE_HEIGHT } from './Track';
+
+export interface PitTeam { name: string; color: string; accent: string }
+
+/** Rodas do carro parado (x, z) no referencial do carro: eixos a ±1,7 m, bitola ~1,6 m. */
+const WHEELS: [number, number][] = [[0.8, 1.7], [-0.8, 1.7], [0.8, -1.7], [-0.8, -1.7]];
+const LIFT = 0.14;
+
+type Role = 'gun' | 'off' | 'on' | 'jackF' | 'jackR' | 'stab' | 'chief';
+interface Member { h: Human; role: Role; wheel: number; ready: THREE.Vector3; work: THREE.Vector3; ry: number }
+
+const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+
+/** Texto da equipe para o fundo da garagem e a faixa da fachada. */
+function teamTexture(team: PitTeam, w: number, h: number, big: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d')!;
+  const grd = g.createLinearGradient(0, 0, w, h); grd.addColorStop(0, team.color); grd.addColorStop(1, '#0b0d12');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  g.fillStyle = team.accent; g.fillRect(0, big ? h * 0.78 : h - 8, w, big ? h * 0.05 : 8);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `900 ${Math.round(h * (big ? 0.2 : 0.5))}px Arial`;
+  g.fillText(team.name.toUpperCase(), w / 2, big ? h * 0.42 : h * 0.5, w * 0.9);
+  if (big) { g.font = `700 ${Math.round(h * 0.08)}px Arial`; g.globalAlpha = 0.75; g.fillText('PIT CREW · GARAGE', w / 2, h * 0.64); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+/** Tela dos monitores da garagem: tempos e telemetria (texto fictício). */
+function screenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 144;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#05070c'; g.fillRect(0, 0, 256, 144);
+  g.font = 'bold 13px monospace'; g.fillStyle = '#9ef0c8';
+  ['LAP   S1     S2     S3', '12  27.3   35.5   29.6', '13  27.1   35.6   29.4', 'TYRE  FL 92  FR 95', 'FUEL  STD  58%'].forEach((l, i) => g.fillText(l, 10, 22 + i * 24));
+  g.strokeStyle = '#ffd700'; g.beginPath(); for (let x = 0; x < 256; x += 4) g.lineTo(x, 132 - 10 * Math.sin(x * 0.07) - 4 * Math.sin(x * 0.23)); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Interior das 11 garagens. Estático: tudo vira poucas malhas (por material) e instâncias.
+ * `lite` (celular): sem monitores nem armários, metade dos pneus nas prateleiras.
+ */
+export function buildGarages(teams: PitTeam[], lite: boolean): THREE.Group {
+  const g = new THREE.Group(); g.name = 'EVO26_Garages';
+  const G0 = PIT.garage, G1 = PIT.garage + GARAGE_DEPTH, H = GARAGE_HEIGHT;
+  const half = PIT.boxGap / 2;
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xc9ced3, roughness: 0.32, metalness: 0.05, emissive: 0x30343a, emissiveIntensity: 0.35 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 0.7, emissive: 0x9aa0a6, emissiveIntensity: 0.18 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.8 });
+  const lightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2.2 });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0, shadow = false) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; m.castShadow = shadow; g.add(m); return m;
+  };
+  const z0 = boxS(0) - half, z1 = boxS(PIT.teams - 1) + half;
+  // piso de epóxi claro (o concreto do pit lane termina na fachada) e forro escuro com luminárias
+  const floorGeo = new THREE.PlaneGeometry(G1 - G0, z1 - z0); floorGeo.rotateX(-Math.PI / 2);
+  add(floorGeo, floorMat, (G0 + G1) / 2, 0.014, (z0 + z1) / 2);
+  const ceilGeo = new THREE.PlaneGeometry(G1 - G0, z1 - z0); ceilGeo.rotateX(Math.PI / 2);
+  add(ceilGeo, ceilMat, (G0 + G1) / 2, H - 0.02, (z0 + z1) / 2);
+  // paredes entre garagens (uma a cada 16 m)
+  const divGeo = new THREE.BoxGeometry(G1 - G0, H, 0.3);
+  for (let k = 0; k <= PIT.teams; k++) add(divGeo, wallMat, (G0 + G1) / 2, H / 2, z0 + k * PIT.boxGap, 0, true);
+  const lampGeo = new THREE.BoxGeometry(0.25, 0.05, 5.5);
+  const backGeo = new THREE.PlaneGeometry(PIT.boxGap - 0.3, H);
+  const headGeo = new THREE.PlaneGeometry(PIT.boxGap - 0.6, 1.1);
+  for (let t = 0; t < PIT.teams; t++) {
+    const sb = boxS(t); const team = teams[t] ?? teams[0];
+    for (const dx of [2.5, 5, 7.5]) add(lampGeo, lightMat, G0 + dx, H - 0.06, sb);
+    // fundo com as cores e o nome da equipe; faixa com o nome na fachada, sobre a porta
+    const back = new THREE.MeshStandardMaterial({ map: teamTexture(team, 512, 160, true), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.25 });
+    back.emissiveMap = back.map;
+    add(backGeo, back, G1 - 0.05, H / 2, sb, -Math.PI / 2);
+    const head = new THREE.MeshStandardMaterial({ map: teamTexture(team, 1024, 72, false), roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.4 });
+    head.emissiveMap = head.map;
+    add(headGeo, head, G0 - 0.03, H + 0.7, sb, -Math.PI / 2);
+  }
+  // prateleiras de pneus (dos dois lados de cada garagem) com pneus empilhados — instanciados
+  const rackGeo = new THREE.BoxGeometry(2.6, 2.2, 0.9);
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.6, metalness: 0.4 });
+  const tyreGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.38, 18); tyreGeo.rotateZ(Math.PI / 2);
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.85 });
+  const perRack = lite ? 4 : 8;
+  const tyres = new THREE.InstancedMesh(tyreGeo, rubber, PIT.teams * 2 * perRack);
+  const m4 = new THREE.Matrix4(); let n = 0;
+  for (let t = 0; t < PIT.teams; t++) {
+    const sb = boxS(t);
+    for (const side of [-1, 1]) {
+      const rz = sb + side * (half - 0.75);
+      add(rackGeo, rackMat, G1 - 2.2, 1.1, rz);
+      for (let k = 0; k < perRack; k++) {
+        const col = k % 2, row = Math.floor(k / 2);
+        m4.makeRotationY(Math.PI / 2).setPosition(G1 - 2.85 + col * 1.3, 0.4 + row * 0.5, rz);
+        tyres.setMatrixAt(n++, m4);
+      }
+    }
+  }
+  tyres.count = n; tyres.castShadow = true; g.add(tyres);
+  if (!lite) {
+    // armários de ferramentas na cor da equipe, monitores pendurados e asa dianteira reserva na parede
+    const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 1.05, 1.4), new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.5 }), PIT.teams * 3);
+    const wing = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.32, 1.7), new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.2 }), PIT.teams);
+    const col = new THREE.Color();
+    let c = 0;
+    for (let t = 0; t < PIT.teams; t++) {
+      const sb = boxS(t); col.set((teams[t] ?? teams[0]).color);
+      for (const dz of [-2.2, 0, 2.2]) { m4.makeTranslation(G1 - 0.45, 0.53, sb + dz); cab.setMatrixAt(c, m4); cab.setColorAt(c++, col); }
+      m4.makeTranslation(G1 - 0.1, 2.6, sb); wing.setMatrixAt(t, m4); wing.setColorAt(t, col);
+    }
+    g.add(cab, wing);
+    const scr = new THREE.MeshStandardMaterial({ map: screenTexture(), emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.3 });
+    scr.emissiveMap = scr.map;
+    const frame = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.5 });
+    const monGeo = new THREE.BoxGeometry(0.08, 0.62, 1.05); const scrGeo = new THREE.PlaneGeometry(0.98, 0.55);
+    const poleGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6);
+    for (let t = 0; t < PIT.teams; t++) {
+      const sb = boxS(t);
+      for (const dz of [-0.6, 0.6]) {
+        add(monGeo, frame, G0 + 1.6, H - 1.4, sb + dz);
+        add(scrGeo, scr, G0 + 1.55, H - 1.4, sb + dz, -Math.PI / 2);
+      }
+      add(poleGeo, frame, G0 + 1.6, H - 0.6, sb);
+    }
+  }
+  mergeStaticByMaterial(g);
+  return g;
+}
+
+/** Pneu solto (com faixa do composto) e o cobertor térmico na cor da equipe. */
+function tyreProp(rubber: THREE.Material, band: THREE.Material, blanket: THREE.Material | null): THREE.Group {
+  const t = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(0.36, 0.36, 0.38, 20); geo.rotateZ(Math.PI / 2);
+  t.add(new THREE.Mesh(geo, rubber));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.018, 6, 24), band); ring.rotation.y = Math.PI / 2; ring.position.x = 0.195; t.add(ring);
+  const ring2 = ring.clone(); ring2.position.x = -0.195; t.add(ring2);
+  if (blanket) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.42, 20), blanket); b.rotation.z = Math.PI / 2; b.name = 'blanket'; t.add(b); }
+  t.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+  return t;
+}
+
+const BAND: Record<string, number> = { soft: 0xe8222a, mid: 0xf3c613, hard: 0xf2f2ee, inter: 0x1fae55, wet: 0x1f6fe0 };
+
+/**
+ * Uma baia: equipe (humanos), macacos, pistolas e pneus. `service(t, T)` anima a parada (t de 0 a T);
+ * `lift` é quanto o carro está levantado pelos macacos.
+ */
+export class PitBox {
+  readonly group = new THREE.Group();
+  private readonly crew: Member[] = [];
+  private readonly jackF = new THREE.Group();
+  private readonly jackR = new THREE.Group();
+  private readonly oldT: THREE.Group[] = [];
+  private readonly newT: THREE.Group[] = [];
+  private readonly nose: THREE.Mesh;
+  private readonly bandMat = new THREE.MeshStandardMaterial({ color: 0xf3c613, roughness: 0.5 });
+  private state: 'ready' | 'service' | 'done' = 'ready';
+  private doneT = 0;
+  lift = 0;
+  /** carro desta equipe parado aqui (para o RaceScene levantar o carro certo) */
+  busy = false;
+  /** quem está na baia agora (carro do jogador ou rival), para aplicar `lift` no carro certo */
+  owner: unknown = null;
+  /** pneus fora do carro (entre a saída do velho e a entrada do novo): o carro esconde as rodas */
+  wheelOff = false;
+  private T = 3;
+
+  constructor(readonly team: number, look: PitTeam, full: boolean, withHumans: boolean) {
+    this.group.position.set(PIT.box, 0, boxS(team));
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f26, roughness: 0.5, metalness: 0.6 });
+    const teamMat = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.45, metalness: 0.3 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.4, metalness: 0.5 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.85 });
+    const blanket = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.95 });
+    // macaco dianteiro: base com berço que encaixa sob o bico e cabo longo até o mecânico da frente
+    const mkJack = (grp: THREE.Group, len: number) => {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.35), dark); base.position.y = 0.05; grp.add(base);
+      const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.18), gold); cradle.name = 'cradle'; cradle.position.y = 0.16; grp.add(cradle);
+      for (const x of [-0.24, 0.24]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), rubber); w.rotation.z = Math.PI / 2; w.position.set(x, 0.06, 0.1); grp.add(w); }
+      const handle = new THREE.Group(); handle.name = 'handle'; handle.position.set(0, 0.12, 0.1); handle.rotation.x = -0.55;
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 8), teamMat); bar.rotation.x = Math.PI / 2; bar.position.z = len / 2; handle.add(bar);
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8), dark); grip.rotation.z = Math.PI / 2; grip.position.z = len; handle.add(grip);
+      grp.add(handle);
+      grp.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    };
+    mkJack(this.jackF, 1.55); this.jackF.position.set(0, 0, 3.05); this.group.add(this.jackF);
+    mkJack(this.jackR, 1.45); this.jackR.position.set(2.4, 0, -3.6); this.jackR.rotation.y = Math.PI; this.group.add(this.jackR);
+    // pistolas pneumáticas com mangueira subindo até o pórtico
+    const gunGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.34, 10); gunGeo.rotateZ(Math.PI / 2);
+    const hoseGeo = new THREE.CylinderGeometry(0.02, 0.02, 4.9, 6);
+    WHEELS.forEach(([wx, wz]) => {
+      const sx = Math.sign(wx);
+      const gun = new THREE.Mesh(gunGeo, dark); gun.position.set(sx * 1.2, 0.36, wz); gun.castShadow = true; this.group.add(gun);
+      const hose = new THREE.Mesh(hoseGeo, rubber); hose.position.set(sx * 1.3, 2.8, wz + 0.15); hose.rotation.z = sx * 0.05; this.group.add(hose);
+      // pneu velho (aparece quando sai da roda) e jogo novo com cobertor, ao lado do mecânico
+      const o = tyreProp(rubber, this.bandMat, null); o.visible = false; this.group.add(o); this.oldT.push(o);
+      const nw = tyreProp(rubber, this.bandMat, blanket); nw.position.set(sx * 2.0, 0.36, wz - 0.85); this.group.add(nw); this.newT.push(nw);
+    });
+    // bico reserva (só aparece se a parada inclui troca de bico)
+    this.nose = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 0.9), teamMat); this.nose.visible = false; this.nose.castShadow = true; this.group.add(this.nose);
+    if (withHumans && humansReady()) this.makeCrew(look, full);
+  }
+
+  private makeCrew(look: PitTeam, full: boolean): void {
+    const add = (role: Role, wheel: number, ready: [number, number], work: [number, number], ry: number) => {
+      const h = makeHuman({ suit: look.color, accent: look.accent, kind: 'mech', seed: seedOf(look.name + role + wheel) });
+      if (!h) return;
+      h.group.position.set(ready[0], 0, ready[1]); h.group.rotation.y = ry;
+      h.play('mech_idle', { fade: 0 });
+      this.group.add(h.group);
+      this.crew.push({ h, role, wheel, ready: new THREE.Vector3(ready[0], 0, ready[1]), work: new THREE.Vector3(work[0], 0, work[1]), ry });
+    };
+    WHEELS.forEach(([wx, wz], i) => {
+      const sx = Math.sign(wx); const face = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+      // pistola (ajoelhado na roda), quem tira o pneu velho e quem põe o novo
+      add('gun', i, [sx * 1.65, wz], [sx * 1.45, wz], face);
+      add('on', i, [sx * 2.35, wz - 0.85], [sx * 1.6, wz - 0.75], face);
+      if (full) add('off', i, [sx * 2.35, wz + 0.85], [sx * 1.6, wz + 0.8], face);
+    });
+    add('jackF', 0, [0, 4.75], [0, 4.75], Math.PI);
+    add('jackR', 0, [2.4, -5.1], [0, -5.1], 0);
+    if (full) {
+      add('stab', 0, [1.75, 0.1], [1.35, 0.1], -Math.PI / 2);
+      add('stab', 1, [-1.75, 0.1], [-1.35, 0.1], Math.PI / 2);
+      add('chief', 0, [3.3, 3.6], [3.3, 3.6], -Math.PI / 2 - 0.5);
+    }
+  }
+
+  get humans(): number { return this.crew.length; }
+
+  /** Começo da parada: composto novo, troca de bico ou não, duração total. */
+  begin(compound: string, nose: boolean, T: number, owner: unknown, carWorld?: THREE.Vector3): void {
+    this.state = 'service'; this.busy = true; this.owner = owner; this.T = Math.max(1.8, T);
+    // a baia acompanha onde o carro realmente parou (o piloto para a ~1 m da marca)
+    if (carWorld && this.group.parent) {
+      const l = this.group.parent.worldToLocal(carWorld.clone());
+      this.group.position.set(THREE.MathUtils.clamp(l.x, PIT.box - 1, PIT.box + 1), 0, THREE.MathUtils.clamp(l.z, boxS(this.team) - 2, boxS(this.team) + 2));
+    }
+    this.bandMat.color.setHex(BAND[compound] ?? 0xf3c613);
+    this.nose.visible = nose; this.nose.position.set(3.2, 0.9, 3.0);
+    for (const m of this.crew) {
+      const clip: HumanClip = m.role === 'gun' || m.role === 'on' || m.role === 'off' || m.role === 'stab' ? 'mech_kneel' : 'mech_idle';
+      m.h.play(clip, { fade: 0.15 });
+    }
+    this.newT.forEach((t) => { const b = t.getObjectByName('blanket'); if (b) b.visible = false; });
+  }
+
+  /** Quadro da parada pelo tempo que falta (cronômetro da simulação). */
+  progress(remaining: number): void { this.service(this.T - remaining, this.T); }
+
+  /** Quadro da parada: t = tempo desde o começo, T = duração total (pistolas + reparo). */
+  service(t: number, T: number): void {
+    if (this.state !== 'service') return;
+    const up = smooth(t / 0.35), down = smooth((T - t) / 0.35);
+    this.lift = LIFT * Math.min(up, down);
+    // macaco traseiro entra atrás do carro já parado; os dois cabos descem para levantar
+    this.jackR.position.x = 2.4 * (1 - smooth(t / 0.25));
+    for (const j of [this.jackF, this.jackR]) {
+      const h = j.getObjectByName('handle')!; const c = j.getObjectByName('cradle')!;
+      h.rotation.x = -(0.55 - 0.45 * (this.lift / LIFT)); // o mecânico puxa o cabo para baixo e o berço sobe
+      c.position.y = 0.16 + this.lift;
+    }
+    // pneus: o velho sai (0,35–0,9 s), o novo entra (0,8–1,6 s); tempos esticam junto com T
+    const k = Math.max(1, (T - 0.6) / 1.9);
+    const tOff = (t - 0.35) / (0.55 * k), tOn = (t - 0.8 * k) / (0.8 * k);
+    this.wheelOff = tOff > 0 && tOn < 1;
+    WHEELS.forEach(([wx, wz], i) => {
+      const sx = Math.sign(wx);
+      const o = this.oldT[i];
+      o.visible = tOff > 0;
+      const a = smooth(tOff);
+      o.position.set(sx * (0.8 + 1.0 * a), 0.36 + this.lift * (1 - a), wz + 0.8 * a);
+      const nw = this.newT[i]; const b = smooth(tOn);
+      nw.visible = tOn < 1;
+      nw.position.set(sx * (2.0 - 1.2 * b), 0.36 + this.lift * b, wz - 0.85 * (1 - b));
+    });
+    // gente: troca de lugar para a posição de trabalho
+    for (const m of this.crew) m.h.group.position.lerpVectors(m.ready, m.work, smooth(t / 0.3));
+    if (this.nose.visible) {
+      const c = smooth((t - 0.6) / Math.max(1, T - 2));
+      this.nose.position.set(3.2 * (1 - c), 0.9 - 0.65 * c, 3.0 - 0.4 * c);
+      if (c >= 1) this.nose.visible = false;
+    }
+  }
+
+  /** Carro liberado: macacos embaixo, equipe de pé, pneus velhos no chão. */
+  release(): void {
+    if (this.state !== 'service') return;
+    this.state = 'done'; this.doneT = 0; this.lift = 0; this.wheelOff = false; this.owner = null;
+    this.jackR.position.x = 0;
+    // o macaco da frente sai da frente do carro (o carro arranca por cima da marca)
+    this.jackF.position.x = 2.3;
+    for (const j of [this.jackF, this.jackR]) { j.getObjectByName('handle')!.rotation.x = -0.55; j.getObjectByName('cradle')!.position.y = 0.16; }
+    for (const m of this.crew) {
+      if (m.role === 'jackF') m.h.group.position.set(2.7, 0, 4.75);
+      m.h.play(m.role === 'chief' ? 'mech_clap' : 'mech_idle', { fade: 0.3 });
+    }
+    WHEELS.forEach((_, i) => { this.newT[i].visible = false; this.oldT[i].position.y = 0.36; });
+  }
+
+  update(dt: number, camPos: THREE.Vector3): void {
+    if (this.state === 'done') {
+      this.doneT += dt;
+      // volta à formação de espera com pneus novos (com cobertor) para a próxima parada
+      if (this.doneT > 6) {
+        this.state = 'ready'; this.busy = false;
+        this.jackR.position.x = 2.4;
+        for (const m of this.crew) { m.h.group.position.copy(m.ready); m.h.play('mech_idle', { fade: 0.3 }); }
+        WHEELS.forEach(([wx, wz], i) => {
+          const sx = Math.sign(wx); this.oldT[i].visible = false;
+          const nw = this.newT[i]; nw.visible = true; nw.position.set(sx * 2.0, 0.36, wz - 0.85);
+          const b = nw.getObjectByName('blanket'); if (b) b.visible = true;
+        });
+        this.jackF.position.x = 0;
+        for (const j of [this.jackF, this.jackR]) { j.getObjectByName('handle')!.rotation.x = -0.55; j.getObjectByName('cradle')!.position.y = 0.16; }
+      }
+    }
+    if (!this.crew.length) return;
+    const p = this.group.getWorldPosition(new THREE.Vector3());
+    const d2 = p.distanceToSquared(camPos);
+    const vis = d2 < 75 * 75;
+    for (const m of this.crew) {
+      m.h.group.visible = vis;
+      if (!vis) continue;
+      m.h.setDetail(d2 < 18 * 18);
+      m.h.update(dt);
+    }
+  }
+
+  dispose(): void {
+    this.crew.forEach((m) => m.h.dispose());
+    this.group.removeFromParent();
+  }
+}

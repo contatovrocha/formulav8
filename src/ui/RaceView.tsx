@@ -219,6 +219,13 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
               <span className="fuel-mode">{tel.fuel.limp ? 'LIMP' : tel.fuel.mode}</span>
             </button>
           )}
+          {tel.parts && (
+            <div className="parts-hud" title="Integridade: asa dianteira, suspensão, assoalho, unidade de potência">
+              {([['ASA', tel.parts.wing], ['SUSP', tel.parts.susp], ['ASSO', tel.parts.floor], ['MOTOR', tel.parts.pu]] as [string, number][]).map(([k, v]) => (
+                <span key={k} className="part-row"><b>{k}</b><span className="fuel-bar"><i style={{ width: `${Math.round(v * 100)}%`, background: v > 0.6 ? '#2fb36a' : v > 0.3 ? '#e8a11c' : '#e2352b' }} /></span></span>
+              ))}
+            </div>
+          )}
           {tel.pit && tel.phase === 'racing' && !tel.pit.auto && (
             <button className={`pit-btn${tel.pit.req ? ' on' : ''}`} title="Pedir pit stop nesta volta (tecla B)" onClick={() => raceRef.current?.togglePit()}>
               {tel.pit.req ? 'BOX ✓' : 'BOX'}{tel.pit.stops > 0 && <small>{tel.pit.stops}×</small>}
@@ -238,7 +245,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
           </div>
         </div>
       )}
-      {tel?.pit?.msg && !inIntro && <div className={`pit-msg${tel.pit.msg === 'CONTROLE ATIVO' ? ' go' : ''}`}>{tel.pit.msg}{tel.pit.service !== null && <em>{tel.pit.service.toFixed(1)} s</em>}</div>}
+      {tel?.pit?.msg && !inIntro && <div className={`pit-msg${tel.pit.msg.startsWith('CONTROLE ATIVO') ? ' go' : tel.pit.msg.startsWith('PREPARE') ? ' warn' : ''}`}>{tel.pit.msg}{tel.pit.service !== null && <em>{tel.pit.service.toFixed(1)} s</em>}</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}

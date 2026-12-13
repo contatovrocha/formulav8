@@ -63,7 +63,7 @@ export function mergeStaticByMaterial(root: THREE.Object3D): void {
     const m = new THREE.Matrix4();
     const parts = list.map((o) => {
       const c = new THREE.BufferGeometry();
-      for (const n of ['position', 'normal', 'uv']) c.setAttribute(n, o.geometry.attributes[n]);
+      for (const n of ['position', 'normal', 'uv']) c.setAttribute(n, o.geometry.attributes[n].clone()); // cópia: geometria pode ser compartilhada
       c.setIndex(o.geometry.index);
       return c.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
     });

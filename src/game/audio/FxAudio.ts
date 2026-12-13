@@ -195,6 +195,18 @@ export class FxAudio {
     return true;
   }
 
+  /** Bipe duplo do painel (fim do piloto automático do pit: o piloto assume o acelerador). */
+  beep(times = 2): void {
+    if (this.volume <= 0) return;
+    const t0 = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < times; i++) {
+      const at = t0 + i * 0.16;
+      const o = this.ctx.createOscillator(); o.type = 'square'; o.frequency.value = 1760;
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.16, at + 0.006); g.gain.setValueAtTime(0.16, at + 0.09); g.gain.linearRampToValueAtTime(0.0001, at + 0.11);
+      o.connect(g).connect(this.out); o.start(at); o.stop(at + 0.12);
+    }
+  }
+
   get busy(): boolean { return this.speaking; }
 
   setVolume(v: number): void { this.volume = v; this.out.gain.setTargetAtTime(v * 0.7, this.ctx.currentTime, 0.1); }
