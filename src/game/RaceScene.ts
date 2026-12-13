@@ -326,6 +326,8 @@ export class RaceScene {
   private pitStops = 0;
   private pitMsg: { text: string; until: number } | null = null;
   private handoffWarned = false;
+  /** classificação: saída da garagem já começou */
+  private garageStart = false;
   /** temperatura da água/óleo da unidade de potência (°C) */
   private puTemp = 95;
   private puWarned = false;
@@ -1271,6 +1273,10 @@ export class RaceScene {
       dist = -(16 + slot * 8); lateral = slot % 2 === 0 ? 2.8 : -2.8;
     } else if (this.session.kind === 'practice') {
       dist = -20; lateral = 2.8;
+    } else if (this.session.kind === 'quali') {
+      // classificação: o carro sai da garagem da equipe, desce o pit lane e entra na pista pela saída
+      // do box (antes nascia no meio da pista e os carros em volta rápida batiam nele)
+      dist = boxS((this.session.playerTeam ?? 0) % PIT.teams); lateral = PIT.box;
     }
     const p = this.samplePose(dist, lateral);
     this.state = { x: p.x, z: p.z, heading: p.heading, speed: 0, steer: 0, rpm: 4000, gear: 0, distance: 0 };
@@ -1335,6 +1341,12 @@ export class RaceScene {
       this.pitTo = this.pitSuggestion();
       this.say('boxmanual', `Entrou no box. ${this.tyreLabel(this.pitTo)[0].toUpperCase() + this.tyreLabel(this.pitTo).slice(1)} pronto.`, true);
       this.startPlayerPit();
+    }
+    if (this.session.kind === 'quali' && !this.garageStart) {
+      this.garageStart = true;
+      this.startPlayerPit();
+      this.pitPilot!.pit = { box: boxS((this.session.playerTeam ?? 0) % PIT.teams), service: 0, served: true, stopped: true };
+      this.pitMsg = { text: 'SAINDO DOS BOXES · PILOTO AUTOMÁTICO', until: Infinity };
     }
     const pilot = this.pitPilot?.pit ? this.pitPilot : null;
     const inLane = !!pilot && inPitRange(ps);
@@ -2494,11 +2506,11 @@ export class RaceScene {
     const car = this.car.group.position;
     let pos: THREE.Vector3; let look: THREE.Vector3;
     const sb = boxS((this.session.playerTeam ?? 0) % PIT.teams);
-    if (!pit.served && (pit.stopped || ps > sb - 28)) {
+    if ((!pit.served && (pit.stopped || ps > sb - 28)) || (this.session.kind === 'quali' && ps < sb + 10)) {
       // chegada e parada: câmera baixa do lado da fast lane, de frente-quarto — equipe, macacos e garagem ao fundo
       pos = at(sb + 6.2, PIT.lane - 0.8, 1.75).clone();
       look = at(sb - 0.6, PIT.box + 0.6, 0.55).clone();
-      if (!pit.stopped) look.lerp(car, 0.45);
+      if (!pit.stopped || pit.served) look.lerp(car, 0.45);
       this.pitFov = 52;
     } else if (!pit.served) {
       pos = at(ps - 15, PIT.wall + 1.5, 7.5).clone(); look = car.clone(); this.pitFov = 50; // alto, sobre o muro dos boxes (~35° de cima)
