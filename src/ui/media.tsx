@@ -57,11 +57,11 @@ export const SPONSORS: { id: string; name: string; role: string; text: string[];
       'No grid, patrocina a E-COMMERCE MILLION Motorsport, de preto e dourado, com o carro EM-26.'],
     where: 'Laterais dos carros, placas da pista e a equipe E-COMMERCE MILLION Motorsport.' },
   { id: 'hallschool', name: 'Hall School', role: 'Patrocinadora oficial',
-    text: ['A Hall School é uma escola parceira da Formula V8, voltada a ensinar e formar gente nova para o mercado.',
+    text: ['A Hall School é uma escola para adolescentes e jovens com o conceito de tecnologia e inteligência artificial: aprender criando com as ferramentas do futuro.',
       'No grid, dá nome à HALL SCHOOL Racing, de azul-claro e branco, com o carro HS-03.'],
     where: 'Placas da pista e a equipe HALL SCHOOL Racing.' },
   { id: 'clubedoroi', name: 'Clube do RØI', role: 'Patrocinadora oficial',
-    text: ['O Clube do RØI é uma comunidade de negócios focada em retorno sobre investimento: medir, ajustar e fazer cada real voltar maior.',
+    text: ['O Clube do RØI é um clube fechado de empresários que atua no Brasil para fomentar o empresariado brasileiro.',
       'No grid, dá nome à CLUBE DO RØI Works, de preto e amarelo, com o carro R-Ø1.'],
     where: 'Placas da pista e a equipe CLUBE DO RØI Works.' },
 ];
