@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './ui/App';
 import { MusicPlayer } from './ui/MusicPlayer';
 import './ui/styles.css';
+import './ui/screens.css';
 import { prefetchRace } from './game/prefetch';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
