@@ -1356,6 +1356,8 @@ export class RaceScene {
       const along = ((this.along - this.track.samples[this.track.startIndex].dist) % this.track.length + this.track.length) % this.track.length;
       input = pilot.driveFor({ ...this.state }, pi, along, q.lateral, dt);
     }
+    // freio tem prioridade sobre o acelerador (corte de torque): som, combustível e HUD seguem o mesmo
+    if (input.brake > 0.05 && input.throttle > 0) input = { ...input, throttle: 0 };
     this.braking = input.brake > 0;
     this.throttle = input.throttle;
     // o volante gira primeiro (τ = 0,04 s); o bico e o chassi respondem depois pela física/suspensão
@@ -2199,7 +2201,9 @@ export class RaceScene {
     // ζ 0,7 e o tecla-solta-tecla do volante fazia o carro gingar como se fosse leve. Agora rola
     // pouco e o amortecimento é crítico (ζ 1: assenta sem voltar)
     const rollT = THREE.MathUtils.clamp(lat * 0.0003 * arb, -0.016, 0.016);
-    const pitchT = THREE.MathUtils.clamp(-accel * 0.0005, -0.008, 1.4 * Math.PI / 180);
+    // freada (13/12, Victor): o bico deita e a traseira sobe já a partir de ~3 g e fica assim até o fim
+    // da freada (antes só chegava a 1,4° no começo, a 6 g, e caía para 0,5° no meio da freada)
+    const pitchT = THREE.MathUtils.clamp(-accel * 0.0009, -0.008, 1.6 * Math.PI / 180);
     const wB = 2 * Math.PI * 2.6, zB = 1.0;
     // integra em passos de ≤ 1/240 s: com o quadro lento (dt grande) o Euler explícito explodia e o
     // carro "capotava" sem parar na tela (rolagem/arfagem → ±∞), principalmente na saída do box
