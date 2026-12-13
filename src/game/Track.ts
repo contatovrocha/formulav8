@@ -185,12 +185,19 @@ export class Track {
   /** Altura do terreno em (x, z): acompanha a pista perto dela e volta ao nível 0 longe. */
   heightAt(x: number, z: number): number {
     if (!this.hasElevation) return 0;
-    let best = Infinity; let y = 0;
-    for (let i = 0; i < this.samples.length; i += 4) {
+    let best = Infinity; let y = 0; let bi = 0;
+    const n = this.samples.length;
+    for (let i = 0; i < n; i += 4) {
       const q = this.samples[i].pos; const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (d < best) { best = d; y = q.y; bi = i; }
+    }
+    // refina na vizinhança (rampas de até ~20%: o terreno não pode furar o asfalto entre amostras)
+    for (let k = -4; k <= 4; k++) {
+      const q = this.samples[(bi + k + n) % n].pos; const d = (q.x - x) ** 2 + (q.z - z) ** 2;
       if (d < best) { best = d; y = q.y; }
     }
-    return y * (1 - THREE.MathUtils.smoothstep(Math.sqrt(best), 40, 320));
+    const dist = Math.sqrt(best);
+    return y * (1 - THREE.MathUtils.smoothstep(dist, 40, 320)) - 0.35 * (1 - THREE.MathUtils.smoothstep(dist, 12, 30));
   }
 
   get hasElevation(): boolean { return this.samples.some((q) => q.pos.y !== 0); }
@@ -376,8 +383,8 @@ export class Track {
     const fenceTex = fenceTexture(); fenceTex.repeat.set(1, 2);
     const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 });
     if (!this.lite) {
-      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, notPit));
-      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat));
+      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => notPit(s) && !s.tunnel));
+      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => !s.tunnel));
     }
 
     if (this.samples.some((q) => q.tunnel)) this.buildTunnel();
