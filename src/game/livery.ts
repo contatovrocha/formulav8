@@ -138,14 +138,55 @@ export function liveryPaint(m: THREE.MeshPhysicalMaterial, o: { accent: THREE.Co
 }
 
 /** Carbono da carroceria do EVO-26 com as marcas nas asas (atrás, só no plano de cima da asa). */
+/**
+ * Trama de carbono 2x2 twill feita no Blender (tools/blender/aaa_ultrareal.py → carbon_twill.webp:
+ * R = tom do feixe, G = rugosidade 0.18–0.32, B = altura). Projeção triplanar no referencial do
+ * carro: aparece também nas peças do .glb que não têm UV (asas, braços, assoalho) e nos rivais.
+ */
+let twillTex: THREE.Texture | null = null;
+function twill(): THREE.Texture {
+  if (!twillTex) {
+    twillTex = new THREE.TextureLoader().load('./textures/carbon_twill.webp');
+    twillTex.wrapS = twillTex.wrapT = THREE.RepeatWrapping;
+    twillTex.anisotropy = 8; twillTex.colorSpace = THREE.NoColorSpace; twillTex.userData.shared = true;
+  }
+  return twillTex;
+}
+const TWILL_TILE = 0.05; // m por tile de 16 feixes (feixe de ~3 mm)
+const TWILL_DECL = /* glsl */`uniform sampler2D uTwill;
+  vec4 twillSample(vec3 p, vec3 n) {
+    vec3 w = pow(abs(normalize(n)), vec3(4.0)); w /= (w.x + w.y + w.z);
+    p /= ${TWILL_TILE.toFixed(3)};
+    return texture2D(uTwill, p.zy) * w.x + texture2D(uTwill, p.xz) * w.y + texture2D(uTwill, p.xy) * w.z;
+  }`;
+const TWILL_ALBEDO = /* glsl */`
+  vec4 tw = twillSample(vCarPos, vCarNrm);
+  diffuseColor.rgb *= 0.7 + 0.6 * tw.r;`;
+const TWILL_ROUGH = /* glsl */`#include <roughnessmap_fragment>
+  roughnessFactor = clamp(roughnessFactor * (0.6 + 1.6 * tw.g), 0.04, 1.0);`;
+// relevo do feixe: gradiente da altura na tela (sem tangente/UV), como o perturbNormalArb do three
+const TWILL_NORMAL = /* glsl */`#include <normal_fragment_maps>
+  {
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+    float hh = tw.b * 0.0012;
+    float dhx = dFdx(hh), dhy = dFdy(hh);
+    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+    float det = dot(sx, r1);
+    vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+    normal = normalize(abs(det) * normal - grad);
+  }`;
+
 export function liveryCarbon(m: THREE.MeshStandardMaterial, o: { number: number; decals: Decal[] }): void {
   const tex = decalMap(o.decals, o.number);
+  const tw = twill();
   m.onBeforeCompile = function (this: THREE.Material, sh) {
-    sh.uniforms.uLivery = { value: tex }; sh.uniforms.uRest = rest(this);
+    sh.uniforms.uLivery = { value: tex }; sh.uniforms.uRest = rest(this); sh.uniforms.uTwill = { value: tw };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${VERT_DECL}`).replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG_DECL}\n#define LIVERY_MINY (vCarPos.z < -2.0 ? 0.78 : 0.0)`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAG_DECAL}`);
+      .replace('#include <common>', `#include <common>\n${FRAG_DECL}\n${TWILL_DECL}\n#define LIVERY_MINY (vCarPos.z < -2.0 ? 0.78 : 0.0)`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${TWILL_ALBEDO}\n${FRAG_DECAL}`)
+      .replace('#include <roughnessmap_fragment>', TWILL_ROUGH)
+      .replace('#include <normal_fragment_maps>', TWILL_NORMAL);
   };
-  m.customProgramCacheKey = () => 'livery-carbon';
+  m.customProgramCacheKey = () => 'livery-carbon-twill';
 }

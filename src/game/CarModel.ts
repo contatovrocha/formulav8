@@ -626,6 +626,9 @@ export class CarModel {
     };
     const livCarbon = (rest?: THREE.Matrix4) => {
       const m = this.mat(carbon.clone()); if (rest) m.userData.rest = rest;
+      // a trama 2x2 do Blender entra triplanar no shader: o mapa por UV sumiria nas peças sem UV
+      // (no .glb só o bico tem UV) e virava um texel preto chapado
+      m.map = null; m.normalMap = null; m.color.set(0x0e0f11);
       liveryCarbon(m, { number: look.number, decals: dec.carbon }); return m;
     };
     const bodyPaint = livPaint(); const bodyCarbon = livCarbon();
