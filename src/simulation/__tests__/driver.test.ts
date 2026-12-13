@@ -26,7 +26,7 @@ function soloLap(lay: Layout, teamGap: number, driverGap = 0, difficulty = 0) {
 describe('rivais físicos (AIDriver)', () => {
   it('a linha de curvatura mínima fica dentro da pista', () => {
     const { path } = ready('porto');
-    expect(Math.max(...path.line.map(Math.abs))).toBeLessThanOrEqual(path.halfWidth - 1.3 + 1e-9);
+    expect(Math.max(...path.line.map((l, i) => Math.abs(l) - (path.hw[i] - 1.3)))).toBeLessThanOrEqual(1e-9);
   });
 
   it.each(LAYOUT_LIST)('%s: dá a volta no limite sem sair da pista', (lay) => {
@@ -37,9 +37,10 @@ describe('rivais físicos (AIDriver)', () => {
   });
 
   it('diferença de equipe e de piloto vira diferença de volta parecida com a dos dados de 2026', () => {
-    const base = soloLap('vale', 0).lap;
-    for (const g of [1.88, 4.1]) expect(Math.abs((soloLap('vale', g).lap / base - 1) * 100 - g)).toBeLessThan(0.6);
-    expect(Math.abs((soloLap('vale', 0, 0.5).lap / base - 1) * 100 - 0.5)).toBeLessThan(0.25);
+    // calibrado num circuito misto (lago); nos traçados extremos (Monza/Mônaco) a diferença muda como na F1 real
+    const base = soloLap('lago', 0).lap;
+    for (const g of [1.88, 4.1]) expect(Math.abs((soloLap('lago', g).lap / base - 1) * 100 - g)).toBeLessThan(0.6);
+    expect(Math.abs((soloLap('lago', 0, 0.5).lap / base - 1) * 100 - 0.5)).toBeLessThan(0.25);
   });
 
   it('largada com grid cheio: todos completam a corrida, poucos saem da pista', () => {

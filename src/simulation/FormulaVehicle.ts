@@ -1,6 +1,6 @@
 import type { DriverInput, SurfaceEnv, VehicleModel, VehicleState } from './types';
 import { EVO26 } from './params';
-import { lateralLeft, magic, peakSlip } from './tyre';
+import { lateralLeft, peakSlip, slip3, slipZone } from './tyre';
 import type { TyreSet } from './tyres';
 
 /**
@@ -21,7 +21,7 @@ const ROLLING = V.rolling;
 const GEAR_TOP = V.gearTop;
 const REDLINE = V.redline;
 /** Velocidade final (m/s) em 8ª, limitada pelo arrasto/relação final. Os bots usam o mesmo valor. */
-export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~332 km/h a ~11.600 rpm: abaixo do corte, sem engasgar o som
+export const V_LIMIT = GEAR_TOP[8] * 0.97; // ~346 km/h a ~11.600 rpm (só no vácuo; sozinho o arrasto segura em ~335): abaixo do corte, sem engasgar o som
 /** Potência por massa (W/kg = m²/s³), compartilhada com o perfil de velocidade dos bots. */
 export const POWER_PER_KG = POWER / MASS;
 
@@ -67,6 +67,11 @@ const A_CG = WHEELBASE * (1 - CH.frontWeight); // centro de massa → eixo diant
 const B_CG = WHEELBASE * CH.frontWeight;       // centro de massa → eixo traseiro (m)
 const PEAK_F = peakSlip(TY.front);
 const PEAK_R = peakSlip(TY.rear);
+/** limite da zona de aderência (13°): acima disso o carro escapa e o amortecimento lateral não age */
+const SLIP_LIMIT_RAD = 13 * Math.PI / 180;
+/** amortecimento lateral (1/s por "g" de carga vertical) e fração convertida em velocidade à frente */
+export const LAT_DAMP = 0.35;
+const LAT_TO_FWD = 0.5;
 const SUB_DT = 1 / 500; // passo interno de 2 ms (estável com a inércia real de giro)
 
 /**
@@ -127,8 +132,10 @@ export class FormulaVehicle implements VehicleModel {
     const down = MASS * this.downforceK * (env.downMul ?? 1) * vx * vx; // força aerodinâmica: não depende do peso
     const transfer = (M * this.ax * CH.cgHeight) / WHEELBASE; // + acelerando (traseira carrega)
     const g = env.gravity ?? G;
-    const fz0F = M * g * B_CG / WHEELBASE + down * CH.aeroBalance;
-    const fz0R = M * g * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
+    // carga vertical: F_z = m·g⊥ + ½ρC_L·A·v², com g⊥ = g·cosθ·(1 + compressão do relevo) (gravity3d.ts)
+    const gPerp = g * (env.slopeCos ?? 1) * (1 + (env.compression ?? 0));
+    const fz0F = M * gPerp * B_CG / WHEELBASE + down * CH.aeroBalance;
+    const fz0R = M * gPerp * A_CG / WHEELBASE + down * (1 - CH.aeroBalance);
     const fzF = Math.max(0.15 * fz0F, fz0F - transfer);
     const fzR = Math.max(0.15 * fz0R, fz0R + transfer);
     // sensibilidade à carga: o eixo que ganha carga não ganha aderência na mesma proporção
@@ -152,7 +159,9 @@ export class FormulaVehicle implements VehicleModel {
     // volante com peso: em alta o piloto gira mais devagar (~0,25 s até o batente), o carro entra na
     // curva redondo em vez de dar um tranco de giro; devagar segue rápido para manobrar
     const heavy = clamp((absV - 20) / 40, 0, 1);
-    const rate = (input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1) * (1 - 0.45 * heavy);
+    // no limite (deriva 7–13°) o volante pesa: o piloto gira ~25% mais devagar
+    const limitZone = Math.max(slipZone(s.alphaF ?? 0), slipZone(s.alphaR ?? 0)) >= 1 ? 0.75 : 1;
+    const rate = (input.steering === 0 ? 5 * geomSteer + 0.1 : 4.5 * geomSteer + 0.1) * (1 - 0.45 * heavy) * limitZone;
     const steer = clamp(s.steer + clamp(target - s.steer, -rate * dt, rate * dt), -0.5, 0.5);
 
     let x = s.x; let z = s.z; let heading = s.heading;
@@ -172,8 +181,8 @@ export class FormulaVehicle implements VehicleModel {
       // devagar (< ~3 m/s) o carro rola como bicicleta: a deriva calculada com u ≈ 0,5 m/s é ruído
       // e virava força lateral enorme + corte do controle de tração, que travava o carro parado com o
       // volante virado (ex.: saindo do muro). As forças laterais entram junto com a dinâmica
-      let fyF = dF * magic(alphaF, TY.front) * dyn;
-      let fyR = dR * magic(alphaR, TY.rear) * dyn;
+      let fyF = dF * slip3(alphaF, TY.front, PEAK_F) * dyn;
+      let fyR = dR * slip3(alphaR, TY.rear, PEAK_R) * dyn;
       // ABS com prioridade lateral (como o piloto modulando o pedal na entrada de curva): o freio
       // dianteiro usa só o que sobra do círculo de atrito depois da força de curva pedida; em linha
       // reta (fyF ≈ 0) freia tudo. Sem isso, freio + volante no teclado = carro reto pela tangente
@@ -221,6 +230,16 @@ export class FormulaVehicle implements VehicleModel {
       this.ax = dvx - vy * r;
       vx = Math.max(0, vx + dvx * dt);
       vy += dvy * dt * dyn; r += dr * dt * dyn;
+      // amortecimento lateral progressivo (fim do "efeito sabão"): com o pneu na zona de aderência
+      // (≤ 13°), a velocidade lateral residual morre na proporção da carga vertical F_z e a parte que
+      // some vira velocidade para a frente, na direção do bico (o pneu carregado "puxa" o carro)
+      if (vx > 3 && Math.abs(alphaR) < SLIP_LIMIT_RAD && Math.abs(alphaF) < SLIP_LIMIT_RAD) {
+        const load = (fzF + fzR) / (M * g);
+        const vy1 = vy * Math.exp(-LAT_DAMP * load * dt);
+        const gain = vy * vy - vy1 * vy1;
+        vx = Math.sqrt(vx * vx + LAT_TO_FWD * gain);
+        vy = vy1;
+      }
       // assistência de estabilidade (jogo de teclado): o giro do carro não passa ~15% do que a
       // aderência total sustenta (r = a_lat / v); sem isso, digital no talo roda o carro na grama
       const rLim = ((dF + dR) / M / Math.max(vx, 3)) * 1.15;
@@ -255,6 +274,7 @@ export class FormulaVehicle implements VehicleModel {
       distance: s.distance + vx * dt,
       distanceRear: (s.distanceRear ?? s.distance) + vx * (1 + kappa) * dt + (vx < 1 && kappa > 0.2 ? 6 * kappa * dt : 0),
       slip: Math.min(1, slip), vy, yawRate: r, wheelSlip: kappa, alphaF, alphaR,
+      slipZone: Math.max(slipZone(alphaF), slipZone(alphaR)),
     };
   }
 }

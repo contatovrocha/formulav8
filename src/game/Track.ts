@@ -6,6 +6,7 @@ import { applyPbr } from './visual';
 import { BRANDS, boardTexture, brandTexture, sponsorBanner } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
+import { applyWidthAndWalls, layoutProfile, type ProfilePoint } from '../simulation/track/layoutProfile';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import { PIT, boxS, inLimiter, pitLaneLat, pitRel, pitWallRange } from '../simulation/pitLane';
 import {
@@ -28,6 +29,10 @@ export interface TrackSample {
   corner: boolean;
   wallL: number;
   wallR: number;
+  /** meia-largura do asfalto aqui (m): cada circuito tem a sua (rua 4,75–5,5; autódromo 6–7) */
+  hw: number;
+  /** trecho dentro de túnel */
+  tunnel: boolean;
 }
 
 export interface TrackQuery {
@@ -48,7 +53,7 @@ const SPACING = 2;
 export const GARAGE_DEPTH = 10;
 export const GARAGE_HEIGHT = 4.6;
 /** Amplitude do relevo (m) por traçado; os demais são planos. */
-const ELEVATION: Record<string, number> = { serra: 9, costa: 6, lago: 5 };
+const ELEVATION: Record<string, number> = { lago: 5 }; // os circuitos desenhados (vale, costa, serra, planicie) têm relevo próprio
 
 export class Track {
   readonly samples: TrackSample[] = [];
@@ -76,6 +81,7 @@ export class Track {
   }
 
   readonly theme: ThemeId;
+  private readonly profile: ((frac: number) => ProfilePoint) | null;
   private grade = new Float32Array(0);
   private vcurv = new Float32Array(0);
 
@@ -93,7 +99,7 @@ export class Track {
       const tan = next.clone().sub(prev).normalize();
       this.samples.push({
         pos: pts[i], tan, left: new THREE.Vector3(tan.z, 0, -tan.x), dist: i * step,
-        curv: 0, corner: false, wallL: WALL_OFFSET, wallR: WALL_OFFSET,
+        curv: 0, corner: false, wallL: WALL_OFFSET, wallR: WALL_OFFSET, hw: HALF_WIDTH, tunnel: false,
       });
     }
     // curvatura assinada, suavizada
@@ -122,9 +128,16 @@ export class Track {
         if (c > 0) wl = Math.min(wl, 0.85 / c);
         if (c < 0) wr = Math.min(wr, 0.85 / -c);
       }
-      this.samples[i].wallL = Math.max(HALF_WIDTH + KERB_WIDTH + 2, wl);
-      this.samples[i].wallR = Math.max(HALF_WIDTH + KERB_WIDTH + 2, wr);
+      this.samples[i].wallL = wl;
+      this.samples[i].wallR = wr;
     }
+    // largura própria do circuito, guard-rail colado nas ruas e túnel (perfil desenhado)
+    this.profile = layoutProfile(layout);
+    const prof = this.profile;
+    const at = (i: number): ProfilePoint => (prof ? prof(i / n) : { y: 0, width: HALF_WIDTH * 2, wall: 0, tunnel: false });
+    const hw: number[] = new Array(n);
+    applyWidthAndWalls(n, at, KERB_WIDTH, HALF_WIDTH, this.samples, hw);
+    for (let i = 0; i < n; i++) { this.samples[i].hw = hw[i]; this.samples[i].tunnel = at(i).tunnel; }
 
     this.startIndex = Math.round(60 / step);
     this.buildElevation(layout, step);
@@ -139,13 +152,15 @@ export class Track {
     const amp = ELEVATION[layout] ?? 0;
     const n = this.samples.length; const L = this.length;
     this.grade = new Float32Array(n); this.vcurv = new Float32Array(n);
-    if (!amp) return;
+    const prof = this.profile;
+    if (!amp && !prof) return;
     const sd = this.samples[this.startIndex].dist;
     const ph = layout.length * 1.7;
     const h = this.samples.map((q) => {
       let rel = q.dist - sd; rel -= Math.round(rel / L) * L; // -L/2..L/2 em relação à largada
             const win = rel > -260 && rel < 140 ? 0 : rel >= 140 ? THREE.MathUtils.smoothstep(rel, 140, 380) : 1 - THREE.MathUtils.smoothstep(rel, -480, -260);
       const u = (q.dist / L) * Math.PI * 2;
+      if (prof) return prof(q.dist / L).y; // relevo desenhado (Interlagos/Mônaco/Spa/Monza): reta dos boxes plana
       return amp * (0.62 * Math.sin(u + ph) + 0.38 * Math.sin(2 * u + ph * 1.3) + 0.18 * Math.sin(3 * u + ph * 0.7)) * win;
     });
     // suaviza e grava
@@ -170,12 +185,19 @@ export class Track {
   /** Altura do terreno em (x, z): acompanha a pista perto dela e volta ao nível 0 longe. */
   heightAt(x: number, z: number): number {
     if (!this.hasElevation) return 0;
-    let best = Infinity; let y = 0;
-    for (let i = 0; i < this.samples.length; i += 4) {
+    let best = Infinity; let y = 0; let bi = 0;
+    const n = this.samples.length;
+    for (let i = 0; i < n; i += 4) {
       const q = this.samples[i].pos; const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (d < best) { best = d; y = q.y; bi = i; }
+    }
+    // refina na vizinhança (rampas de até ~20%: o terreno não pode furar o asfalto entre amostras)
+    for (let k = -4; k <= 4; k++) {
+      const q = this.samples[(bi + k + n) % n].pos; const d = (q.x - x) ** 2 + (q.z - z) ** 2;
       if (d < best) { best = d; y = q.y; }
     }
-    return y * (1 - THREE.MathUtils.smoothstep(Math.sqrt(best), 40, 320));
+    const dist = Math.sqrt(best);
+    return y * (1 - THREE.MathUtils.smoothstep(dist, 40, 320)) - 0.35 * (1 - THREE.MathUtils.smoothstep(dist, 12, 30));
   }
 
   get hasElevation(): boolean { return this.samples.some((q) => q.pos.y !== 0); }
@@ -271,7 +293,7 @@ export class Track {
       const s = this.samples[i]; const t = this.samples[(i + 1) % n];
       if (!s.corner || !t.corner) continue;
       const stripe = Math.floor(s.dist / 2.5) % 2 === 0 ? red : white;
-      const ring = (q: TrackSample) => prof.map(([o, hgt]) => { const p = q.pos.clone().addScaledVector(q.left, side * (HALF_WIDTH + o)); p.y = q.pos.y + hgt; return p; });
+      const ring = (q: TrackSample) => prof.map(([o, hgt]) => { const p = q.pos.clone().addScaledVector(q.left, side * (q.hw + o)); p.y = q.pos.y + hgt; return p; });
       const A = ring(s), B = ring(t);
       for (let k = 0; k < prof.length - 1; k++) {
         const quad = [A[k], A[k + 1], B[k], A[k + 1], B[k + 1], B[k]];
@@ -321,30 +343,30 @@ export class Track {
     applyReal(asphaltMat, { name: 'asphalt', repeat: [6, 2.5], rough: !this.wet, normalScale: this.wet ? 0.35 : 1.1, macro: true, detail: true, tint: this.wet ? 0x5a6068 : new THREE.Color(5.5, 6.0, 5.95) }); // a foto do Poly Haven é marrom (66/59/53): tinta que neutraliza para o cinza claro de pista em uso (referência onboard de Monza)
     if (!this.wet) asphaltMat.roughness = 0.96; // asfalto seco: brilho rasante do céu contido (lavava a pista de leite)
     if (this.wet) { asphaltMat.color.setHex(0x2a2e33); asphaltMat.roughness = 0.24; asphaltMat.envMapIntensity = 0.5; asphaltMat.normalScale.set(0.35, 0.35); }
-    this.group.add(this.ribbon(() => -HALF_WIDTH - 0.2, () => HALF_WIDTH + 0.2, 0.02, 1 / 6, asphaltMat));
+    this.group.add(this.ribbon((q) => -q.hw - 0.2, (q) => q.hw + 0.2, 0.02, 1 / 6, asphaltMat));
     // borracha na trajetória ideal (mais escura e lisa, como numa pista em uso)
     const line = racingLine(this.samples.map((q) => q.curv), { ...DEFAULT_LINE, halfWidth: HALF_WIDTH - 1.6 });
     const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), transparent: true, opacity: this.wet ? 1 : 0.55, depthWrite: false, roughness: this.wet ? 0.1 : 0.55, ...off(1.5) });
     const lineAt = new Map(this.samples.map((q, i) => [q, line[i]] as const));
-    this.group.add(this.ribbon((q) => lineAt.get(q)! - 1.3, (q) => lineAt.get(q)! + 1.3, 0.025, 1 / 20, rubber));
+    this.group.add(this.ribbon((q) => Math.max(-q.hw, Math.min(q.hw - 2.6, lineAt.get(q)! * (q.hw - 1.6) / (HALF_WIDTH - 1.6) - 1.3)), (q) => Math.max(-q.hw + 2.6, Math.min(q.hw, lineAt.get(q)! * (q.hw - 1.6) / (HALF_WIDTH - 1.6) + 1.3)), 0.025, 1 / 20, rubber));
 
     const runoffMat = applyPbr(new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa8aeb3, ...off(1) }), 'asphalt_track', { repeat: 3 });
     applyReal(runoffMat, { name: 'asphalt', repeat: [3, 5], rough: true, macro: true, tint: 0xe2e4e6 });
-    const runEdge = HALF_WIDTH + KERB_WIDTH;
+    const runEdge = (q: TrackSample) => q.hw + KERB_WIDTH;
     // escape: faixa de asfalto colada na zebra e depois caixa de brita de piçarra até o muro
-    const gEdge = runEdge + GRAVEL_FROM;
-    this.group.add(this.ribbon(() => runEdge, (s) => Math.min(s.wallL - 1, gEdge), 0.015, 1 / 14, runoffMat, (s) => s.corner));
-    this.group.add(this.ribbon((s) => -Math.min(s.wallR - 1, gEdge), () => -runEdge, 0.015, 1 / 14, runoffMat, (s) => s.corner));
+    const gEdge = (q: TrackSample) => runEdge(q) + GRAVEL_FROM;
+    this.group.add(this.ribbon(runEdge, (s) => Math.max(runEdge(s), Math.min(s.wallL - 1, gEdge(s))), 0.015, 1 / 14, runoffMat, (s) => s.corner && s.wallL - 1 > runEdge(s)));
+    this.group.add(this.ribbon((s) => -Math.max(runEdge(s), Math.min(s.wallR - 1, gEdge(s))), (q) => -runEdge(q), 0.015, 1 / 14, runoffMat, (s) => s.corner && s.wallR - 1 > runEdge(s)));
     const gravel = gravelTexture(); gravel.repeat.set(1.2, 1); gravel.anisotropy = 8;
     const gravelN = normalFromNoise(512, 41, 9, 0); gravelN.repeat.set(4, 4);
     const gravelMat = new THREE.MeshStandardMaterial({ map: gravel, normalMap: gravelN, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 1, color: this.wet ? 0x8a6a55 : 0xffffff, ...off(1) });
     applyReal(gravelMat, { name: 'gravel', repeat: [6, 4], normalScale: 1.4, macro: true, tint: this.wet ? 0x8a7a6a : 0xf2ece4 });
-    this.group.add(this.ribbon(() => gEdge, (s) => Math.max(gEdge + 0.5, Math.min(s.wallL - 0.6, runEdge + GRAVEL_TO)), 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallL - 1 > gEdge + 1));
-    this.group.add(this.ribbon((s) => -Math.max(gEdge + 0.5, Math.min(s.wallR - 0.6, runEdge + GRAVEL_TO)), () => -gEdge, 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallR - 1 > gEdge + 1));
+    this.group.add(this.ribbon(gEdge, (s) => Math.max(gEdge(s) + 0.5, Math.min(s.wallL - 0.6, runEdge(s) + GRAVEL_TO)), 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallL - 1 > gEdge(s) + 1));
+    this.group.add(this.ribbon((s) => -Math.max(gEdge(s) + 0.5, Math.min(s.wallR - 0.6, runEdge(s) + GRAVEL_TO)), (s) => -gEdge(s), 0.012, 1 / 8, gravelMat, (s) => s.corner && s.wallR - 1 > gEdge(s) + 1));
 
     const lineMat = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, roughness: 0.6, ...off(2) });
-    this.group.add(this.ribbon(() => HALF_WIDTH - 0.5, () => HALF_WIDTH - 0.2, 0.03, 1, lineMat));
-    this.group.add(this.ribbon(() => -HALF_WIDTH + 0.2, () => -HALF_WIDTH + 0.5, 0.03, 1, lineMat));
+    this.group.add(this.ribbon((q) => q.hw - 0.5, (q) => q.hw - 0.2, 0.03, 1, lineMat));
+    this.group.add(this.ribbon((q) => -q.hw + 0.2, (q) => -q.hw + 0.5, 0.03, 1, lineMat));
     this.group.add(this.kerbs(1), this.kerbs(-1));
 
     // guard-rail Armco (aço galvanizado) sobre postes
@@ -357,13 +379,15 @@ export class Track {
     this.group.add(this.wall((s) => s.wallL + 0.08, 0, 0.25, 1, postMat, notPit), this.wall((s) => -s.wallR - 0.08, 0, 0.25, 1, postMat));
     // marbles: borracha solta do lado de fora das curvas
     const marbles = new THREE.MeshStandardMaterial({ map: marblesTexture(), transparent: true, depthWrite: false, roughness: 0.9, ...off(1.6) });
-    this.group.add(this.ribbon((q) => (q.curv < 0 ? HALF_WIDTH - 3 : -HALF_WIDTH + 0.3), (q) => (q.curv < 0 ? HALF_WIDTH - 0.3 : -HALF_WIDTH + 3), 0.027, 1 / 9, marbles, (q) => q.corner));
+    this.group.add(this.ribbon((q) => (q.curv < 0 ? q.hw - 3 : -q.hw + 0.3), (q) => (q.curv < 0 ? q.hw - 0.3 : -q.hw + 3), 0.027, 1 / 9, marbles, (q) => q.corner));
     const fenceTex = fenceTexture(); fenceTex.repeat.set(1, 2);
     const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 });
     if (!this.lite) {
-      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, notPit));
-      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat));
+      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => notPit(s) && !s.tunnel));
+      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => !s.tunnel));
     }
+
+    if (this.samples.some((q) => q.tunnel)) this.buildTunnel();
 
     this.buildStartArea();
     this.buildPitLane();
@@ -373,6 +397,28 @@ export class Track {
     this.buildBrakeZones();
     if (look.trees) this.buildTrees();
     if (look.hills !== null) this.buildHills(look.hills);
+  }
+
+  /**
+   * Túnel do circuito de rua: paredes de concreto coladas ao guard-rail, teto a 6,5 m (faz sombra) e
+   * duas fileiras de luminárias no teto. A transição de luz (dia → túnel → dia) fica na RaceScene.
+   */
+  private buildTunnel(): void {
+    const inT = (q: TrackSample) => q.tunnel;
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8f91, roughness: 0.92, side: THREE.DoubleSide });
+    applyPbr(concrete, 'barrier_steel', { color: false, bump: false });
+    concrete.color.setHex(0x8d8f91); concrete.metalness = 0;
+    const H = 6.5;
+    const wl = this.wall((q) => q.wallL + 0.3, 0, H, 1 / 6, concrete, inT);
+    const wr = this.wall((q) => -q.wallR - 0.3, 0, H, 1 / 6, concrete, inT);
+    const roof = this.ribbon((q) => -q.wallR - 0.4, (q) => q.wallL + 0.4, H, 1 / 6, concrete, inT);
+    for (const m of [wl, wr, roof]) { m.castShadow = true; m.receiveShadow = true; m.name = 'EVO26_Tunnel'; }
+    const lamp = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff1d6, emissiveIntensity: 2.2, side: THREE.DoubleSide });
+    const lampOn = (q: TrackSample) => q.tunnel && Math.floor(q.dist / 6) % 2 === 0;
+    const l1 = this.ribbon(() => -2.4, () => -2.1, H - 0.05, 1, lamp, lampOn);
+    const l2 = this.ribbon(() => 2.1, () => 2.4, H - 0.05, 1, lamp, lampOn);
+    for (const l of [l1, l2]) { l.receiveShadow = false; l.name = 'EVO26_TunnelLights'; }
+    this.group.add(wl, wr, roof, l1, l2);
   }
 
   /** Distância (m) da amostra até a linha de largada, em [-L/2, L/2). */
@@ -545,7 +591,7 @@ export class Track {
     area.updateMatrixWorld(true);
     // local: +z = frente, +x = esquerda
 
-    const checker = new THREE.Mesh(new THREE.PlaneGeometry(HALF_WIDTH * 2, 1.6),
+    const checker = new THREE.Mesh(new THREE.PlaneGeometry(this.samples[this.startIndex].hw * 2, 1.6),
       new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }));
     checker.rotation.x = -Math.PI / 2; checker.position.y = 0.04;
     area.add(checker);
@@ -909,7 +955,7 @@ export class Track {
         const j = (i - Math.round(d / step) + n) % n;
         const q = this.samples[j];
         const wallSide = outside > 0 ? q.wallL : q.wallR;
-        const lat = Math.min(wallSide - 1.2, HALF_WIDTH + KERB_WIDTH + 2.4) * outside;
+        const lat = Math.min(wallSide - 1.2, q.hw + KERB_WIDTH + 2.4) * outside;
         const g = new THREE.Group(); g.position.copy(q.pos).addScaledVector(q.left, lat);
         g.rotation.y = Math.atan2(q.tan.x, q.tan.z) + Math.PI; // de frente para quem vem
         const b = new THREE.Mesh(boardGeo, [back, back, back, back, boardMat(d), back]);

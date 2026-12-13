@@ -85,7 +85,7 @@ export class Field {
       const finished = car.finishTime !== null;
       // ritmo do piloto/equipe pesa nas curvas (aderência, freada, coragem); nas retas o carro é o
       // mesmo do jogador: só ~1/4 da diferença (motor/arrasto do acerto)
-      const vmax = this.cfg.vmax ?? 92;
+      const vmax = this.cfg.vmax ?? 96;
       const straight = Math.min(1, profile[idx] / vmax) ** 3;
       const pace = 1 - (1 - car.pace - car.jitter) * (1 - 0.75 * straight);
       let target = profile[idx] * pace * (finished ? 0.55 : 1);
@@ -103,7 +103,7 @@ export class Field {
       if (ahead && ahead.speed < target * 1.01) {
         // mais rápido que o da frente: sai do vácuo pelo lado com mais espaço e tenta passar;
         // sem espaço, segue colado (sem tirar o pé) esperando a próxima reta ou freada
-        const roomL = 5.6 - ahead.lateral, roomR = ahead.lateral + 5.6;
+        const roomL = 5.6 - ahead.lateral, roomR = ahead.lateral + 5.6; // (campo cinemático antigo: só cronometra os rivais físicos)
         const side = car.overtake !== 0 ? Math.sign(car.overtake) : roomL >= roomR ? 1 : -1;
         const room = side > 0 ? roomL : roomR;
         if (room > 2.4 && gap < 34) car.overtake = side * 3.0;

@@ -9,21 +9,43 @@ import type { Zone } from './contact';
 export type Part = 'wingFL' | 'wingFR' | 'nose' | 'suspFL' | 'suspFR' | 'suspRL' | 'suspRR' | 'sidepodL' | 'sidepodR' | 'floor' | 'wingR' | 'mirrorL' | 'mirrorR' | 'pu';
 export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 
-/** Limiares em J: [avaria, quebra]. */
-export const PART_LIMITS: Record<Part, [number, number]> = {
-  // [entorta, quebra] em J de esmagamento local. Calibrado para durar (pedido do Victor, 12/12):
-  // eixo traseiro a 200 km/h só quebra batendo de lado no muro acima de ~28°; asa dianteira
-  // aguenta traseirada de até ~100 km/h de diferença só entortando (contas no doc de batidas)
-  wingFL: [20_000, 55_000], wingFR: [20_000, 55_000],
-  nose: [40_000, 100_000],
-  suspFL: [100_000, 250_000], suspFR: [100_000, 250_000],
-  suspRL: [110_000, 280_000], suspRR: [110_000, 280_000],
+/**
+ * Multiplicador de resistência estrutural (doc EVO-26 "durabilidade", Bloco 1): os limiares de
+ * energia de cada peça são os da calibração de 10/12 (BASE_LIMITS) × 3,2. Carbono/aço do monocoque,
+ * cabos de retenção e fixações reforçadas: o carro aguenta toque de pelotão sem desmanchar.
+ */
+export const STRUCTURAL_TOUGHNESS = 3.2;
+
+/** Calibração base (10/12, commit c3d36cc) em J: [entorta, quebra], antes do multiplicador. */
+const BASE_LIMITS: Record<Part, [number, number]> = {
+  wingFL: [10_000, 30_000], wingFR: [10_000, 30_000],
+  nose: [30_000, 80_000],
+  suspFL: [40_000, 100_000], suspFR: [40_000, 100_000],
+  suspRL: [45_000, 110_000], suspRR: [45_000, 110_000],
   sidepodL: [35_000, 90_000], sidepodR: [35_000, 90_000],
   floor: [30_000, 80_000],
-  wingR: [30_000, 80_000],
-  mirrorL: [4_000, 8_000], mirrorR: [4_000, 8_000],
-  pu: [40_000, 140_000],   // unidade de potência/câmbio: batida traseira forte
+  wingR: [20_000, 50_000],
+  mirrorL: [3_000, 6_000], mirrorR: [3_000, 6_000],
+  pu: [12_500, 44_000],    // unidade de potência/câmbio: batida traseira forte
 };
+
+/** Limiares em J: [avaria, quebra] = base × resistência estrutural. */
+export const PART_LIMITS: Record<Part, [number, number]> = Object.fromEntries(
+  (Object.entries(BASE_LIMITS) as [Part, [number, number]][]).map(([k, [a, b]]) => [k, [a * STRUCTURAL_TOUGHNESS, b * STRUCTURAL_TOUGHNESS]]),
+) as Record<Part, [number, number]>;
+
+/**
+ * Faixas de G do impacto (Bloco 1):
+ *  - toque leve (< 3,5 g): regime elástico, 0% de dano em todas as peças (nem furo);
+ *  - contato médio (3,5–7,5 g): nada se solta; só a asa dianteira perde 5–15% de pressão se o
+ *    contato for de frente;
+ *  - acima de 7,5 g: dano por energia, mas roda/eixo/cubo NUNCA se separam do carro (cabos de
+ *    retenção FIA): suspensão só entorta e puxa o volante (quebra só acima de 30 g, carro reserva).
+ */
+export const LIGHT_G = 3.5;
+export const MEDIUM_G = 7.5;
+/** Zonas de contato de frente (asa dianteira/bico). */
+const FRONTAL: ReadonlySet<Zone> = new Set<Zone>(['nose', 'frontWingL', 'frontWingR']);
 
 /** Quanto da energia local cada peça da zona recebe (a peça do ponto leva tudo; vizinhas, 30%). */
 const ZONE_PARTS: Record<Zone, [Part, number][]> = {
@@ -100,6 +122,20 @@ export class CarDamage {
       this.recent.set(key, { t: r && this.time - r.t < HIT_COOLDOWN ? r.t : this.time, e: Math.max(prevE, h.energy) });
     }
     const g = h.g ?? Infinity;
+    // toque leve: a estrutura absorve tudo (elástico), nenhum dano e nenhum furo
+    if (g < LIGHT_G) return { changes, puncture: null };
+    // contato médio: só a asa dianteira (de frente) perde de 5% a 15% da pressão dela; nada solta
+    if (g < MEDIUM_G) {
+      if (!FRONTAL.has(h.zone)) return { changes, puncture: null };
+      const lvl = Math.min(0.95, 1 / 3 + (2 / 3) * (g - LIGHT_G) / (MEDIUM_G - LIGHT_G)); // perda = 0,15 × nível
+      const wings: Part[] = h.zone === 'frontWingL' ? ['wingFL'] : h.zone === 'frontWingR' ? ['wingFR'] : ['wingFL', 'wingFR'];
+      for (const part of wings) {
+        const from = this.level[part];
+        if (lvl > from) { this.level[part] = lvl; changes.push({ part, from, to: lvl, broke: false }); }
+      }
+      return { changes, puncture: null };
+    }
+    const side = h.zone === 'sideL' || h.zone === 'sideR';
     for (const [part, w] of ZONE_PARTS[h.zone]) {
       const [warn, brk] = PART_LIMITS[part];
       if (g < (ELASTIC_G[part] ?? 0)) continue;
@@ -110,6 +146,8 @@ export class CarDamage {
       let to = Math.min(1, from + add);
       const gate = DETACH_G[part];
       if (gate !== undefined && g < gate) to = Math.min(to, Math.max(from, 0.9)); // entorta, não solta
+      // retrovisor e aerofólio traseiro com fixação reforçada: raspão lateral nunca os arranca
+      if (side && (part === 'mirrorL' || part === 'mirrorR' || part === 'wingR')) to = Math.min(to, Math.max(from, 0.9));
       if (to > from) { this.level[part] = to; changes.push({ part, from, to, broke: from < 1 && to >= 1 }); }
     }
     if (prevE > 0) return { changes, puncture: null };

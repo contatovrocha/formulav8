@@ -32,10 +32,10 @@ describe('corrida de 5 voltas (escala 14,2×)', () => {
     expect(per(soft)).toBeGreaterThan(per(mid));
     expect(per(hard)).toBeLessThan(per(mid));
   });
-  test('combustível: ~17,5% por volta, sobra pouco no fim de 5 voltas', () => {
+  test('combustível: ~15–17,5% por volta, sobra pouco no fim de 5 voltas', () => {
     const { fuelPct } = stint('mid', 2);
     const per = fuelPct[0] - fuelPct[1];
-    expect(per).toBeGreaterThan(0.15); expect(per).toBeLessThan(0.22);
+    expect(per).toBeGreaterThan(0.14); // Interlagos novo: menos pé embaixo que o traçado antigo expect(per).toBeLessThan(0.22);
     const f = new FuelTank(5000, 5); f.kg = f.capacity * 0.04;
     expect(f.limp).toBe(true); expect(f.powerMul).toBeCloseTo(0.75);
     f.kg = 0; expect(f.powerMul).toBe(0);

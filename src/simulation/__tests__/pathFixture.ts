@@ -4,6 +4,7 @@ import { GENERATED_LAYOUTS } from '../../game/layouts.gen';
 import { DEFAULT_LINE, racingLine, speedProfile } from '../ai/racingLine';
 import { makePath, type PathData, type PathSample } from '../ai/driver';
 import { DEFAULT_SETUP, setupCoefficients } from '../FormulaVehicle';
+import { applyWidthAndWalls, layoutProfile } from '../track/layoutProfile';
 
 const HALF_WIDTH = 7, KERB_WIDTH = 1.6, WALL_OFFSET = 19;
 export type Layout = keyof typeof GENERATED_LAYOUTS;
@@ -27,8 +28,13 @@ export function buildPath(layout: Layout): { path: PathData; trackCurv: number[]
   for (let i = 0; i < n; i++) {
     let wl = WALL_OFFSET, wr = WALL_OFFSET;
     for (let k = -10; k <= 10; k++) { const c = S[(i + k + n) % n].curv; if (c > 0) wl = Math.min(wl, 0.85 / c); if (c < 0) wr = Math.min(wr, 0.85 / -c); }
-    S[i].wallL = Math.max(HALF_WIDTH + KERB_WIDTH + 2, wl); S[i].wallR = Math.max(HALF_WIDTH + KERB_WIDTH + 2, wr);
+    S[i].wallL = wl; S[i].wallR = wr;
   }
+  // largura, muros colados e túnel do perfil desenhado (igual ao Track.ts)
+  const prof = layoutProfile(layout);
+  const hw: number[] = new Array(n);
+  applyWidthAndWalls(n, (i) => (prof ? prof(i / n) : { y: 0, width: HALF_WIDTH * 2, wall: 0, tunnel: false }), KERB_WIDTH, HALF_WIDTH, S, hw);
+  S.forEach((q, i) => { q.hw = hw[i]; });
   const startIndex = Math.round(60 / step);
   const trackCurv = S.map((_, i) => S[(i + startIndex) % n].curv);
   const coef = setupCoefficients(DEFAULT_SETUP);

@@ -31,7 +31,7 @@ export const EVO26 = {
     downforceK: 0.0052,       // (m/s²) extras por (m/s)²
     dragK: 0.00085,           // 1/m
     rolling: 0.2,             // m/s²
-    gearTop: [0, 22, 32, 42, 52, 62, 72, 83, 95], // m/s no corte de cada marcha (8 marchas)
+    gearTop: [0, 22, 32, 42, 52, 62, 72, 83, 99], // m/s no corte de cada marcha (8 marchas); 8ª longa: ~346 km/h no limitador com vácuo
     redline: 12000,           // rpm
   },
   /**

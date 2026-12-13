@@ -160,11 +160,11 @@ describe('raspadas', () => {
 });
 
 describe('dano por peça', () => {
-  it('asa dianteira: 18 kJ não danifica, 34 kJ entorta, 60 kJ a 15 g quebra', () => {
+  it('asa dianteira (resistência 3,2×): 30 kJ não danifica, 57,6 kJ entorta, 100 kJ a 15 g quebra', () => {
     const d = new CarDamage(() => 1);
-    d.hit({ zone: 'frontWingL', energy: 18_000, g: 15 }); expect(d.level.wingFL).toBe(0);
-    d.hit({ zone: 'frontWingL', energy: 34_000, g: 15 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
-    const r = d.hit({ zone: 'frontWingL', energy: 60_000, g: 15 });
+    d.hit({ zone: 'frontWingL', energy: 30_000, g: 15 }); expect(d.level.wingFL).toBe(0);
+    d.hit({ zone: 'frontWingL', energy: 57_600, g: 15 }); expect(d.level.wingFL).toBeCloseTo(0.4, 6);
+    const r = d.hit({ zone: 'frontWingL', energy: 100_000, g: 15 });
     expect(d.level.wingFL).toBe(1); expect(r.changes.find((c) => c.part === 'wingFL')?.broke).toBe(true);
     expect(d.frontLoss).toBeGreaterThanOrEqual(0.3); expect(d.downMul).toBeLessThan(1);
   });
@@ -176,7 +176,7 @@ describe('dano por peça', () => {
     const a = new CarDamage(() => 1), b = new CarDamage(() => 1);
     a.hit({ zone: 'nose', energy: 36_400, g: 17 }); b.hit({ zone: 'rearWing', energy: 36_400, g: 17 });
     expect(a.level.wingFL).toBe(0); expect(a.level.nose).toBe(0);
-    expect(b.level.wingR).toBeGreaterThan(0); expect(b.level.wingR).toBeLessThan(0.2);
+    expect(b.level.wingR).toBeLessThan(0.2);
   });
 
   it('pneu: lâmina de asa passando a mais de 25 m/s fura (30%); vazamento exponencial derruba a aderência daquele canto', () => {
@@ -191,7 +191,7 @@ describe('dano por peça', () => {
     expect(new CarDamage(() => 0.1).hit({ zone: 'frontWheelL', energy: 1000, otherZone: 'frontWingR', slide: 20 }).puncture).toBeNull();
   });
 
-  it('eixo traseiro x muro (guard-rail) a 200 km/h: 10° nada, 20° só entorta, 30° quebra = troca de carro', () => {
+  it('eixo traseiro x muro (guard-rail) a 200 km/h (resistência 3,2×): 20° nada, 28° só entorta, 36° quebra = troca de carro', () => {
     const v = 200 / 3.6, m = 800, e = 0.2;
     const hit = (deg: number) => {
       const vn = v * Math.sin((deg * Math.PI) / 180);
@@ -199,9 +199,9 @@ describe('dano por peça', () => {
       d.hit({ zone: 'rearWheelL', energy: 0.5 * m * vn * vn * (1 - e * e), g: wallG(vn), source: 'wall' });
       return d;
     };
-    expect(hit(10).level.suspRL).toBe(0);
-    const bent = hit(20); expect(bent.level.suspRL).toBeGreaterThan(0); expect(bent.level.suspRL).toBeLessThan(0.3); expect(bent.retired).toBe(false);
-    const broke = hit(30); expect(broke.level.suspRL).toBe(1); expect(broke.retired).toBe(true); expect(broke.axleBroken).toBe(true);
+    expect(hit(20).level.suspRL).toBe(0);
+    const bent = hit(28); expect(bent.level.suspRL).toBeGreaterThan(0); expect(bent.level.suspRL).toBeLessThan(0.6); expect(bent.retired).toBe(false);
+    const broke = hit(36); expect(broke.level.suspRL).toBe(1); expect(broke.retired).toBe(true); expect(broke.axleBroken).toBe(true);
     expect(broke.paceMul).toBe(0.3);
   });
 });

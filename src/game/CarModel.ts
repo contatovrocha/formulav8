@@ -430,7 +430,8 @@ export class CarModel {
       if (!opts.lod) {
         const haloCarbon = this.mat(carbon.clone()); haloCarbon.color.set(0x2a2e34); haloCarbon.roughness = 0.3; haloCarbon.envMapIntensity = 0.35;
         const ti = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'titanium', { color: true, repeat: 4 })); ti.envMapIntensity = 0.6;
-        this.group.add(buildHalo(haloCarbon, ti));
+        this.halo = buildHalo(haloCarbon, ti);
+        this.group.add(this.halo);
       }
     }
 
@@ -723,6 +724,9 @@ export class CarModel {
   private headNod = 0;
   private driverArms: { shoulder: THREE.Vector3; glove: THREE.Object3D; upper: THREE.Mesh; fore: THREE.Mesh; side: number }[] = [];
   private headLean = 0;
+  /** Halo (micro-vibração na zebra) e vibração do volante/luvas (rad, m) */
+  private halo: THREE.Object3D | null = null;
+  private buzz = 0; private buzzPhase = 0; private buzzRot = 0;
   private buildDriver(): void {
     // macacão em tecido técnico (trama fina), luvas de couro com palma de camurça, tira #FFD700
     const suit = this.mat(applyPbr(new THREE.MeshStandardMaterial(), 'suit_fabric', { color: true, repeat: 6 })); suit.envMapIntensity = 0.12;
@@ -805,14 +809,30 @@ export class CarModel {
    * Rodas "trabalhando" no chão: o pneu treme com a rugosidade do asfalto (cresce com a velocidade)
    * e pula forte na zebra, como nas câmeras de bordo. Sem isso o carro parece flutuar.
    */
-  setRoadFeel(speed: number, kerb: boolean): void {
+  setRoadFeel(speed: number, kerb: boolean, kerbSide = 0, dt = 1 / 60): void {
     const v = Math.min(1, Math.abs(speed) / 70);
-    const amp = (kerb ? 0.012 : 0.0035 * v) * (speed > 1 ? 1 : 0);
+    const amp = 0.0035 * v * (speed > 1 ? 1 : 0);
     this.hop += 1;
+    // zebra (doc EVO-26, Bloco 2): pulso vertical de 18–28 Hz SÓ na suspensão do lado que está em
+    // cima da zebra (kerbSide: +1 esquerda, −1 direita); o outro lado segue só com a rugosidade
+    const hz = THREE.MathUtils.clamp(18 + Math.abs(speed) * 0.2, 18, 28);
+    this.buzzPhase += hz * dt * Math.PI * 2;
+    const pulse = Math.sin(this.buzzPhase);
     this.wheelPivots.forEach((p, i) => {
       const n = Math.sin(this.hop * (1.7 + i * 0.37) + i * 2.1) * Math.sin(this.hop * (0.9 + i * 0.23));
-      p.position.y = (p.userData.y0 as number) + amp * n;
+      const onKerbSide = kerb && speed > 1 && (kerbSide === 0 || Math.sign(p.position.x) === Math.sign(kerbSide));
+      p.position.y = (p.userData.y0 as number) + amp * n + (onKerbSide ? 0.011 * (0.55 + 0.45 * pulse) : 0);
     });
+    // micro-vibração transmitida ao volante (EVO26_SteeringWheel_Root), luvas/braços (IK) e Halo
+    const want = kerb && speed > 3 ? 0.4 + 0.6 * Math.min(1, Math.abs(speed) / 50) : 0;
+    this.buzz += (want - this.buzz) * Math.min(1, dt * 30);
+    const b = this.buzz * pulse;
+    this.steeringSpin.position.y = 0.0009 * b;
+    this.buzzRot = 0.0045 * b * (kerbSide || 1);
+    if (this.halo) this.halo.position.y = 0.0006 * b;
+    // capacete: a cabeça leva o "tum" de cada degrau (o pescoço filtra: metade da amplitude)
+    this.helmet.userData.y0 ??= this.helmet.position.y;
+    this.helmet.position.y = (this.helmet.userData.y0 as number) + 0.0016 * b;
   }
 
   update(steerAngle: number, rollDistance: number, steerInput = 0, rollRear = rollDistance, wheelOmega?: readonly number[], dt = 0): void {
@@ -846,7 +866,7 @@ export class CarModel {
       for (const s of this.rearSpinners) s.rotation.x = this.visRollRear;
       for (let i = 0; i < this.tyreSkin.wheels.length; i++) this.tyreSkin.spin(i, dRoll);
     }
-    this.steeringSpin.rotation.z = -vis * 2.0; // até ~63° no batente
+    this.steeringSpin.rotation.z = -vis * 2.0 + this.buzzRot; // até ~63° no batente (+ vibração da zebra)
     this.poseArms();
   }
 
