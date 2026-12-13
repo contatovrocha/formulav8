@@ -96,6 +96,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   }, []);
   useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
   useEffect(() => { raceRef.current?.setPaused(paused); }, [paused]);
+  // trocou de aba/app: pausa (senão o motor fica gritando no fundo e o carro anda sozinho ao voltar)
+  useEffect(() => { const v = () => { if (document.hidden && raceRef.current) setPaused(true); }; document.addEventListener('visibilitychange', v); return () => document.removeEventListener('visibilitychange', v); }, []);
   useEffect(() => { setHapticsEnabled(settings.vibration); }, [settings.vibration]);
   useEffect(() => { raceRef.current?.setVolume(settings.sound ? settings.volume : 0); }, [settings.sound, settings.volume]);
 
