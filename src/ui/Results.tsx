@@ -45,6 +45,7 @@ export function CarSide({ color, accent }: { color: string; accent: string }) {
 }
 
 function TeamLogo({ team, tone = 'auto' }: { team: Team; tone?: 'auto' | 'white' }) {
+  if (team.logo) return <img className="tlogo" src={team.logo} alt="" draggable={false} />;
   if (team.id === 'fc') return <V8Mark size={22} />;
   const cls = tone === 'white' || team.logoTone !== 'color' ? 'white' : '';
   return <img className={`tlogo ${cls}`} src={`./brands/${team.sponsor}.png`} alt="" draggable={false} />;

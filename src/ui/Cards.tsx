@@ -1,0 +1,113 @@
+/**
+ * Fichas da carreira: clicar num piloto ou numa equipe (classificações, painel CARREIRA) abre o
+ * histórico — corridas, vitórias, P2/P3, pódios, ultrapassagens (posições ganhas), recorde de
+ * posições numa corrida, melhor volta e onde, títulos e prêmios individuais.
+ */
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { X, Trophy } from 'lucide-react';
+import type { DriverProfile, RacingCategory } from '../career/types';
+import type { Team } from '../career/teams';
+import { catTeam } from '../career/catTeams';
+import { CATS, type AwardKind, type CareerWorld } from '../career/world';
+import { formatLap } from '../game/format';
+import { Flag, photoUrl } from './media';
+import { Helmet } from './Flow';
+import { who } from './Results';
+
+export const AWARD_NAME: Record<AwardKind, string> = {
+  campeao: 'Campeão', vice: 'Vice-campeão', terceiro: '3º no campeonato', posicoes: 'Mais posições ganhas',
+  podios: 'Equipe com mais pódios', construtores: 'Campeã de construtores',
+};
+
+type Open = { k: 'driver'; id: string } | { k: 'team'; cat: RacingCategory; slot: string };
+const Ctx = createContext<((o: Open) => void) | null>(null);
+export const useOpenCard = () => useContext(Ctx);
+
+export function CardsProvider({ world, driver, playerTeam, children }: { world: CareerWorld; driver: DriverProfile | null; playerTeam: Team; children: ReactNode }) {
+  const [open, setOpen] = useState<Open | null>(null);
+  return (
+    <Ctx.Provider value={setOpen}>
+      {children}
+      {open && (
+        <div className="modal-bg card-bg" onClick={() => setOpen(null)}>
+          <div className="modal fcard" onClick={(e) => e.stopPropagation()}>
+            <button className="icon fcard-x" onClick={() => setOpen(null)} aria-label="Fechar"><X size={18} /></button>
+            {open.k === 'driver' ? <DriverCard world={world} id={open.id} driver={driver} playerTeam={playerTeam} onTeam={(cat, slot) => setOpen({ k: 'team', cat, slot })} />
+              : <TeamCard world={world} cat={open.cat} slot={open.slot} driver={driver} playerTeam={playerTeam} onDriver={(id) => setOpen({ k: 'driver', id })} />}
+          </div>
+        </div>
+      )}
+    </Ctx.Provider>
+  );
+}
+
+const Stat = ({ l, v, s }: { l: string; v: ReactNode; s?: ReactNode }) => <div className="fc-stat"><small>{l}</small><b>{v}</b>{s && <span>{s}</span>}</div>;
+
+function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWorld; id: string; driver: DriverProfile | null; playerTeam: Team; onTeam: (c: RacingCategory, s: string) => void }) {
+  const w = who(id, driver, playerTeam);
+  const d = world.drivers.find((x) => x.id === id);
+  const cat = d?.cat ?? world.playerCat;
+  const slot = d?.team ?? world.playerTeam;
+  const rc = world.rec?.[id];
+  const pod = rc ? rc.wins + rc.p2 + rc.p3 : 0;
+  return (
+    <>
+      <header className="fc-head" style={{ ['--tc' as string]: w.team.color }}>
+        <span className="fc-photo">{w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
+        <div>
+          <small><Flag code={w.country} /> #{w.number}{d ? ` · ${d.age} anos · força ${Math.round(d.rating)}` : ''}</small>
+          <h2>{w.me ? (driver?.name ?? 'Você') : w.name}</h2>
+          <button className="fc-team" onClick={() => onTeam(cat, slot)}>{cat} · {w.team.name} ›</button>
+        </div>
+      </header>
+      <div className="fc-grid">
+        <Stat l="CORRIDAS" v={rc?.starts ?? 0} />
+        <Stat l="VITÓRIAS (P1)" v={rc?.wins ?? 0} />
+        <Stat l="P2" v={rc?.p2 ?? 0} />
+        <Stat l="P3" v={rc?.p3 ?? 0} />
+        <Stat l="PÓDIOS" v={pod} />
+        <Stat l="ULTRAPASSAGENS" v={rc?.gained ?? 0} s="posições ganhas" />
+        <Stat l="RECORDE NUMA CORRIDA" v={rc?.bestGain ? `+${rc.bestGain.n}` : '—'} s={rc?.bestGain ? `${rc.bestGain.where} · ${rc.bestGain.cat} ${rc.bestGain.year}` : undefined} />
+        <Stat l="MELHOR VOLTA" v={rc?.bestLap ? formatLap(rc.bestLap.t) : '—'} s={rc?.bestLap ? `${rc.bestLap.where} · ${rc.bestLap.cat} ${rc.bestLap.year}` : 'só em corridas na pista'} />
+        <Stat l="PONTOS DE CARREIRA" v={world.careerPts?.[id] ?? 0} />
+        <Stat l="CATEGORIAS" v={(rc?.cats.length ? CATS.filter((c) => rc.cats.includes(c)) : [cat]).join(' · ')} />
+      </div>
+      <section className="fc-awards">
+        <h3><Trophy size={15} /> TÍTULOS E PRÊMIOS</h3>
+        {rc && (rc.titles.length || rc.awards.length) ? (
+          <ul>{[...rc.awards].reverse().map((a, i) => <li key={i} className={a.kind}><b>{AWARD_NAME[a.kind]}</b><span>{a.cat} · {a.year}</span></li>)}</ul>
+        ) : <p className="dim">Ainda sem prêmios. Vitórias e pódios contam acima.</p>}
+      </section>
+    </>
+  );
+}
+
+function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: CareerWorld; cat: RacingCategory; slot: string; driver: DriverProfile | null; playerTeam: Team; onDriver: (id: string) => void }) {
+  const t = catTeam(cat, slot);
+  const tr = world.teamRec?.[`${cat}:${slot}`];
+  const ds = world.drivers.filter((d) => d.cat === cat && d.team === slot).map((d) => d.id);
+  if (cat === world.playerCat && slot === world.playerTeam) ds.push('player');
+  const car = world.cats[cat].cars[slot];
+  const rank = [...Object.values(world.cats[cat].cars)].sort((a, b) => b - a).indexOf(car) + 1;
+  return (
+    <>
+      <header className="fc-head" style={{ ['--tc' as string]: t.color }}>
+        <span className="fc-photo fc-logo">{t.logo ? <img src={t.logo} alt="" /> : <img src={`./brands/${t.sponsor}.png`} alt="" />}</span>
+        <div><small>{cat} · CARRO {rank}º DA CATEGORIA</small><h2>{t.name}</h2><span className="fc-tag">{t.tag}</span></div>
+      </header>
+      <div className="fc-grid">
+        <Stat l="VITÓRIAS" v={tr?.wins ?? 0} />
+        <Stat l="PÓDIOS" v={tr?.podiums ?? 0} />
+        <Stat l="CONSTRUTORES" v={tr?.constructors.length ?? 0} s={tr?.constructors.length ? tr.constructors.join(', ') : 'títulos'} />
+        <Stat l="TÍTULOS DE PILOTO" v={tr?.driverTitles.length ?? 0} s={tr?.driverTitles.map((x) => `${x.who} ${x.year}`).join(' · ') || undefined} />
+        <Stat l="PONTOS DE CARREIRA" v={world.teamPts?.[`${cat}:${slot}`] ?? 0} />
+      </div>
+      <section className="fc-awards">
+        <h3>PILOTOS ATUAIS</h3>
+        <ul>{ds.map((id) => { const w = who(id, driver, playerTeam); return <li key={id}><button onClick={() => onDriver(id)}><Flag code={w.country} /> {w.me ? (driver?.name ?? 'Você') : w.name} ›</button></li>; })}</ul>
+        <h3><Trophy size={15} /> PRÊMIOS</h3>
+        {tr?.awards.length ? <ul>{[...tr.awards].reverse().map((a, i) => <li key={i}><b>{AWARD_NAME[a.kind]}</b><span>{a.year}</span></li>)}</ul> : <p className="dim">Ainda sem prêmios.</p>}
+      </section>
+    </>
+  );
+}

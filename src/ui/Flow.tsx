@@ -115,12 +115,13 @@ const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.2
 export const readable = (t: Team) => (lum(t.color) < 0.3 ? t.accent : t.color);
 
 
-export function CarSelect({ team, number, driver, onChange, onNext, onBack, audio = null, volume = 0.7 }: {
-  team: string; number: number; driver?: DriverProfile | null; onChange: (t: string) => void; onNext: () => void; onBack: () => void;
+export function CarSelect({ team, number, driver, onChange, onNext, onBack, audio = null, volume = 0.7, mapTeam }: {
+  team: string; number: number; driver?: DriverProfile | null; onChange: (t: string) => void; onNext: () => void; onBack: () => void; mapTeam?: (id: string) => Team;
   audio?: AudioContext | null; volume?: number;
 }) {
-  const t = teamById(team);
-  const i = TEAMS.indexOf(t);
+  const T = (id: string) => (mapTeam ? mapTeam(id) : teamById(id)); // carreira: equipes da categoria
+  const t = T(team);
+  const i = TEAMS.findIndex((x) => x.id === t.id);
   const [dir, setDir] = useState(0);
   const go = (d: number) => { setDir(d); onChange(TEAMS[(i + d + TEAMS.length) % TEAMS.length].id); };
   useEffect(() => {
@@ -142,8 +143,8 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
   const wm = cw ? cw.drivers.filter((d) => d.cat === cw.playerCat && d.team === t.id).sort((a, b) => b.rating - a.rating)[0] : undefined;
   const mates = RIVALS.filter((r) => r.team === t.id);
   const lead = wm ? { id: wm.id, name: wm.name, number: wm.number, country: wm.country, photo: !!wm.photo, helmet: wm.helmet } : mates[0] ? { ...mates[0], country: DRIVER_COUNTRY[mates[0].id], photo: true } : undefined;
-  const prev = TEAMS[(i - 1 + TEAMS.length) % TEAMS.length];
-  const next = TEAMS[(i + 1) % TEAMS.length];
+  const prev = T(TEAMS[(i - 1 + TEAMS.length) % TEAMS.length].id);
+  const next = T(TEAMS[(i + 1) % TEAMS.length].id);
   const country = countryOf(driver?.nationality);
   const tone = readable(t);
   return (
@@ -172,8 +173,8 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
           <div><b>{(driver?.name ?? 'Novo Piloto').toUpperCase()}</b><small>{COUNTRY_NAME[country] ?? 'Brasil'} · #{number}</small></div>
         </div>
         <div key={t.id} className="cs2-team" style={{ ['--tc' as string]: tone }}>
-          <div className="cs2-teamlogo">{t.id === 'fc' ? <V8Mark size={30} /> : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'dark' ? 'white' : t.logoTone} draggable={false} />}</div>
-          <div><b>{t.name} <em>{t.id === 'fc' ? 'FORMULA V8' : t.tag}</em></b><small>{t.model}{t.id === 'fc' ? ' · CARRO OFICIAL' : ''}</small></div>
+          <div className="cs2-teamlogo">{t.logo ? <img src={t.logo} alt="" draggable={false} /> : t.id === 'fc' ? <V8Mark size={30} /> : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'dark' ? 'white' : t.logoTone} draggable={false} />}</div>
+          <div><b>{t.name} <em>{t.id === 'fc' && !t.logo ? 'FORMULA V8' : t.tag}</em></b><small>{t.model}{t.id === 'fc' && !t.logo ? ' · CARRO OFICIAL' : ''}</small></div>
         </div>
       </div>
       <div className="cs-dots cs2-dots">
