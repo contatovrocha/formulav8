@@ -666,3 +666,17 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .fc-awards li button{background:none;border:0;color:#f4f5f7;display:flex;gap:6px;align-items:center;padding:0;font:600 13px Archivo,sans-serif}
 .fc-awards .flag{width:20px;height:14px}
 .fc-awards li span{color:#9aa3ad}
+
+/* janela de confirmação (ações que mudam a carreira) */
+.cf-bg{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:#000c;backdrop-filter:blur(6px);animation:cf-in .16s ease-out}
+.cf-card{width:min(460px,100%);background:#07080a;border:1px solid #ffffff1c;border-top:3px solid #e8a11c;padding:26px 24px 22px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;box-shadow:0 30px 90px #000;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);animation:cf-pop .2s cubic-bezier(.2,.9,.3,1.2)}
+.cf-card.danger{border-top-color:var(--red)}
+.cf-ico{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:#e8a11c22;color:#e8a11c}
+.cf-card.danger .cf-ico{background:#e1060022;color:#ff3a2a}
+.cf-card h2{margin:4px 0 0;font:italic 900 24px/1.1 Archivo,sans-serif;text-transform:uppercase;color:#fff}
+.cf-card p{margin:0 0 8px;color:#c9ccd2;font-size:15px;line-height:1.45}
+.cf-actions{display:flex;gap:10px;width:100%;margin-top:6px}
+.cf-bg .cf-actions button{flex:1 1 auto;height:48px!important;min-height:48px;font-size:13px;padding:0 16px}
+@media (max-width:520px){.cf-card{padding:22px 18px 18px}.cf-card h2{font-size:21px}.cf-actions{flex-direction:column-reverse}.cf-bg .cf-actions button{width:100%;flex:none}}
+@keyframes cf-in{from{opacity:0}}
+@keyframes cf-pop{from{transform:scale(.92);opacity:0}}

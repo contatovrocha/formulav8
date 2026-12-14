@@ -1,3 +1,4 @@
+import { askConfirm } from './Confirm';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Flag, RotateCcw } from 'lucide-react';
 import type { ShowroomScene } from '../game/ShowroomScene';
@@ -249,8 +250,11 @@ export default function App() {
           setWorld(movePlayerTeam(world, champ.team, team));
           const c = { ...champ, team }; setChamp(c); saveChamp(c);
         } else {
-          if (!window.confirm(`Trocar de equipe no meio da temporada recomeça a carreira do zero, na F4 (você está na etapa ${Math.min(champ.round + 1, rounds)}). Para trocar sem perder, espere o fim do ano. Continuar?`)) { setTeam(champ.team); return; }
-          resetChamp(); setWorld(null);
+          const from = teamById(champ.team).name; const to = teamObj.name; const etapa = Math.min(champ.round + 1, rounds);
+          void askConfirm({ danger: true, title: 'Abandonar a temporada?', ok: 'ABANDONAR E TROCAR',
+            text: `Trocar da ${from} para a ${to} agora (etapa ${etapa}/${rounds}) registra sua participação nesta temporada como ABANDONADA. Pontos, posição e categoria são apagados e a carreira recomeça do zero, na F4. Para trocar sem perder nada, espere o fim do ano.` })
+            .then((y) => { if (!y) { setTeam(champ.team); return; } resetChamp(); setWorld(null); setStep('driver'); });
+          return;
         }
       } else if (mode === 'champ' && !champ && world && world.playerTeam !== team) setWorld(movePlayerTeam(world, world.playerTeam, team));
       setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
@@ -268,7 +272,7 @@ export default function App() {
     return (
       <RaceView key={runKey} session={session} look={look} bestLap={bestLap} intro={introCard} title={event.place.toUpperCase()}
         onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => setStep('menu')} onFinish={onFinish}
-        onRestart={() => setRunKey((k) => k + 1)} settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
+        onRestart={() => setRunKey((k) => k + 1)} champ={mode === 'champ'} settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
     );
   }
   if (step === 'results' && result) {
@@ -299,7 +303,7 @@ export default function App() {
       {modal === 'driver' && (
         <DriverModal driver={driver} onClose={() => setModal(null)}
           onSave={(d) => { saveCareer(d); setDriver(d); setModal(null); }}
-          onReset={() => { clearCareer(); setDriver(null); setBestLap(null); setModal(null); resetChamp(); setWorld(null); }} />
+          onReset={() => { void askConfirm({ danger: true, title: 'Começar nova carreira?', ok: 'APAGAR E RECOMEÇAR', text: 'Isso apaga seu piloto, a temporada em andamento, os pontos, a categoria e a melhor volta. Não dá para desfazer.' }).then((y) => { if (y) { clearCareer(); setDriver(null); setBestLap(null); setModal(null); resetChamp(); setWorld(null); } }); }} />
       )}
       {modal === 'calendar' && <CalendarModal onClose={() => setModal(null)} cat={world?.playerCat ?? driver?.category ?? 'F4'} season={champSeason} year={year} onOpen={(i) => { setModal(null); setInfo({ k: 'circuits', focus: i }); }} />}
       {info?.k === 'people' && <PeopleModal tab={info.tab} driver={driver} team={teamObj} onClose={() => setInfo(null)} />}
