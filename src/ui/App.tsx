@@ -57,7 +57,7 @@ export default function App() {
   // login com Google (opcional): o save do navegador vai junto para a nuvem e volta em qualquer aparelho
   const [user, setUser] = useState<CloudUser | null>(null);
   useEffect(() => watchCloud(setUser, () => {
-    setDriver(loadCareer()?.driver ?? null); setChamp(loadChamp()); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(loadBestLap()); setWorldState(loadWorld());
+    setDriver(loadCareer()?.driver ?? null); setChamp(loadChamp()); setWorldState(loadWorld()); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(loadBestLap());
   }), []);
   const [quickEvent, setQuickEvent] = useState(0);
   const [quickNight, setQuickNight] = useState(false);
@@ -292,7 +292,7 @@ export default function App() {
       <Home driver={driver} team={teamObj} bestLap={bestLap} nextRound={nextRound} nextEvent={champSeason[nextRound]}
         showroom={<Showroom look={look} view="card" onClick={() => setInfo({ k: 'car' })} />}
         onPlay={play} onDriver={() => setModal('driver')} onCareer={() => (world ? setStep('career') : setModal('calendar'))} onSettings={() => setModal('settings')} open={setInfo}
-        account={cloudEnabled() ? { user, onLogin: () => void signInGoogle(), onLogout: () => void signOut().then(() => { setDriver(null); setChamp(null); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(null); }) } : null} />
+        account={cloudEnabled() ? { user, onLogin: () => void signInGoogle(), onLogout: () => void signOut().then(() => { setDriver(null); setChamp(null); setWorldState(null); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(null); }) } : null} />
 
       {modal === 'driver' && (
         <DriverModal driver={driver} onClose={() => setModal(null)}

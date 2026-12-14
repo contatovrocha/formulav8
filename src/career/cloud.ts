@@ -9,7 +9,14 @@ const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
 const TABLE = 'formulav8_saves';
 /** Chaves do localStorage que formam o progresso do jogador. */
-export const SAVE_KEYS = ['formula-career-save-v1', 'formula-career-bestlap-v1', 'formula-career-champ-v1', 'formula-career-setup-v1', 'formula-career-team-v1', 'formula-career-world-v1'];
+/** Todo o progresso do jogador: qualquer chave 'formula-career-*' (carreira, mundo, temporadas, histórico, dinheiro...),
+ *  menos as preferências do aparelho. Chave nova de progresso entra sozinha, desde que use esse prefixo. */
+const DEVICE_PREFS = ['formula-career-settings-v1', 'formula-career-steer-mode'];
+export function saveKeys(): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('formula-career-') && !DEVICE_PREFS.includes(k)) out.push(k); }
+  return out;
+}
 const STAMP_KEY = 'formula-cloud-stamp-v1'; // quando o save local mudou pela última vez (ms)
 const OWNER_KEY = 'formula-cloud-owner-v1'; // de qual conta é o save que está no navegador ('' = sem login)
 
@@ -40,12 +47,12 @@ export async function signOut(): Promise<void> {
   clearLocal();
 }
 function clearLocal(): void {
-  try { for (const k of [...SAVE_KEYS, STAMP_KEY, OWNER_KEY]) localStorage.removeItem(k); } catch { /* ignore */ }
+  try { for (const k of [...saveKeys(), STAMP_KEY, OWNER_KEY]) localStorage.removeItem(k); } catch { /* ignore */ }
 }
 
 function localBlob(): Record<string, string> {
   const o: Record<string, string> = {};
-  for (const k of SAVE_KEYS) { const v = localStorage.getItem(k); if (v !== null) o[k] = v; }
+  for (const k of saveKeys()) { const v = localStorage.getItem(k); if (v !== null) o[k] = v; }
   return o;
 }
 const localStamp = () => Number(localStorage.getItem(STAMP_KEY)) || 0;
@@ -91,7 +98,8 @@ async function sync(): Promise<boolean> {
 }
 
 function applyCloud(blob: Record<string, string>, t: number): void {
-  for (const k of SAVE_KEYS) { if (k in blob) localStorage.setItem(k, blob[k]); else localStorage.removeItem(k); }
+  for (const k of saveKeys()) if (!(k in blob)) localStorage.removeItem(k);
+  for (const [k, v] of Object.entries(blob)) if (k.startsWith('formula-career-') && !DEVICE_PREFS.includes(k)) localStorage.setItem(k, v);
   localStorage.setItem(STAMP_KEY, String(t));
 }
 
