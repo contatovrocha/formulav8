@@ -9,7 +9,7 @@ import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '.
 import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../career/types';
 import { SEASON } from '../career/calendar';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
-import { applyRace, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
+import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
 import { Home } from './Home';
 import { CarModal, CircuitsModal, GridModal, PeopleModal, SeriesModal, SponsorModal, StatModal } from './Info';
@@ -39,6 +39,7 @@ export default function App() {
   const [team, setTeamState] = useState(() => loadTeam());
   const [setup, setSetupState] = useState(() => loadSetup());
   const [champ, setChamp] = useState<Championship | null>(() => loadChamp());
+  useEffect(() => { keepStorage(); }, []);
   const [quickEvent, setQuickEvent] = useState(0);
   const [quickNight, setQuickNight] = useState(false);
   const [quickWet, setQuickWet] = useState(false);
@@ -94,11 +95,15 @@ export default function App() {
     return ops;
   }
 
-  /** Campeonato é da equipe escolhida: trocar de equipe ou abandonar uma sessão no meio recomeça do zero. */
+  /** Campeonato é da equipe escolhida: só trocar de equipe (confirmado) recomeça do zero. Sair no meio de uma sessão mantém tudo. */
   function resetChamp() { saveChamp(null); setChamp(null); }
+  /** Classificação da etapa atual do campeonato que já foi feita (fica salva no navegador). */
+  const champQuali = mode === 'champ' && champ?.quali && champ.quali.round === champ.round ? champ.quali.result : null;
 
   function startWeekend() {
-    setQuali(null); setResult(null);
+    setResult(null);
+    if (champQuali) { setQuali(champQuali); setGrid(champQuali.rows.map((x) => x.id)); setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
+    setQuali(null);
     if (mode === 'practice') setKind('practice');
     else if (mode === 'quick') { setKind('race'); setGrid(quickGrid()); }
     else setKind('quali');
@@ -108,7 +113,14 @@ export default function App() {
 
   function onFinish(r: SessionResult) {
     setResult(r);
-    if (r.kind === 'quali') { setQuali(r); setGrid(r.rows.map((x) => x.id)); }
+    if (r.kind === 'quali') {
+      setQuali(r); setGrid(r.rows.map((x) => x.id));
+      if (mode === 'champ') { // grava na hora: voltar ao menu ou fechar o site não perde a classificação
+        const base = champ ?? { team, round: 0, points: {} };
+        const next = { ...base, team, quali: { round: base.round, result: r } };
+        setChamp(next); saveChamp(next);
+      }
+    }
     if (r.kind === 'race' && mode === 'champ') {
       const base = champ ?? { team, round: 0, points: {} };
       const next = applyRace({ ...base, team }, r.rows.map((x) => ({ id: x.id, finished: x.time !== null })));
@@ -133,14 +145,19 @@ export default function App() {
     time: quali ? formatLap(quali.rows.find((x) => x.id === 'player')?.time ?? null) : '—', color: teamObj.color, number: driver?.number ?? 27,
   } : null;
 
-  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { if (m === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); } else if (m === 'champ' && champ) setTeamState(champ.team); setMode(m); setStep('car'); }} />;
-  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => { if (mode === 'champ' && champ && team !== champ.team) resetChamp(); setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
+  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { if (m === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); } else if (m === 'champ' && champ) { setTeamState(champ.team); setMode(m); setStep('intro'); return; } setMode(m); setStep('car'); }} />;
+  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => {
+      if (mode === 'champ' && champ && team !== champ.team) {
+        if (!window.confirm(`Trocar de equipe recomeça o campeonato (você está na etapa ${Math.min(champ.round + 1, SEASON.length)}). Continuar?`)) { setTeam(champ.team); return; }
+        resetChamp();
+      }
+      setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
   if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {
     return (
       <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
-        nextKind={mode === 'practice' ? 'practice' : mode === 'quick' ? 'race' : 'quali'}
+        nextKind={mode === 'practice' ? 'practice' : mode === 'quick' || champQuali ? 'race' : 'quali'}
         onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + SEASON.length) % SEASON.length)}
         onNight={mode === 'champ' ? undefined : setQuickNight} />
     );
@@ -148,7 +165,7 @@ export default function App() {
   if (step === 'session') {
     return (
       <RaceView key={runKey} session={session} look={look} bestLap={bestLap} intro={introCard} title={event.place.toUpperCase()}
-        onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => { if (mode === 'champ') resetChamp(); setStep('menu'); }} onFinish={onFinish}
+        onBest={(t) => { setBestLap(t); saveBestLap(t); }} onExit={() => setStep('menu')} onFinish={onFinish}
         onRestart={() => setRunKey((k) => k + 1)} settings={settings} onSettings={updateSettings} audio={settings.sound ? audio : null} />
     );
   }
