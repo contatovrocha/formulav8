@@ -21,16 +21,17 @@ describe('volante do teclado', () => {
     expect(hold(80, 0.3)).toBeGreaterThan(hold(80, 0.1));
     expect(hold(80, 0.6)).toBeGreaterThan(hold(80, 0.3));
   });
-  test('na reta chega ao batente: ~0,35 s devagar, ~0,7 s em alta', () => {
+  test('na reta o efeito cresce em proporção ao tempo de tecla (sem salto) e devagar vai ao batente', () => {
     expect(hold(5, 0.4)).toBeCloseTo(1, 2);
-    expect(hold(80, 0.5)).toBeLessThan(0.8);
-    expect(hold(80, 0.75)).toBeCloseTo(1, 2);
+    const a = hold(80, 0.3), b = hold(80, 0.6), c = hold(80, 1.0);
+    expect(b).toBeGreaterThan(a); expect(c).toBeGreaterThan(b);
+    expect(b - a).toBeLessThan(a * 1.2); // não explode segurando
   });
   test('soltou: volta ao centro em ~0,2 s', () => {
     const ic = new InputController() as unknown as { speed: number; keyboardSteer: (k: number, dt: number) => number };
     ic.speed = 50; for (let t = 0; t < 1; t += 1 / 120) ic.keyboardSteer(1, 1 / 120);
     let out = 1; for (let t = 0; t < 0.21; t += 1 / 120) out = ic.keyboardSteer(0, 1 / 120);
-    expect(out).toBe(0);
+    expect(out).toBe(0); // volta em ~0,12 s
   });
 });
 

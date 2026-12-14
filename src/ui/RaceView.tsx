@@ -38,6 +38,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const raceRef = useRef<RaceScene | null>(null);
+  const toMenu = useRef(false);
   const [camera, setCamera] = useState<CameraMode>('onboard');
   const [tel, setTel] = useState<Telemetry | null>(null);
   const [map, setMap] = useState<[number, number][]>([]);
@@ -78,7 +79,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
         },
         onToggleCamera: () => setCamera(cams[(cams.indexOf(camRef.current) + 1) % cams.length]),
         onPause: () => setPaused((p) => !p),
-        onFinish,
+        // MENU no fim: o resultado é gravado igual (onFinish) e depois volta ao menu em vez de seguir
+        onFinish: (r) => { onFinish(r); if (toMenu.current) onExit(); },
       });
       game.setCameraMode(camRef.current);
       raceRef.current = game;
@@ -121,6 +123,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   /** No campeonato, o que muda a trajetória pede confirmação (clique sem querer não apaga nada). */
   const guard = (run: () => void, ask: ConfirmAsk) => { if (!champ) { run(); return; } void askConfirm(ask).then((y) => { if (y) run(); }); };
   const next = () => { if (raceRef.current && !raceRef.current.advance() && kind === 'practice') onExit(); };
+  /** fim da sessão → menu: encerra (o resultado conta e fica salvo) e vai ao menu */
+  const toMenuNow = () => { toMenu.current = true; const g = raceRef.current; if (g && kind !== 'practice') g.endSession(); else onExit(); };
 
   const hold = (key: 'throttle' | 'brake', v: number) => ({
     onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput[key] = v; },
@@ -205,7 +209,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
           <div key={i} className={`pn p${i + 1} ${tel.podium![i].isPlayer ? 'me' : ''}`}><b>{i + 1}</b><i style={{ background: tel.podium![i].color }} /><span>{tel.podium![i].code}</span></div>
         ))}</div>
       )}
-      {tel?.post && !paused && <button className="btn-red post-next" onClick={next}>CONTINUAR ›</button>}
+      {tel?.post && !paused && <div className="post-actions"><button className="btn-ghost" onClick={toMenuNow}>MENU</button><button className="btn-red" onClick={next}>CONTINUAR ›</button></div>}
       {tel?.jumpStart && tel.lap <= 1 && tel.phase !== 'finished' && <div className="offtrack">LARGADA QUEIMADA</div>}
       {tel?.offTrack && !tel.jumpStart && tel.phase !== 'finished' && <div className="offtrack">FORA DA PISTA{touch && (tel.speed ?? 0) < 15 && <button className="offtrack-btn" onClick={() => raceRef.current?.recover()}><RotateCcw size={13} /> VOLTAR À PISTA</button>}</div>}
       {tel?.tyres && !inIntro && (

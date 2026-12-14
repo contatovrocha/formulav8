@@ -14,7 +14,8 @@ import type { DriverProfile } from '../career/types';
 import type { SessionResult } from '../game/RaceScene';
 import type { ShowroomScene } from '../game/ShowroomScene';
 import { formatLap } from '../game/format';
-import { pointsFor, standings, type Championship } from '../career/weekend';
+import { standings, type Championship } from '../career/weekend';
+import { bonusTag, scoreRace } from '../career/scoring';
 import { Logo, V8Mark } from './Brand';
 import { Helmet } from './Flow';
 import { CIRCUIT_COUNTRY, DRIVER_COUNTRY, Flag, countryOf, photoUrl, teamTone } from './media';
@@ -116,8 +117,13 @@ export function QualiPoster({ result, driver, playerTeam, event }: { result: Ses
 }
 
 // ------------------------------------------------------------------ pódio da corrida
-export function RacePodium({ result, driver, playerTeam, event, champ }: { result: SessionResult; driver: DriverProfile | null; playerTeam: Team; event: RaceEvent; champ: Championship | null }) {
-  const rows = useMemo(() => result.rows.map((r, i) => ({ ...r, pos: i + 1, w: who(r.id, driver, playerTeam), pts: pointsFor(i + 1, r.time !== null) })), [result, driver, playerTeam]);
+export function RacePodium({ result, driver, playerTeam, event, champ, grid }: { result: SessionResult; driver: DriverProfile | null; playerTeam: Team; event: RaceEvent; champ: Championship | null; grid?: string[] | null }) {
+  // pontuação Formula V8: todos pontuam + bônus (posições ganhas, remontada, pole, volta mais rápida…)
+  const sc = useMemo(() => {
+    const fastest = result.rows.filter((x) => x.best != null).sort((a, b) => (a.best ?? 1e9) - (b.best ?? 1e9))[0]?.id ?? null;
+    return scoreRace(result.rows.map((x) => ({ id: x.id, finished: x.time !== null })), grid, fastest);
+  }, [result, grid]);
+  const rows = useMemo(() => result.rows.map((r, i) => ({ ...r, pos: i + 1, w: who(r.id, driver, playerTeam), pts: sc[r.id].total, tag: bonusTag(sc[r.id]) })), [result, driver, playerTeam, sc]);
   const top = [rows[1], rows[0], rows[2]].filter(Boolean);
   const me = rows.find((r) => r.w.me);
   useEffect(() => { document.querySelector('.pd-list li.me')?.scrollIntoView({ block: 'nearest' }); }, []);
@@ -144,12 +150,12 @@ export function RacePodium({ result, driver, playerTeam, event, champ }: { resul
             <Flag code={r.w.country} />
             <b>{r.w.name.toUpperCase()}</b>
             <span className="pd-team"><TeamLogo team={r.w.team} tone="white" /><em>{r.w.team.name}</em></span>
-            <span className="pd-gap">{r.time === null ? 'ABANDONO' : r.gap !== null ? `+${r.gap.toFixed(3)}` : ''}</span>
+            <span className="pd-gap">{r.time === null ? 'ABANDONO' : r.tag ? <i className="pd-tag">{r.tag}</i> : r.gap !== null ? `+${r.gap.toFixed(3)}` : ''}</span>
             <span className="pd-p">{r.pts ? <><b>{r.pts}</b>{r.pts === 1 ? 'PT' : 'PTS'}</> : ''}</span>
           </li>
         ))}
       </ol>
-      {me && me.pos > 3 && <p className="pd-me">Você terminou em <b>P{me.pos}</b>{me.pts ? ` e somou ${me.pts} ${me.pts === 1 ? 'ponto' : 'pontos'}` : ''}.</p>}
+      {me && <p className="pd-me">{me.time === null ? 'Você abandonou' : <>Você terminou em <b>P{me.pos}</b></>} e somou <b>{me.pts} {me.pts === 1 ? 'ponto' : 'pontos'}</b>: {sc[me.id].items.map((it) => `${it.label} +${it.pts}`).join(' · ')}.</p>}
       {champ && (
         <div className="pd-champ">
           <b>CAMPEONATO</b>
@@ -170,15 +176,15 @@ export function ResultsNext({ onNext, label, onMenu }: { onNext?: () => void; la
   );
 }
 
-export function ResultsScreen2({ result, driver, playerTeam, event, champ, onNext, nextLabel, onMenu }: {
-  result: SessionResult; driver: DriverProfile | null; playerTeam: Team; event: RaceEvent; champ: Championship | null;
+export function ResultsScreen2({ result, driver, playerTeam, event, champ, onNext, nextLabel, onMenu, grid }: {
+  result: SessionResult; driver: DriverProfile | null; playerTeam: Team; event: RaceEvent; champ: Championship | null; grid?: string[] | null;
   onNext?: () => void; nextLabel?: string; onMenu: () => void;
 }) {
   const race = result.kind === 'race';
   return (
     <div className={`flow results2 ${race ? 'is-race' : 'is-quali'}`}>
       <div className="flow-body r2-body">
-        {race ? <RacePodium result={result} driver={driver} playerTeam={playerTeam} event={event} champ={champ} />
+        {race ? <RacePodium result={result} driver={driver} playerTeam={playerTeam} event={event} champ={champ} grid={grid} />
           : <QualiPoster result={result} driver={driver} playerTeam={playerTeam} event={event} />}
       </div>
       <footer className="flow-foot r2-foot"><ResultsNext onNext={onNext} label={nextLabel} onMenu={onMenu} /></footer>

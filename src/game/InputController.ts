@@ -16,6 +16,15 @@ export function cornerSteerNeed(k: number, v: number): number {
   return Math.max(-1, Math.min(1, (-k * 3.4 * (1.1 + 0.5 * Math.min(1, v / 85))) / geom));
 }
 
+/** volante do teclado na reta, em aceleração lateral (m/s²): início, ganho por segundo segurando e teto */
+const ACC_START = 10, ACC_RATE = 34, ACC_CAP = 48;
+
+/** Giro do volante (0..1) que dá a aceleração lateral `a` (m/s²) na velocidade `v` (mesmo modelo de cornerSteerNeed, sem zona morta). */
+export function steerForAccel(a: number, v: number): number {
+  const geom = 0.44 / (1 + v / 30);
+  return Math.min(1, ((a / (v * v)) * 3.4 * (1.1 + 0.5 * Math.min(1, v / 85))) / geom);
+}
+
 export class InputController {
   onKey: ((key: string) => void) | null = null;
   private readonly pressed = new Set<string>();
@@ -99,29 +108,33 @@ export class InputController {
    * Soltar devolve ao centro em ~0,2 s.
    */
   private keyboardSteer(key: number, dt: number): number {
-    const fast = Math.min(1, Math.max(0, (this.speed - 8) / 72));
-    const tFull = 0.35 + 0.35 * fast; // reta: batente em 0,35 s devagar, 0,7 s em alta
+    const v = Math.max(8, this.speed);
     const out = this.kbOut;
     let next: number;
-    if (key !== 0 && (out === 0 || Math.sign(key) === Math.sign(out))) {
-      // tempo segurando (s): parte progressiva da reta (14/12 à noite: mais rápida, a reta estava sem
-      // resposta) e a da curva (mais lenta, aprovada pelo Victor)
+    if (key !== 0 && out !== 0 && Math.sign(key) !== Math.sign(out)) {
+      // trocou de lado: passa pelo centro em ~0,08 s e já começa a virar para o outro lado
+      this.kbHold = 0;
+      next = Math.sign(out) * Math.max(0, Math.abs(out) - dt / 0.08);
+    } else if (key !== 0) {
       this.kbHold += dt;
-      const prog = Math.pow(Math.min(1, this.kbHold / tFull), 1.25);
+      // reta (15/12: "não obedece, não consigo dosar"): o volante entra na hora e o efeito cresce em
+      // proporção ao tempo de tecla, medido em aceleração lateral — começa em ~0,7 g (correção fina),
+      // soma ~3 g por segundo segurando e para em ~4,5 g. Antes a curva era explosiva: 0,15 s de tecla
+      // a 300 km/h deslocava 1,6 m e 0,6 s deslocava 17 m (mais que a pista inteira)
+      const aLat = Math.min(ACC_CAP, ACC_START + ACC_RATE * this.kbHold);
+      const prog = Math.min(1, steerForAccel(aLat, v) * Math.min(1, this.kbHold / 0.06));
+      // curva: o giro que a curva à frente pede (aprovado): vai em ~0,15 s e segurando fecha até +60%
+      const fast = Math.min(1, Math.max(0, (this.speed - 8) / 72));
       const progCorner = Math.pow(Math.min(1, this.kbHold / (0.5 + 0.9 * fast)), 1.7);
-      // parte da curva: o giro que a curva à frente pede (segue a curva enquanto a tecla está apertada:
-      // abre quando a curva abre, fecha quando ela fecha)
       const need = Math.sign(this.cornerNeed) === Math.sign(key) ? Math.min(1, Math.abs(this.cornerNeed)) : 0;
-      // na curva, segurar mais só fecha um pouco (até +60% do giro da curva): o carro segue a curva sem
-      // atravessar. Em curva bem aberta (de pé embaixo) a resposta da reta continua valendo inteira
       const straightPart = prog * (1 - Math.min(1, need / 0.15));
       const target = Math.min(1, Math.max(need * (1 + 0.6 * progCorner), straightPart));
       const a = Math.abs(out);
-      next = Math.sign(key) * (target > a ? Math.min(target, a + dt / 0.15) : Math.max(target, a - dt / 0.3));
+      next = Math.sign(key) * (target > a ? Math.min(target, a + dt / 0.12) : Math.max(target, a - dt / 0.25));
     } else {
-      // soltou (ou trocou de lado): volta ao centro em ~0,2 s, sem passar para o outro lado
+      // soltou: volta ao centro em ~0,12 s
       this.kbHold = 0;
-      next = Math.sign(out) * Math.max(0, Math.abs(out) - dt / 0.2);
+      next = Math.sign(out) * Math.max(0, Math.abs(out) - dt / 0.12);
     }
     this.kbOut = next;
     return Math.abs(next) > 0.001 ? next : 0;

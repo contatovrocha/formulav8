@@ -1,11 +1,12 @@
 import { DEFAULT_SETUP, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
-import { POINTS, RIVALS } from './teams';
+import { RIVALS } from './teams';
+import { posPoints, raceScore, scoreRace, type ScoreItem } from './scoring';
 import { rosterWorld } from './roster';
 import { markChanged } from './cloud';
 
 /** Uma etapa já corrida, para o histórico do jogador. */
-export interface RoundRecord { round: number; quali: number | null; finish: number | null; pts: number }
+export interface RoundRecord { round: number; quali: number | null; finish: number | null; pts: number; items?: ScoreItem[] }
 
 /** Campeonato em andamento (localStorage). */
 export interface Championship {
@@ -16,6 +17,8 @@ export interface Championship {
   quali?: { round: number; result: SessionResult } | null;
   history?: RoundRecord[];
   updated?: number;
+  /** 2 = pontuação Formula V8 (ver scoring.ts) */
+  scoring?: 2;
 }
 
 const CHAMP_KEY = 'formula-career-champ-v1';
@@ -42,18 +45,22 @@ export const saveSetup = (s: CarSetup) => write(SETUP_KEY, s);
 export const loadTeam = () => read<string>(TEAM_KEY) ?? 'fc';
 export const saveTeam = (t: string) => write(TEAM_KEY, t);
 
-/** Pontos pela posição final (1º = 25). Quem não terminou não pontua. */
+/** Pontos pela posição final, sem bônus (todos pontuam; abandono = 1). Bônus: scoring.ts. */
 export function pointsFor(position: number, finished: boolean): number {
-  return finished ? POINTS[position - 1] ?? 0 : 0;
+  return posPoints(position, finished);
 }
 
-export function applyRace(c: Championship, order: { id: string; finished: boolean }[]): Championship {
+/** Corrida do campeonato: pontos de todos (posição + bônus pela largada `grid` e volta mais rápida). */
+export function applyRace(c: Championship, order: { id: string; finished: boolean }[], grid?: string[] | null, fastestId?: string | null): Championship {
   const points = { ...c.points };
-  order.forEach((r, i) => { points[r.id] = (points[r.id] ?? 0) + pointsFor(i + 1, r.finished); });
+  const qGrid = grid ?? (c.quali && c.quali.round === c.round ? c.quali.result.rows.map((r) => r.id) : null);
+  const sc = scoreRace(order, qGrid, fastestId);
+  order.forEach((r) => { points[r.id] = (points[r.id] ?? 0) + sc[r.id].total; });
   const me = order.findIndex((r) => r.id === 'player');
-  const q = c.quali && c.quali.round === c.round ? c.quali.result.rows.findIndex((r) => r.id === 'player') : -1;
-  const rec: RoundRecord = { round: c.round, quali: q >= 0 ? q + 1 : null, finish: me >= 0 && order[me].finished ? me + 1 : null, pts: me >= 0 ? pointsFor(me + 1, order[me].finished) : 0 };
-  return { ...c, round: c.round + 1, points, quali: null, history: [...(c.history ?? []).filter((h) => h.round !== c.round), rec] };
+  const q = qGrid ? qGrid.indexOf('player') : -1;
+  const mine = me >= 0 ? sc.player : raceScore(22, false, null);
+  const rec: RoundRecord = { round: c.round, quali: q >= 0 ? q + 1 : null, finish: me >= 0 && order[me].finished ? me + 1 : null, pts: mine.total, items: mine.items };
+  return { ...c, round: c.round + 1, points, quali: null, scoring: 2, history: [...(c.history ?? []).filter((h) => h.round !== c.round), rec] };
 }
 
 export function standings(c: Championship): { id: string; pts: number }[] {

@@ -14,6 +14,7 @@ import { Shell } from './Flow';
 import { who } from './Results';
 import { CardsProvider, awardName, trophyUrl, useOpenCard } from './Cards';
 import type { AwardKind } from '../career/world';
+import { SCORING_RULES, bonusTag, scoreRace } from '../career/scoring';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 const RULE: Record<RacingCategory, string> = {
@@ -39,7 +40,6 @@ export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number 
   );
 }
 
-const PTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
 export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat: RacingCategory; playerPoints?: Record<string, number> }) {
   const open = useOpenCard();
@@ -93,13 +93,14 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           <header><b>CORRIDA</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
           {race ? (
             <ol className="st-list">
-              {race.order.map((o, i) => <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} right={o.finished ? (PTS[i] ? `+${PTS[i]}` : '') : 'ABANDONO'} driver={driver} playerTeam={playerTeam} />)}
+              {(() => { const sc = scoreRace(race.order, race.grid, race.fastest); return race.order.map((o, i) => { const t = bonusTag(sc[o.id]); return <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} right={`${t ? `${t} · ` : o.finished ? '' : 'ABANDONO · '}+${sc[o.id].total}`} driver={driver} playerTeam={playerTeam} />; }); })()}
             </ol>
           ) : <p className="st-empty">A {cat} não correu nesta rodada ({done} de {ROUNDS[cat]} etapas feitas). Ela corre {ROUNDS[cat]} etapas no ano, a sua corre {ROUNDS[world.playerCat]}.</p>}
         </section>
         <section className="st-card">
           <header><b>CAMPEONATO</b><span className="seg-mini"><button className={!teams ? 'on' : ''} onClick={() => setTeams(false)}>PILOTOS</button><button className={teams ? 'on' : ''} onClick={() => setTeams(true)}>EQUIPES</button></span></header>
           <p className="st-rule">{teams ? `Equipes: soma dos pontos dos 2 pilotos · ${done}/${ROUNDS[cat]} etapas` : RULE[cat]}</p>
+          <details className="st-scoring"><summary>COMO PONTUA</summary><ul>{SCORING_RULES.map((r) => <li key={r}>{r}</li>)}</ul></details>
           {teams ? <TeamRows world={world} cat={cat} playerPoints={playerPoints} /> : (
             <ol className="st-list">
               {table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={zoneOf(cat, i + 1, table.length)} driver={driver} playerTeam={playerTeam} />)}

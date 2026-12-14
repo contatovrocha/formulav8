@@ -18,6 +18,7 @@ import type { RacingCategory } from './types';
 import { markChanged } from './cloud';
 import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
+import { POS_PTS, raceScore, scoreRace } from './scoring';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -44,7 +45,7 @@ export interface WDriver {
   photo?: boolean;   // tem foto (os 22 originais)
 }
 
-export interface SimRace { round: number; order: { id: string; finished: boolean }[]; grid?: string[] }
+export interface SimRace { round: number; order: { id: string; finished: boolean }[]; grid?: string[]; fastest?: string | null }
 
 /** Números do ano em curso (todas as categorias): posições ganhas, vitórias, pódios. */
 export interface SeasonStats {
@@ -125,6 +126,8 @@ export interface CareerWorld {
   /** Fichas de pilotos (id) e equipes ('F3:slot'), nunca apagadas. */
   rec?: Record<string, DriverRec>;
   teamRec?: Record<string, TeamRec>;
+  /** 2 = pontuação Formula V8 (todos pontuam + bônus de desempenho); sem o campo, save da tabela antiga */
+  scoring?: 2;
 }
 
 // ---------------------------------------------------------------------------------- dinheiro e pontos de carreira
@@ -353,7 +356,7 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
     }
     cats[cat] = { cars, points: {}, done: 0, races: [] };
   }
-  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [] };
+  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: 2 };
   // assentos: F1 mantém as duplas originais; nas outras, melhores pilotos nos melhores carros (com sorte)
   for (const cat of CATS) if (cat !== 'F1') seat(w, cat, drivers.filter((d) => d.cat === cat), r);
   // a vaga do jogador: um piloto da equipe dele na categoria dele troca de lugar com alguém de fora
@@ -440,8 +443,47 @@ export function simulateRace(w: CareerWorld, cat: RacingCategory, round: number)
   return { round, order: scored.map((x) => ({ id: x.id, finished: !x.dnf })), grid };
 }
 
-function addPoints(points: Record<string, number>, order: SimRace['order']) {
-  order.forEach((o, i) => { if (o.finished) points[o.id] = (points[o.id] ?? 0) + (POINTS[i] ?? 0); else points[o.id] = points[o.id] ?? 0; });
+/** Soma os pontos de uma corrida (posição de todos + bônus de desempenho, ver scoring.ts). */
+function addPoints(points: Record<string, number>, order: SimRace['order'], grid?: string[]) {
+  const sc = scoreRace(order, grid);
+  order.forEach((o) => { points[o.id] = (points[o.id] ?? 0) + sc[o.id].total; });
+}
+
+/**
+ * Pontos antigos (só o top 10 pontuava) → pontuação nova, para as etapas já corridas do ano:
+ * exata onde o jogo ainda tem a corrida guardada (ordem + grid); onde não tem, estimada pela ordem
+ * da tabela (a classificação fica na mesma ordem e todos passam a ter pontos). O jogador é exato
+ * pelo histórico dele (largada e chegada de cada etapa).
+ */
+export function rescoreSeason<C extends { round: number; points: Record<string, number>; history?: { round: number; quali: number | null; finish: number | null; pts: number }[]; scoring?: 2 }>(w0: CareerWorld, c: C | null): { world: CareerWorld; champ: C | null } {
+  const w = withExtras(structuredClone(w0));
+  const rating = (id: string) => w.drivers.find((d) => d.id === id)?.rating ?? 0;
+  const estimate = (old: Record<string, number>, ids: string[], k: number) => {
+    const out: Record<string, number> = {};
+    [...ids].sort((a, b) => (old[b] ?? 0) - (old[a] ?? 0) || rating(b) - rating(a))
+      .forEach((id, r) => { out[id] = (POS_PTS[r] ?? 1) * k; });
+    return out;
+  };
+  for (const cat of CATS) {
+    const st = w.cats[cat];
+    if (cat === w.playerCat || st.done === 0) continue;
+    const ids = catDrivers(w, cat).map((d) => d.id);
+    if (st.races.length === st.done && st.races.every((r) => r.grid)) {
+      const pts: Record<string, number> = {};
+      for (const r of st.races) addPoints(pts, r.order, r.grid);
+      st.points = pts;
+    } else st.points = estimate(st.points, ids, st.done);
+  }
+  let champ = c;
+  if (c && c.scoring !== 2 && c.round > 0) {
+    const ids = [...catDrivers(w, w.playerCat).map((d) => d.id), 'player'];
+    const points = estimate(c.points, ids, c.round);
+    const history = (c.history ?? []).map((h) => ({ ...h, pts: h.finish ? raceScore(h.finish, true, h.quali).total : raceScore(22, false, h.quali).total }));
+    if (history.length) points.player = history.reduce((s, h) => s + h.pts, 0);
+    champ = { ...c, points, history, scoring: 2 };
+  } else if (c) champ = { ...c, scoring: 2 };
+  w.scoring = 2;
+  return { world: w, champ };
 }
 
 /**
@@ -458,7 +500,7 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
     const target = Math.min(ROUNDS[cat], Math.floor((playerDone * ROUNDS[cat]) / N));
     while (st.done < target) {
       const race = simulateRace(next, cat, st.done);
-      addPoints(st.points, race.order);
+      addPoints(st.points, race.order, race.grid);
       recordRace(next, cat, race.round, race.order, race.grid);
       st.races = [...st.races, race].slice(-3);
       (fresh[cat] ??= []).push(race);

@@ -11,7 +11,7 @@ import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../care
 import { SEASON, calendarFor } from '../career/calendar';
 import { acceptOffer, recordPlayerRace, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
-import { ROUNDS, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
+import { ROUNDS, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
 import { catTeam } from '../career/catTeams';
 import { CareerTables, SeasonSummary } from './Standings';
@@ -56,6 +56,13 @@ export default function App() {
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   const [lastPrize, setLastPrize] = useState<number | null>(null);
   useEffect(() => { keepStorage(); }, []);
+  // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
+  useEffect(() => {
+    if (!world || world.scoring === 2) return;
+    const m = rescoreSeason(world, champ);
+    setWorld(m.world);
+    if (m.champ) { setChamp(m.champ); saveChamp(m.champ); }
+  }, [world, champ]);
   // login com Google (opcional): o save do navegador vai junto para a nuvem e volta em qualquer aparelho
   const [user, setUser] = useState<CloudUser | null>(null);
   useEffect(() => watchCloud(setUser, () => {
@@ -207,14 +214,16 @@ export default function App() {
     if (r.kind === 'race' && mode === 'champ') {
       const base = champ ?? { team, round: 0, points: {} };
       const order = r.rows.map((x) => ({ id: x.id, finished: x.time !== null }));
-      const next = applyRace({ ...base, team }, order);
+      const raceGrid = base.quali?.round === base.round ? base.quali.result.rows.map((x) => x.id) : grid;
+      const fastestId = r.rows.filter((x) => x.best != null).sort((a, b) => (a.best ?? 1e9) - (b.best ?? 1e9))[0]?.id ?? null;
+      const next = applyRace({ ...base, team }, order, raceGrid, fastestId);
       setChamp(next); saveChamp(next);
       if (world) { // prêmio em dinheiro e números do ano; as outras categorias correm (simuladas) na mesma proporção
-        const rec = recordPlayerRace(world, order, base.quali?.round === base.round ? base.quali.result.rows.map((x) => x.id) : grid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])));
+        const rec = recordPlayerRace(world, order, raceGrid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])));
         setLastPrize(rec.prize);
         const adv = advanceOthers(rec.world, next.round);
         setWorld(adv.world);
-        setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order }] });
+        setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: raceGrid, fastest: fastestId }] });
       }
     }
     setStep('results');
@@ -278,7 +287,7 @@ export default function App() {
   if (step === 'results' && result) {
     const seasonOver = mode === 'champ' && (champ?.round ?? 0) >= rounds && result.kind === 'race';
     return (
-      <ResultsScreen2 result={result} driver={driver} playerTeam={teamObj} event={event} champ={mode === 'champ' ? champ : null} onMenu={() => setStep('menu')}
+      <ResultsScreen2 result={result} driver={driver} playerTeam={teamObj} event={event} champ={mode === 'champ' ? champ : null} grid={grid} onMenu={() => setStep('menu')}
         onNext={afterResults}
         nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : mode === 'champ' ? 'CLASSIFICAÇÕES' : seasonOver ? 'FIM DA TEMPORADA' : 'CORRER DE NOVO'} />
     );

@@ -17,7 +17,8 @@ import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { personaFor } from '../simulation/ai/persona';
 import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
-import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
+import { edgeSteer, straightCalm, trackGuard } from '../simulation/trackGuard';
+import { brakeZones, cornerSpeed, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
 import { loadCockpit, loadPhotoCockpit } from './cockpit';
@@ -308,6 +309,8 @@ export class RaceScene {
   private knockYaw = 0;
   /** segundos sem assistência de estabilidade depois de uma batida (o carro roda de verdade) */
   private assistOff = 0;
+  /** linha invisível da borda agindo agora (0..1), para conferência */
+  guardOn = 0;
   private kerbGripPhase = 0;
   private contactCool = 0;
   /** Suspensão (mola + amortecedor) da carroceria: altura e rolagem extras vindas da zebra/batidas. */
@@ -1386,6 +1389,11 @@ export class RaceScene {
       this.pitMsg = { text: 'SAINDO DOS BOXES · PILOTO AUTOMÁTICO', until: Infinity };
     }
     const pilot = this.pitPilot?.pit ? this.pitPilot : null;
+    // perto da borda o volante não joga o carro para fora (linha invisível, ver trackGuard)
+    if (!pilot && this.phase !== 'finished') {
+      const over = this.edgeOver(q.index);
+      if (over !== null) input = { ...input, steering: edgeSteer(input.steering, q.lateral, q.sample.hw, KERB_WIDTH, this.input.cornerNeed, over) };
+    }
     const inLane = !!pilot && inPitRange(ps);
     if (inLane) { env.grip = 1; env.extraDrag = 0; this.offTrack = false; this.onGravel = false; }
     if (pilot) {
@@ -1467,6 +1475,9 @@ export class RaceScene {
       const dv = -this.kerbSide * aN * Math.sin(EVO26.kerb.bank) * dt;
       this.applyImpulse(next, q.sample.left.x * dv, q.sample.left.z * dv, 0);
     }
+
+    if (!inLane) this.trackGuard(next, q.index, ps, dt);
+    if (!pilot && this.assistOff <= 0 && this.airY <= 0.04) straightCalm(next, input.steering, dt);
 
     // colisão com os muros: contorno real do carro contra o guard-rail (impulso com massa infinita)
     let nq = this.track.query(next.x, next.z, q.index);
@@ -1756,6 +1767,34 @@ export class RaceScene {
    * Aplica um impulso por massa (Δv no mundo, m/s) e um Δ de giro (rad/s, + = para a direita)
    * no estado do carro: vira velocidade para a frente, de lado e giro no referencial do carro.
    */
+  /**
+   * Linha invisível na borda da pista (15/12, pedido do Victor): quando a roda de fora chega na linha
+   * branca e o carro ainda vai para fora, a trajetória é dobrada de volta para dentro — o carro corre
+   * "no trilho", com as rodas até em cima da zebra, sem perder velocidade. Tem limite: segura até ~2,4 g
+   * a mais e some quando a curva é feita bem acima da velocidade dela (13% a 38% acima) ou depois de
+   * batida forte. Ou seja, só sai da pista quem força demais: ratada, curva rápida demais, volante cravado.
+   * Fica desligada na entrada do box (lado esquerdo), para o carro poder entrar no pit lane.
+   */
+  private trackGuard(st: VehicleState, index: number, ps: number, dt: number): void {
+    this.guardOn = 0;
+    if (this.phase === 'grid' || this.phase === 'intro' || this.airY > 0.04 || this.assistOff > 0) return;
+    const v = Math.abs(st.speed);
+    if (v < 4) return;
+    const q = this.track.query(st.x, st.z, index); const sm = q.sample;
+    if (q.lateral > 0 && ps > PIT.inStart - 90 && ps < PIT.inStart + 60) return; // faixa de entrada do box
+    const over = this.edgeOver(q.index, v);
+    if (over === null) return;
+    this.guardOn = trackGuard(st, sm.left, q.lateral, sm.hw, KERB_WIDTH, over, dt, this.wet);
+  }
+
+  /** velocidade ÷ velocidade da curva neste trecho (a linha invisível cede acima dela); null quando não vale */
+  private edgeOver(index: number, v = Math.abs(this.state.speed)): number | null {
+    if (this.phase === 'grid' || this.phase === 'intro' || this.airY > 0.04 || this.assistOff > 0) return null;
+    const n = this.n; const pi = (index - this.track.startIndex + n) % n;
+    let k = 0; for (let j = -3; j <= 3; j++) { const c = this.path.curv[(pi + j + n) % n]; if (Math.abs(c) > Math.abs(k)) k = c; }
+    return v / cornerSpeed(k, DEFAULT_LINE);
+  }
+
   private applyImpulse(st: VehicleState, dvx: number, dvz: number, dYaw: number): void {
     const h = st.heading;
     const fwd = dvx * Math.sin(h) + dvz * Math.cos(h);
