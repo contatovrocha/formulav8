@@ -65,6 +65,8 @@ export interface DriverRec {
   titles: { year: number; cat: RacingCategory }[];
   awards: { year: number; cat: RacingCategory; kind: AwardKind }[];
   cats: RacingCategory[];
+  /** troféus de circuito: vitórias por traçado (LayoutId → quantas vezes) */
+  circuits?: Record<string, number>;
 }
 /** Ficha de uma equipe numa categoria (chave 'F3:slot'). */
 export interface TeamRec { wins: number; podiums: number; driverTitles: { year: number; who: string }[]; constructors: number[]; awards: { year: number; kind: AwardKind }[] }
@@ -171,7 +173,8 @@ export const trec = (w: CareerWorld, cat: RacingCategory, slot: string): TeamRec
 /** Soma posições ganhas, vitórias e pódios (pilotos e equipes) de uma corrida, e as fichas de carreira. */
 function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: SimRace['order'], grid?: string[], best?: Record<string, number | null>) {
   const st = withExtras(w).stats!;
-  const where = calendarFor(ROUNDS[cat])[round]?.short ?? `Etapa ${round + 1}`;
+  const ev = calendarFor(ROUNDS[cat])[round];
+  const where = ev?.short ?? `Etapa ${round + 1}`;
   order.forEach((o, i) => {
     const rc = drec(w, o.id);
     rc.starts++;
@@ -186,7 +189,10 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
       rc.gained += n;
       if (n > 0 && (!rc.bestGain || n > rc.bestGain.n)) rc.bestGain = { n, where, year: w.year, cat };
     }
-    if (i === 0) { st.wins[o.id] = (st.wins[o.id] ?? 0) + 1; rc.wins++; }
+    if (i === 0) {
+      st.wins[o.id] = (st.wins[o.id] ?? 0) + 1; rc.wins++;
+      if (ev) { rc.circuits ??= {}; rc.circuits[ev.layout] = (rc.circuits[ev.layout] ?? 0) + 1; }
+    }
     if (i === 1) rc.p2++;
     if (i === 2) rc.p3++;
     if (i < 3) {
