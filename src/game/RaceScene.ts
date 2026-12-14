@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { contactShadow } from './contactShadow';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { CloudDome, cloudLookFor } from './sky';
-import { InputController } from './InputController';
+import { InputController, cornerSteerNeed } from './InputController';
 import { DEFAULT_SETUP, FormulaVehicle, setupCoefficients, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SurfaceEnv, VehicleState } from '../simulation/types';
 import { GRAVEL_FROM, GRAVEL_TO, HALF_WIDTH, KERB_WIDTH, Track, type LayoutId } from './Track';
@@ -1364,6 +1364,7 @@ export class RaceScene {
     }
 
     this.input.speed = Math.abs(this.state.speed);
+    this.input.cornerNeed = this.cornerNeed(q.index);
     let input = this.input.read();
     if (this.phase === 'intro') input = { throttle: 0, brake: 0, steering: 0 };
     if (this.phase === 'finished') input = this.autopilot(q.index);
@@ -1685,6 +1686,20 @@ export class RaceScene {
     const diff = Math.atan2(Math.sin(want - this.state.heading), Math.cos(want - this.state.heading));
     const fast = this.state.speed > 30;
     return { throttle: fast ? 0 : 0.35, brake: fast ? 0.3 : 0, steering: THREE.MathUtils.clamp(-diff * 3, -1, 1) };
+  }
+
+  /**
+   * Volante que a curva à frente pede (teclado inteligente, InputController.keyboardSteer): pela
+   * curvatura mais forte da pista nos próximos ~0,45 s (cornerSteerNeed). + = direita; 0 na reta.
+   */
+  private cornerNeed(trackIndex: number): number {
+    const n = this.n; const P = this.path;
+    const pi = (trackIndex - this.track.startIndex + n) % n;
+    const v = Math.abs(this.state.speed);
+    const look = Math.max(6, Math.ceil((8 + v * 0.45) / P.step));
+    let k = 0;
+    for (let j = 0; j <= look; j++) { const c = P.curv[(pi + j) % n]; if (Math.abs(c) > Math.abs(k)) k = c; }
+    return cornerSteerNeed(k, v);
   }
 
   /**

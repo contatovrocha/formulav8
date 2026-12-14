@@ -5,12 +5,30 @@ const CAPTURED = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '];
 /** Estado dos controles de toque (pedais e volante na tela), escrito pela UI. */
 export const touchInput = { throttle: 0, brake: 0, steering: 0, analog: false };
 
+/**
+ * Giro do volante (−1..1, + = direita) para seguir uma curva de curvatura `k` (1/m, + = esquerda) na
+ * velocidade `v` (m/s): esterço de bicicleta δ = L·κ, ×1,1 a 1,6 com a velocidade (deriva dos pneus,
+ * o carro sai um pouco de frente em alta), dividido pelo esterço máximo nessa velocidade.
+ */
+export function cornerSteerNeed(k: number, v: number): number {
+  if (Math.abs(k) < 1 / 500) return 0;
+  const geom = 0.44 / (1 + v / 30);
+  return Math.max(-1, Math.min(1, (-k * 3.4 * (1.1 + 0.5 * Math.min(1, v / 85))) / geom));
+}
+
 export class InputController {
   onKey: ((key: string) => void) | null = null;
   private readonly pressed = new Set<string>();
   private touchSteer = 0;
-  /** volante do teclado: quanto a tecla já girou (0..1 com sinal), antes da curva de resposta */
-  private kbTurn = 0;
+  /** volante do teclado: giro atual (−1..1) */
+  private kbOut = 0;
+  /** tempo segurando a tecla (fração de tFull) */
+  private kbHold = 0;
+  /**
+   * Giro do volante (−1..1, + = direita) que a curva à frente pede na velocidade atual, escrito pela
+   * corrida antes de cada leitura; 0 na reta.
+   */
+  cornerNeed = 0;
   /** velocidade do carro (m/s), escrita pela corrida antes de cada leitura: em alta o volante gira mais devagar */
   speed = 0;
   private lastRead = performance.now();
@@ -57,7 +75,7 @@ export class InputController {
       const rate = (want === 0 || Math.sign(want) !== Math.sign(this.touchSteer) ? 7 : 3.6) * dt;
       this.touchSteer += Math.max(-rate, Math.min(rate, want - this.touchSteer));
       steering = Math.abs(this.touchSteer) > 0.001 ? this.touchSteer : 0;
-      this.kbTurn = 0;
+      this.kbOut = 0; this.kbHold = 0;
     } else {
       steering = this.keyboardSteer(steering, dt);
     }
@@ -73,26 +91,37 @@ export class InputController {
   }
 
   /**
-   * Volante no teclado (PC): segurar a tecla gira o volante aos poucos, e quanto mais tempo segura,
-   * mais ele gira; soltar devolve ao centro. Antes a tecla levava o volante ao batente em ~0,3 s e um
-   * toque curto já jogava o carro para fora (a 290 km/h, 0,25 s de tecla = 18° de rumo).
-   * Tempo até o batente: ~0,5 s devagar (grampo, manobra) até ~1,4 s acima de ~290 km/h. A resposta
-   * é suave no começo (curva ^1,7): toques curtos fazem correções finas, giro grande só segurando.
+   * Volante no teclado (PC). Nas retas: segurar a tecla gira o volante aos poucos (quanto mais tempo,
+   * mais gira; ~0,5 s até o batente devagar, ~1,4 s em alta, resposta suave no começo), então um toque
+   * faz só uma correção fina e o carro não escapa. Nas curvas: segurando a tecla para o lado da curva,
+   * o volante vai em ~0,15 s até o giro que a curva à frente pede (`cornerNeed`, escrito pela corrida a
+   * partir da curvatura da pista) e acompanha a curva enquanto a tecla segue apertada; segurando mais,
+   * fecha um pouco mais (progressivo), para apertar a trajetória.
+   * Soltar devolve ao centro em ~0,2 s.
    */
   private keyboardSteer(key: number, dt: number): number {
     const fast = Math.min(1, Math.max(0, (this.speed - 8) / 72));
     const tFull = 0.5 + 0.9 * fast;
-    const u = this.kbTurn;
-    if (key !== 0 && Math.sign(key) === Math.sign(u || key)) {
-      this.kbTurn = Math.sign(key) * Math.min(1, Math.abs(u) + dt / tFull);
+    const out = this.kbOut;
+    let next: number;
+    if (key !== 0 && (out === 0 || Math.sign(key) === Math.sign(out))) {
+      // parte do tempo segurando (progressiva: suave no começo)
+      this.kbHold = Math.min(1, this.kbHold + dt / tFull);
+      const prog = Math.pow(this.kbHold, 1.7);
+      // parte da curva: o giro que a curva à frente pede (segue a curva enquanto a tecla está apertada:
+      // abre quando a curva abre, fecha quando ela fecha)
+      const need = Math.sign(this.cornerNeed) === Math.sign(key) ? Math.min(1, Math.abs(this.cornerNeed)) : 0;
+      // na curva, segurar mais só fecha um pouco (até +60% do giro da curva): o carro segue a curva sem atravessar
+      const target = Math.min(1, need > 0.02 ? need * (1 + 0.6 * prog) : prog);
+      const a = Math.abs(out);
+      next = Math.sign(key) * (target > a ? Math.min(target, a + dt / 0.15) : Math.max(target, a - dt / 0.3));
     } else {
       // soltou (ou trocou de lado): volta ao centro em ~0,2 s, sem passar para o outro lado
-      const back = Math.max(0, Math.abs(u) - dt / 0.2);
-      this.kbTurn = Math.sign(u) * back;
-      if (back === 0 && key !== 0) this.kbTurn = Math.sign(key) * dt / tFull;
+      this.kbHold = 0;
+      next = Math.sign(out) * Math.max(0, Math.abs(out) - dt / 0.2);
     }
-    const a = Math.abs(this.kbTurn);
-    return a > 0.001 ? Math.sign(this.kbTurn) * Math.pow(a, 1.7) : 0;
+    this.kbOut = next;
+    return Math.abs(next) > 0.001 ? next : 0;
   }
 
   private has(...keys: string[]): boolean {
