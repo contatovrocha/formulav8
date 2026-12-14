@@ -30,6 +30,8 @@ export interface Team {
   logoTone: 'white' | 'color' | 'dark';
   /** Ficha do carro, 0..100. */
   stats: { motor: number; aero: number; freio: number };
+  /** Logo próprio (equipes da F3/F2/F1 da carreira, public/teams). */
+  logo?: string;
 }
 
 export interface Rival {

@@ -8,10 +8,11 @@ import { ArrowDown, ArrowUp, ChevronRight, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
 import { CATS, ROUNDS, SWAP, brl, catStandings, teamStandings, zoneOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
-import { teamById } from '../career/teams';
+import { catTeam } from '../career/catTeams';
 import { Flag } from './media';
 import { Shell } from './Flow';
 import { who } from './Results';
+import { CardsProvider, useOpenCard } from './Cards';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 const RULE: Record<RacingCategory, string> = {
@@ -23,8 +24,9 @@ const RULE: Record<RacingCategory, string> = {
 
 export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | string; id: string; right: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team }) {
   const w = who(id, driver, playerTeam);
+  const open = useOpenCard();
   return (
-    <li className={`st-row ${w.me ? 'me' : ''} ${zone ?? ''}`}>
+    <li className={`st-row ${w.me ? 'me' : ''} ${zone ?? ''} ${open ? 'click' : ''}`} onClick={open ? () => open({ k: 'driver', id }) : undefined}>
       <span className="st-pos">{pos}</span>
       <i className="st-team" style={{ background: w.team.color, boxShadow: `inset 0 0 0 2px ${w.team.accent}` }} />
       <Flag code={w.country} />
@@ -39,12 +41,13 @@ export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number 
 const PTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
 export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat: RacingCategory; playerPoints?: Record<string, number> }) {
+  const open = useOpenCard();
   return (
     <ol className="st-list">
       {teamStandings(world, cat, playerPoints).map((t, i) => {
-        const tm = teamById(t.id);
+        const tm = catTeam(cat, t.id);
         return (
-          <li key={t.id} className={`st-row st-trow ${cat === world.playerCat && t.id === world.playerTeam ? 'me' : ''}`}>
+          <li key={t.id} className={`st-row st-trow click ${cat === world.playerCat && t.id === world.playerTeam ? 'me' : ''}`} onClick={() => open?.({ k: 'team', cat, slot: t.id })}>
             <span className="st-pos">{i + 1}</span>
             <i className="st-team" style={{ background: tm.color, boxShadow: `inset 0 0 0 2px ${tm.accent}` }} />
             <b>{tm.name}</b>
@@ -68,6 +71,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
   const race = list[list.length - 1];
   const done = world.cats[cat].done;
   return (
+    <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title={`CLASSIFICAÇÕES ${world.year}`} className="standings"
       action={<><button className="btn-red btn-next" onClick={onNext} autoFocus>{nextLabel} <ChevronRight size={18} /></button><button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
       {prize != null && <p className="st-money">Prêmio desta corrida <b>+{brl(prize)}</b> · na sua conta <b>{brl(world.money ?? 0)}</b></p>}
@@ -103,18 +107,19 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
         </section>
       </div>
     </Shell>
+    </CardsProvider>
   );
 }
 
-const KIND = { campeao: 'CAMPEÃO', posicoes: 'MAIS POSIÇÕES GANHAS', podios: 'EQUIPE COM MAIS PÓDIOS' } as const;
+const KIND = { campeao: 'CAMPEÃO', vice: 'VICE-CAMPEÃO', terceiro: '3º NO CAMPEONATO', posicoes: 'MAIS POSIÇÕES GANHAS', podios: 'EQUIPE COM MAIS PÓDIOS', construtores: 'CAMPEÃ DE CONSTRUTORES' } as const;
 
 export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAccept: (o: Offer) => void; signed?: Offer | null }) {
-  if (signed) { const t = teamById(signed.team); return <p className="se-signed">Você assinou com a <b>{t.name}</b> na <b>{signed.cat}</b> e recebeu {brl(signed.salary)} de luvas.</p>; }
+  if (signed) { const t = catTeam(signed.cat, signed.team); return <p className="se-signed">Você assinou com a <b>{t.name}</b> na <b>{signed.cat}</b> e recebeu {brl(signed.salary)} de luvas.</p>; }
   if (!offers.length) return <p className="st-rule">Nenhum convite neste fim de ano. Vá bem na pista (pontos e posições ganhas) para ser chamado.</p>;
   return (
     <ul className="se-offers">
       {offers.map((o) => {
-        const t = teamById(o.team);
+        const t = catTeam(o.cat, o.team);
         return (
           <li key={o.cat + o.team} style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[o.cat] }}>
             <span className="se-ocat">{o.cat}</span>
@@ -153,7 +158,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
           <ul>
             {log.awards.map((a, i) => (
               <li key={i} className={a.mine ? 'me' : ''} style={{ ['--cc' as string]: CAT_COLOR[a.cat] }}>
-                <span className="se-ocat">{a.cat}</span><small>{KIND[a.kind]}</small><b>{a.mine && a.kind !== 'podios' ? 'Você' : a.who}</b><em>{brl(a.value)}</em>{a.note && <i>{a.note}</i>}
+                <span className="se-ocat">{a.cat}</span><small>{KIND[a.kind]}</small><b>{a.mine && a.id === 'player' ? 'Você' : a.who}</b><em>{brl(a.value)}</em>{a.note && <i>{a.note}</i>}
               </li>
             ))}
           </ul>

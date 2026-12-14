@@ -102,15 +102,14 @@ describe('dinheiro, convites e legado', () => {
     expect(world.careerPts!.player).toBe(150 + 50);
     expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1, to: 'F3', via: 'zona' });
     expect(world.offers!.length).toBeGreaterThan(0);
-    const skip = world.offers!.find((o) => o.cat === 'F2');
+    const skip = world.offers!.find((o) => o.cat === 'F3' && o.team !== 'fc')!;
     expect(skip).toBeTruthy();
-    const after = acceptOffer(world, skip!);
-    expect(after.playerCat).toBe('F2');
-    expect(after.playerTeam).toBe(skip!.team);
-    expect(after.careerPts!.player).toBe(300);
-    expect(count(after)).toEqual({ F4: 22, F3: 22, F2: 21, F1: 22 });
-    expect(catDrivers(after, 'F2').filter((d) => d.team === skip!.team)).toHaveLength(1);
-    expect(after.history!.at(-1)).toMatchObject({ to: 'F2', via: 'convite' });
+    const after = acceptOffer(world, skip);
+    expect(after.playerCat).toBe('F3');
+    expect(after.playerTeam).toBe(skip.team);
+    expect(count(after)).toEqual({ F4: 22, F3: 21, F2: 22, F1: 22 });
+    expect(catDrivers(after, 'F3').filter((d) => d.team === skip.team)).toHaveLength(1);
+    expect(after.history!.at(-1)).toMatchObject({ to: 'F3', via: 'convite' });
   });
 
   it('pontos de equipes e pilotos somam ano a ano', () => {
@@ -121,5 +120,25 @@ describe('dinheiro, convites e legado', () => {
     expect(Object.keys(t1).every((k) => w.teamPts![k] >= t1[k])).toBe(true);
     expect(w.history).toHaveLength(2);
     expect(w.log).toHaveLength(2);
+  });
+});
+
+describe('meritocracia dos convites', () => {
+  it('pular categorias é raro: F4→F2 pouco, F4→F1 quase nunca; grid sempre fechado', () => {
+    let f4f3 = 0, f4f2 = 0, f4f1 = 0, seasons = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      let w = createWorld('fc', 'F4', seed * 977);
+      for (let y = 0; y < 4; y++) {
+        const { world, log } = closeSeason(w, { player: 20 }, 'fc');
+        seasons++;
+        for (const m of log.moves.filter((x) => x.via === 'convite' && x.from === 'F4')) { if (m.to === 'F3') f4f3++; if (m.to === 'F2') f4f2++; if (m.to === 'F1') f4f1++; }
+        const c = count(world);
+        for (const cat of CATS) expect(c[cat]).toBe(cat === world.playerCat ? 21 : 22);
+        w = world;
+      }
+    }
+    expect(f4f2).toBeLessThan(seasons * 0.5);
+    expect(f4f1).toBeLessThanOrEqual(2);
+    expect(f4f3 + f4f2).toBeGreaterThan(0);
   });
 });

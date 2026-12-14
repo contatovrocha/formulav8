@@ -13,6 +13,7 @@ import { acceptOffer, recordPlayerRace, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
 import { ROUNDS, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
+import { catTeam } from '../career/catTeams';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
@@ -105,7 +106,8 @@ export default function App() {
   const setTeam = (t: string) => { setTeamState(t); saveTeam(t); };
   const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
 
-  const teamObj = teamById(team);
+  // carreira: a equipe aparece com o nome/cores da categoria do jogador (F3/F2/F1 têm equipes próprias)
+  const teamObj = mode === 'champ' && world ? catTeam(world.playerCat, team) : teamById(team);
   const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id }), [teamObj, driver]);
   const rounds = ROUNDS[world?.playerCat ?? 'F4'];
   const year = world?.year ?? 2027;
@@ -141,7 +143,7 @@ export default function App() {
   }
 
   const opponents = () => (mode === 'champ' && world ? catDrivers(world, world.playerCat).map((d) => {
-    const t = teamById(d.team);
+    const t = catTeam(world.playerCat, d.team);
     const g = paceGaps(world, d);
     return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating };
   }) : rivalsFor(team).map((r) => {
@@ -208,7 +210,7 @@ export default function App() {
       const next = applyRace({ ...base, team }, order);
       setChamp(next); saveChamp(next);
       if (world) { // prêmio em dinheiro e números do ano; as outras categorias correm (simuladas) na mesma proporção
-        const rec = recordPlayerRace(world, order, base.quali?.round === base.round ? base.quali.result.rows.map((x) => x.id) : grid);
+        const rec = recordPlayerRace(world, order, base.quali?.round === base.round ? base.quali.result.rows.map((x) => x.id) : grid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])));
         setLastPrize(rec.prize);
         const adv = advanceOthers(rec.world, next.round);
         setWorld(adv.world);
@@ -242,7 +244,7 @@ export default function App() {
     }
     if (m === 'champ') ensureWorld(team);
     setMode(m); setStep('car'); }} />;
-  if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => {
+  if (step === 'car') return <CarSelect team={team} mapTeam={mode === 'champ' && world ? (id) => catTeam(world.playerCat, id) : undefined} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => {
       if (mode === 'champ' && champ && team !== champ.team) {
         if (champ.round === 0 && !champ.quali && world) { // antes da 1ª etapa do ano: troca de equipe sem perder a carreira
           setWorld(movePlayerTeam(world, champ.team, team));
@@ -288,7 +290,7 @@ export default function App() {
   }
   if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep('intro'); }}
     offers={seasonLog.offers ?? []} onAccept={seasonLog.offers?.length ? signOffer : undefined} money={world?.money} />;
-  if (step === 'career' && world) return <CareerHub world={world} playerPoints={champ?.points ?? {}} driver={driver} playerTeam={teamById(world.playerTeam)} season={champSeason} round={champ?.round ?? 0}
+  if (step === 'career' && world) return <CareerHub world={world} playerPoints={champ?.points ?? {}} driver={driver} playerTeam={catTeam(world.playerCat, world.playerTeam)} season={champSeason} round={champ?.round ?? 0}
     canSign={canSign} onAccept={signOffer} onBack={() => setStep('menu')} onPlay={() => { if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
 
   return (
