@@ -1,6 +1,6 @@
 export type RacingCategory = 'F4' | 'F3' | 'F2' | 'F1';
 
-export const CATEGORY_LABEL: Record<RacingCategory, string> = { F4: 'F4', F3: 'F3', F2: 'F2', F1: 'ELITE' };
+export const CATEGORY_LABEL: Record<RacingCategory, string> = { F4: 'F4', F3: 'F3', F2: 'F2', F1: 'F1' };
 export const CATEGORY_NAME: Record<RacingCategory, string> = {
   F4: 'Fórmula 4', F3: 'Fórmula 3', F2: 'Fórmula 2', F1: 'Fórmula Elite',
 };

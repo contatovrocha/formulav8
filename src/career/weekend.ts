@@ -1,6 +1,7 @@
 import { DEFAULT_SETUP, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { POINTS, RIVALS } from './teams';
+import { rosterWorld } from './roster';
 
 /** Uma etapa já corrida, para o histórico do jogador. */
 export interface RoundRecord { round: number; quali: number | null; finish: number | null; pts: number }
@@ -55,6 +56,8 @@ export function applyRace(c: Championship, order: { id: string; finished: boolea
 }
 
 export function standings(c: Championship): { id: string; pts: number }[] {
-  const ids = new Set(['player', ...RIVALS.map((r) => r.id), ...Object.keys(c.points)]);
+  const w = rosterWorld(); // carreira: só os pilotos da categoria do jogador
+  const base = w ? w.drivers.filter((d) => d.cat === w.playerCat).map((d) => d.id) : RIVALS.map((r) => r.id);
+  const ids = new Set(['player', ...base, ...(w ? [] : Object.keys(c.points))]);
   return [...ids].map((id) => ({ id, pts: c.points[id] ?? 0 })).sort((a, b) => b.pts - a.pts);
 }

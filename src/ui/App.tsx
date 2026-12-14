@@ -7,7 +7,10 @@ import { unlockAudio } from '../game/audio/EngineAudio';
 import { loadSettings, saveSettings, type Settings } from '../settings';
 import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '../career/localSave';
 import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../career/types';
-import { SEASON } from '../career/calendar';
+import { SEASON, calendarFor } from '../career/calendar';
+import { ROUNDS, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
+import { setRosterWorld } from '../career/roster';
+import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
@@ -18,7 +21,7 @@ import { RaceView, type IntroCard } from './RaceView';
 import { ResultsScreen2 } from './Results';
 import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, type Mode } from './Flow';
 
-type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results';
+type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results' | 'tables' | 'season';
 type Modal = null | 'driver' | 'calendar' | 'settings';
 type Info = null | { k: 'people'; tab: 'drivers' | 'teams' } | { k: 'circuits'; focus: number | null } | { k: 'grid' } | { k: 'sponsor'; id: string } | { k: 'car' } | { k: 'series' } | { k: 'speed' };
 
@@ -39,6 +42,11 @@ export default function App() {
   const [team, setTeamState] = useState(() => loadTeam());
   const [setup, setSetupState] = useState(() => loadSetup());
   const [champ, setChamp] = useState<Championship | null>(() => loadChamp());
+  // carreira de 4 categorias (F4 → F1): pilotos, equipes e categorias simuladas, salvos no navegador
+  const [world, setWorldState] = useState<CareerWorld | null>(() => loadWorld());
+  const setWorld = (w: CareerWorld | null) => { setWorldState(w); saveWorld(w); };
+  const [fresh, setFresh] = useState<Partial<Record<RacingCategory, SimRace[]>>>({});
+  const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   useEffect(() => { keepStorage(); }, []);
   const [quickEvent, setQuickEvent] = useState(0);
   const [quickNight, setQuickNight] = useState(false);
@@ -51,6 +59,22 @@ export default function App() {
   // prévia das telas de fim de sessão sem correr: ?previa=classificacao | ?previa=corrida
   useEffect(() => {
     const pv = new URLSearchParams(location.search).get('previa');
+    if (pv === 'tabelas' || pv === 'temporada') { // carreira de mentira, só na memória (não grava)
+      let w = createWorld('fc', 'F4', 2027);
+      const pts: Record<string, number> = {};
+      for (let k = 1; k <= 3; k++) w = advanceOthers(w, k).world;
+      catDrivers(w, 'F4').forEach((d, i) => { pts[d.id] = Math.max(0, 70 - i * 4); }); pts.player = 58;
+      const adv = advanceOthers(w, 4);
+      setWorldState(adv.world);
+      setChamp({ team: 'fc', round: 4, points: pts });
+      setMode('champ');
+      if (pv === 'temporada') { const end = closeSeason(adv.world, pts, 'fc'); setSeasonLog(end.log); setStep('season'); return; }
+      const order = catDrivers(adv.world, 'F4').map((d) => ({ id: d.id, finished: true }));
+      order.splice(2, 0, { id: 'player', finished: true });
+      setFresh({ ...adv.fresh, F4: [{ round: 3, order }] });
+      setStep('tables');
+      return;
+    }
     if (pv !== 'classificacao' && pv !== 'corrida') return;
     const ids = [...rivalsFor(team).map((r) => r.id)];
     ids.splice(4, 0, 'player');
@@ -66,9 +90,13 @@ export default function App() {
 
   const teamObj = teamById(team);
   const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id }), [teamObj, driver]);
-  const eventIdx = mode === 'champ' ? Math.min(champ?.round ?? 0, SEASON.length - 1) : quickEvent;
-  const event = SEASON[eventIdx];
-  const nextRound = Math.min(champ?.round ?? 0, SEASON.length - 1);
+  const rounds = ROUNDS[world?.playerCat ?? 'F4'];
+  const year = world?.year ?? 2027;
+  const champSeason = useMemo(() => calendarFor(rounds).map((e) => ({ ...e, date: e.date.replace('2027', String(year)) })), [rounds, year]);
+  const nextRound = Math.min(champ?.round ?? 0, champSeason.length - 1);
+  const event = mode === 'champ' ? champSeason[nextRound] : SEASON[quickEvent];
+  // telas do campeonato usam os pilotos da carreira (equipe e categoria atuais); os outros modos, o grid fixo
+  setRosterWorld(mode === 'champ' || step === 'modes' ? world : null);
   const night = mode === 'champ' ? event.night : quickNight;
   const wet = mode === 'champ' ? event.layout === 'lago' : quickWet; // Lago Frio: chuva no fim de semana
 
@@ -84,10 +112,34 @@ export default function App() {
     setStep('modes');
   }
 
-  const opponents = () => rivalsFor(team).map((r) => {
+  const opponents = () => (mode === 'champ' && world ? catDrivers(world, world.playerCat).map((d) => {
+    const t = teamById(d.team);
+    const g = paceGaps(world, d);
+    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
+  }) : rivalsFor(team).map((r) => {
     const t = teamById(r.team);
     return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
-  });
+  }));
+
+  /** Mundo da carreira: cria na 1ª vez (com a equipe escolhida) e converte um campeonato antigo sem perder pontos. */
+  function ensureWorld(t: string): { w: CareerWorld; c: Championship | null } {
+    if (world) return { w: world, c: champ };
+    let w = createWorld(t, driver?.category ?? 'F4');
+    let c = champ;
+    if (c) { const m = migrateLegacyChamp(w, c); w = m.world; c = m.champ; setChamp(c); saveChamp(c); }
+    setWorld(w);
+    return { w, c };
+  }
+
+  /** Fecha o ano: acesso/rebaixamento, pilotos evoluem, carros mudam; começa a próxima temporada. */
+  function endSeason(w: CareerWorld, c: Championship) {
+    const { world: nw, log } = closeSeason(w, c.points, c.team);
+    setWorld(nw);
+    const nc: Championship = { team: c.team, round: 0, points: {}, quali: null, history: [] };
+    setChamp(nc); saveChamp(nc);
+    if (driver) { const d = { ...driver, category: nw.playerCat }; saveCareer(d); setDriver(d); }
+    setSeasonLog(log); setMode('champ'); setStep('season');
+  }
 
   function quickGrid(): string[] {
     const ops = opponents().sort((a, b) => b.pace - a.pace + (Math.random() - 0.5) * 0.02).map((o) => o.id);
@@ -102,6 +154,7 @@ export default function App() {
 
   function startWeekend() {
     setResult(null);
+    if (mode === 'champ' && !world) ensureWorld(team);
     if (champQuali) { setQuali(champQuali); setGrid(champQuali.rows.map((x) => x.id)); setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
     setQuali(null);
     if (mode === 'practice') setKind('practice');
@@ -123,15 +176,21 @@ export default function App() {
     }
     if (r.kind === 'race' && mode === 'champ') {
       const base = champ ?? { team, round: 0, points: {} };
-      const next = applyRace({ ...base, team }, r.rows.map((x) => ({ id: x.id, finished: x.time !== null })));
+      const order = r.rows.map((x) => ({ id: x.id, finished: x.time !== null }));
+      const next = applyRace({ ...base, team }, order);
       setChamp(next); saveChamp(next);
+      if (world) { // as outras categorias correm (simuladas) na mesma proporção do ano
+        const adv = advanceOthers(world, next.round);
+        setWorld(adv.world);
+        setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order }] });
+      }
     }
     setStep('results');
   }
 
   function afterResults() {
     if (result?.kind === 'quali') { setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
-    if (mode === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); setStep('menu'); return; }
+    if (mode === 'champ' && result?.kind === 'race' && world) { setStep('tables'); return; }
     setStep('intro');
   }
 
@@ -145,12 +204,24 @@ export default function App() {
     time: quali ? formatLap(quali.rows.find((x) => x.id === 'player')?.time ?? null) : '—', color: teamObj.color, number: driver?.number ?? 27,
   } : null;
 
-  if (step === 'modes') return <ModesScreen champ={champ} onBack={() => setStep('menu')} onPick={(m) => { if (m === 'champ' && champ && champ.round >= SEASON.length) { saveChamp(null); setChamp(null); } else if (m === 'champ' && champ) { setTeamState(champ.team); setMode(m); setStep('intro'); return; } setMode(m); setStep('car'); }} />;
+  if (step === 'modes') return <ModesScreen champ={champ} rounds={rounds} cat={world?.playerCat ?? driver?.category ?? 'F4'} year={year} onBack={() => setStep('menu')} onPick={(m) => {
+    if (m === 'champ' && champ) {
+      const { w, c } = ensureWorld(champ.team);
+      if (c && c.round >= ROUNDS[w.playerCat]) { setTeamState(c.team); endSeason(w, c); return; }
+      setTeamState(champ.team); setMode(m); setStep('intro'); return;
+    }
+    if (m === 'champ') ensureWorld(team);
+    setMode(m); setStep('car'); }} />;
   if (step === 'car') return <CarSelect team={team} number={driver?.number ?? 27} driver={driver} onChange={setTeam} onBack={() => setStep('modes')} onNext={() => {
       if (mode === 'champ' && champ && team !== champ.team) {
-        if (!window.confirm(`Trocar de equipe recomeça o campeonato (você está na etapa ${Math.min(champ.round + 1, SEASON.length)}). Continuar?`)) { setTeam(champ.team); return; }
-        resetChamp();
-      }
+        if (champ.round === 0 && !champ.quali && world) { // antes da 1ª etapa do ano: troca de equipe sem perder a carreira
+          setWorld(movePlayerTeam(world, champ.team, team));
+          const c = { ...champ, team }; setChamp(c); saveChamp(c);
+        } else {
+          if (!window.confirm(`Trocar de equipe no meio da temporada recomeça a carreira do zero, na F4 (você está na etapa ${Math.min(champ.round + 1, rounds)}). Para trocar sem perder, espere o fim do ano. Continuar?`)) { setTeam(champ.team); return; }
+          resetChamp(); setWorld(null);
+        }
+      } else if (mode === 'champ' && !champ && world && world.playerTeam !== team) setWorld(movePlayerTeam(world, world.playerTeam, team));
       setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
   if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
@@ -170,32 +241,38 @@ export default function App() {
     );
   }
   if (step === 'results' && result) {
-    const seasonOver = mode === 'champ' && (champ?.round ?? 0) >= SEASON.length && result.kind === 'race';
+    const seasonOver = mode === 'champ' && (champ?.round ?? 0) >= rounds && result.kind === 'race';
     return (
       <ResultsScreen2 result={result} driver={driver} playerTeam={teamObj} event={event} champ={mode === 'champ' ? champ : null} onMenu={() => setStep('menu')}
         onNext={afterResults}
-        nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : seasonOver ? 'FIM DA TEMPORADA' : mode === 'champ' ? 'PRÓXIMA ETAPA' : 'CORRER DE NOVO'} />
+        nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : mode === 'champ' ? 'CLASSIFICAÇÕES' : seasonOver ? 'FIM DA TEMPORADA' : 'CORRER DE NOVO'} />
     );
   }
+  if (step === 'tables' && world && champ) {
+    const over = champ.round >= rounds;
+    return <CareerTables world={world} playerPoints={champ.points} races={fresh} driver={driver} playerTeam={teamObj} onMenu={() => setStep('menu')}
+      nextLabel={over ? 'FIM DA TEMPORADA' : 'PRÓXIMA ETAPA'} onNext={() => (over ? endSeason(world, champ) : setStep('intro'))} />;
+  }
+  if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep('intro'); }} />;
 
   return (
     <div className="stage stage-home">
-      <Home driver={driver} team={teamObj} bestLap={bestLap} nextRound={nextRound}
+      <Home driver={driver} team={teamObj} bestLap={bestLap} nextRound={nextRound} nextEvent={champSeason[nextRound]}
         showroom={<Showroom look={look} view="card" onClick={() => setInfo({ k: 'car' })} />}
         onPlay={play} onDriver={() => setModal('driver')} onCareer={() => setModal('calendar')} onSettings={() => setModal('settings')} open={setInfo} />
 
       {modal === 'driver' && (
         <DriverModal driver={driver} onClose={() => setModal(null)}
           onSave={(d) => { saveCareer(d); setDriver(d); setModal(null); }}
-          onReset={() => { clearCareer(); setDriver(null); setBestLap(null); setModal(null); }} />
+          onReset={() => { clearCareer(); setDriver(null); setBestLap(null); setModal(null); resetChamp(); setWorld(null); }} />
       )}
-      {modal === 'calendar' && <CalendarModal onClose={() => setModal(null)} driver={driver} onOpen={(i) => { setModal(null); setInfo({ k: 'circuits', focus: i }); }} />}
+      {modal === 'calendar' && <CalendarModal onClose={() => setModal(null)} cat={world?.playerCat ?? driver?.category ?? 'F4'} season={champSeason} year={year} onOpen={(i) => { setModal(null); setInfo({ k: 'circuits', focus: i }); }} />}
       {info?.k === 'people' && <PeopleModal tab={info.tab} driver={driver} team={teamObj} onClose={() => setInfo(null)} />}
       {info?.k === 'circuits' && <CircuitsModal focus={info.focus} onClose={() => setInfo(null)} />}
       {info?.k === 'grid' && <GridModal team={team} onClose={() => setInfo(null)} />}
       {info?.k === 'sponsor' && <SponsorModal id={info.id} onClose={() => setInfo(null)} />}
       {info?.k === 'car' && <CarModal team={teamObj} onClose={() => setInfo(null)} onTeams={() => setInfo({ k: 'people', tab: 'teams' })} />}
-      {info?.k === 'series' && <SeriesModal current={driver?.category ?? 'F4'} onClose={() => setInfo(null)} />}
+      {info?.k === 'series' && <SeriesModal current={world?.playerCat ?? driver?.category ?? 'F4'} onClose={() => setInfo(null)} />}
       {info?.k === 'speed' && <StatModal kind="speed" onClose={() => setInfo(null)} onOpen={() => setInfo({ k: 'circuits', focus: null })} />}
       {modal === 'settings' && <SettingsModal settings={settings} onChange={updateSettings} onClose={() => setModal(null)} />}
     </div>
@@ -253,18 +330,18 @@ function DriverModal({ driver, onClose, onSave, onReset }: {
   );
 }
 
-function CalendarModal({ onClose, driver, onOpen }: { onClose: () => void; driver: DriverProfile | null; onOpen: (i: number) => void }) {
+function CalendarModal({ onClose, cat, season, year, onOpen }: { onClose: () => void; cat: RacingCategory; season: typeof SEASON; year: number; onOpen: (i: number) => void }) {
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal cal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><span className="tag">TEMPORADA 2027</span><button className="icon" onClick={onClose} aria-label="Fechar"><X size={18} /></button></div>
-        <h2>Carreira {driver ? CATEGORY_LABEL[driver.category] : 'F4'}</h2>
+        <div className="modal-head"><span className="tag">TEMPORADA {year}</span><button className="icon" onClick={onClose} aria-label="Fechar"><X size={18} /></button></div>
+        <h2>Carreira {CATEGORY_LABEL[cat]}</h2>
         <ol>
-          {SEASON.map((e) => (
-            <li key={e.round} role="button" tabIndex={0} onClick={() => onOpen(e.round - 1)}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
+          {season.map((e) => (
+            <li key={e.round} role="button" tabIndex={0} onClick={() => onOpen(SEASON.findIndex((x) => x.layout === e.layout))}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
           ))}
         </ol>
-        <p className="note">Top 3 = sobe de categoria</p>
+        <p className="note">{cat === 'F4' ? '6 primeiros sobem para a F3' : cat === 'F3' ? '4 primeiros sobem · 6 últimos descem' : cat === 'F2' ? '2 primeiros sobem · 4 últimos descem' : '2 últimos descem para a F2'}</p>
       </div>
     </div>
   );

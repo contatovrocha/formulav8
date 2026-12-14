@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X, ArrowLeft, MapPin, CalendarDays, Gauge } from 'lucide-react';
 import { RIVALS, TEAMS, teamById, type Team } from '../career/teams';
-import { SEASON } from '../career/calendar';
+import { SEASON, type RaceEvent } from '../career/calendar';
 import { CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { LAYOUTS } from '../game/Track';
 import { CIRCUIT_COUNTRY, COUNTRY_NAME, DRIVER_COUNTRY, Flag, SPONSORS, circuitPhoto, countryOf, photoUrl, teamTone } from './media';
@@ -157,8 +157,8 @@ function TeamCard({ team: t, pos, mine }: { team: Team; pos: number; mine: boole
 }
 
 // ------------------------------------------------------------------ circuitos
-export function CircuitBanner({ index, onClick, compact = false }: { index: number; onClick?: () => void; compact?: boolean }) {
-  const e = SEASON[index];
+export function CircuitBanner({ index, event, onClick, compact = false }: { index: number; event?: RaceEvent; onClick?: () => void; compact?: boolean }) {
+  const e = event ?? SEASON[index];
   const cc = CIRCUIT_COUNTRY[e.layout];
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -291,7 +291,7 @@ export function SeriesModal({ current, onClose }: { current: RacingCategory; onC
           </li>
         ))}
       </ol>
-      <p className="dim">Termine o campeonato entre os 3 primeiros para subir de categoria.</p>
+      <p className="dim">Acesso e rebaixamento pelos pontos do ano: F4⇄F3 trocam 6 pilotos, F3⇄F2 trocam 4 e F2⇄F1 trocam 2. Etapas: F4 6, F3 6, F2 8, F1 10. Você corre a sua categoria na pista; as outras são simuladas com a força de cada piloto e carro.</p>
     </InfoModal>
   );
 }

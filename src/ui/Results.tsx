@@ -7,7 +7,8 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { RIVALS, teamById, type Team } from '../career/teams';
+import type { Team } from '../career/teams';
+import { personOf } from '../career/roster';
 import type { RaceEvent } from '../career/calendar';
 import type { DriverProfile } from '../career/types';
 import type { SessionResult } from '../game/RaceScene';
@@ -18,12 +19,12 @@ import { Logo, V8Mark } from './Brand';
 import { Helmet } from './Flow';
 import { CIRCUIT_COUNTRY, DRIVER_COUNTRY, Flag, countryOf, photoUrl, teamTone } from './media';
 
-interface Who { id: string; name: string; team: Team; country: string; number: number; me: boolean }
+interface Who { id: string; name: string; team: Team; country: string; number: number; me: boolean; photo?: boolean; helmet?: string }
 
-function who(id: string, driver: DriverProfile | null, playerTeam: Team): Who {
+export function who(id: string, driver: DriverProfile | null, playerTeam: Team): Who {
   if (id === 'player') return { id, name: driver?.name ?? 'Você', team: playerTeam, country: countryOf(driver?.nationality), number: driver?.number ?? 27, me: true };
-  const r = RIVALS.find((x) => x.id === id)!;
-  return { id, name: r.name, team: teamById(r.team), country: DRIVER_COUNTRY[id] ?? 'br', number: r.number, me: false };
+  const p = personOf(id);
+  return { id, name: p.name, team: p.team, country: p.country ?? DRIVER_COUNTRY[id] ?? 'br', number: p.number, me: false, photo: p.photo, helmet: p.helmet };
 }
 
 const last = (n: string) => n.trim().split(/\s+/).slice(-1)[0].toUpperCase();
@@ -51,6 +52,7 @@ function TeamLogo({ team, tone = 'auto' }: { team: Team; tone?: 'auto' | 'white'
 
 function Portrait({ w, driver }: { w: Who; driver: DriverProfile | null }) {
   if (w.me) return <span className="pd-helmet"><Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /></span>;
+  if (w.photo === false) return <span className="pd-helmet"><Helmet color={w.helmet ?? '#f4f4f2'} accent={w.team.accent} number={w.number} /></span>;
   return <img src={photoUrl(w.id)} alt={w.name} draggable={false} />;
 }
 

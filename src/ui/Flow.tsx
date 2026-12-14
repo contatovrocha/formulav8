@@ -8,6 +8,7 @@ import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
 import type { CarLook } from '../game/CarModel';
 import type { FigureLook } from '../game/Figure';
 import { TEAMS, RIVALS, teamById, type Team } from '../career/teams';
+import { rosterWorld } from '../career/roster';
 import { SEASON, type RaceEvent } from '../career/calendar';
 import type { DriverProfile } from '../career/types';
 import type { CarSetup, TyreCompound } from '../simulation/FormulaVehicle';
@@ -20,7 +21,7 @@ import { COMPOUNDS } from '../simulation/tyres';
 
 export type Mode = 'quick' | 'champ' | 'quali' | 'practice';
 
-function Shell({ title, step, onBack, children, action, className = '' }: {
+export function Shell({ title, step, onBack, children, action, className = '' }: {
   title: string; step?: string; onBack?: () => void; children: ReactNode; action?: ReactNode; className?: string;
 }) {
   return (
@@ -59,18 +60,18 @@ const Next = ({ onClick, label = 'CONTINUAR' }: { onClick: () => void; label?: s
 
 // --------------------------------------------------------------------- modos
 /** Resumo do campeonato salvo: etapa, pontos, posição e o que falta na etapa. */
-function champSummary(c: Championship): string {
-  if (c.round >= SEASON.length) return `Temporada encerrada · ${c.points.player ?? 0} pts`;
+function champSummary(c: Championship, rounds: number, cat: string): string {
+  if (c.round >= rounds) return `${cat} · Temporada encerrada · ${c.points.player ?? 0} pts`;
   const pos = standings(c).findIndex((x) => x.id === 'player') + 1;
   const pending = c.quali && c.quali.round === c.round ? ' · falta a corrida' : '';
-  return `Continuar · Etapa ${c.round + 1}/${SEASON.length} · ${c.points.player ?? 0} pts · P${pos}${pending}`;
+  return `${cat} · Etapa ${c.round + 1}/${rounds} · ${c.points.player ?? 0} pts · P${pos}${pending}`;
 }
 
 /** Tela de modos: foto de largada em movimento lento, trama de pontos e a marca no alto (referência de pôster de GP). */
-export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => void; onBack: () => void; champ: Championship | null }) {
+export function ModesScreen({ onPick, onBack, champ, rounds = SEASON.length, cat = 'F4', year = 2027 }: { onPick: (m: Mode) => void; onBack: () => void; champ: Championship | null; rounds?: number; cat?: string; year?: number }) {
   const tiles: { m: Mode | 'online'; icon: ReactNode; t: string; s: string }[] = [
     { m: 'quick', icon: <Zap size={30} />, t: 'CORRIDA', s: '22 carros · 5 voltas · pit stop' },
-    { m: 'champ', icon: <Trophy size={30} />, t: 'CAMPEONATO', s: champ ? champSummary(champ) : `${SEASON.length} etapas · pontos` },
+    { m: 'champ', icon: <Trophy size={30} />, t: 'CAMPEONATO', s: champ ? champSummary(champ, rounds, cat) : `Carreira ${cat} → F1 · sobe e desce` },
     { m: 'quali', icon: <FlagIcon size={30} />, t: 'CLASSIFICAÇÃO', s: 'Volta rápida e grid de largada' },
     { m: 'practice', icon: <Timer size={30} />, t: 'TREINO LIVRE', s: 'Sozinho na pista' },
     { m: 'online', icon: <Users size={30} />, t: 'ONLINE', s: 'Em breve' },
@@ -81,7 +82,7 @@ export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => vo
       <div className="mx-hero">
         <div className="mx-brand"><span className="mx-bar" /><Logo size={46} sub={false} /><span className="mx-bar" /></div>
         <h2 className="mx-tag">PURA <b>VELOCIDADE</b></h2>
-        <p className="mx-line">TEMPORADA 2027 · 22 CARROS · {SEASON.length} CIRCUITOS</p>
+        <p className="mx-line">TEMPORADA {year} · 22 CARROS · {SEASON.length} CIRCUITOS</p>
       </div>
       <div className="mode-grid mx-grid">
         {tiles.map((x, i) => (
@@ -136,8 +137,11 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - d.y)) go(dx < 0 ? 1 : -1);
   };
   const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor, model: t.id };
+  // carreira: o companheiro é o piloto da sua categoria nessa equipe (pode não ter foto: capacete)
+  const cw = rosterWorld();
+  const wm = cw ? cw.drivers.filter((d) => d.cat === cw.playerCat && d.team === t.id).sort((a, b) => b.rating - a.rating)[0] : undefined;
   const mates = RIVALS.filter((r) => r.team === t.id);
-  const lead = mates[0];
+  const lead = wm ? { id: wm.id, name: wm.name, number: wm.number, country: wm.country, photo: !!wm.photo, helmet: wm.helmet } : mates[0] ? { ...mates[0], country: DRIVER_COUNTRY[mates[0].id], photo: true } : undefined;
   const prev = TEAMS[(i - 1 + TEAMS.length) % TEAMS.length];
   const next = TEAMS[(i + 1) % TEAMS.length];
   const country = countryOf(driver?.nationality);
@@ -153,7 +157,7 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
         ))}
         <div className="cs2-panel mate">
           <span>COMPANHEIRO</span>
-          {lead && <div className="cs2-mate"><img src={photoUrl(lead.id)} alt="" /><div><Flag code={DRIVER_COUNTRY[lead.id]} /><b>{lead.name.split(' ').slice(-1)[0].toUpperCase()}</b><small>#{lead.number} · {COUNTRY_NAME[DRIVER_COUNTRY[lead.id]]}</small></div></div>}
+          {lead && <div className="cs2-mate">{lead.photo ? <img src={photoUrl(lead.id)} alt="" /> : <Helmet color={lead.helmet} accent={t.accent} number={lead.number} />}<div><Flag code={lead.country} /><b>{lead.name.split(' ').slice(-1)[0].toUpperCase()}</b><small>#{lead.number} · {COUNTRY_NAME[lead.country]}</small></div></div>}
         </div>
       </div>
       <button className="cs2-arrow l" onClick={() => go(-1)} aria-label={`Anterior: ${prev.name}`}><ChevronLeft size={26} /></button>
@@ -356,7 +360,7 @@ export function RoundIntro({ event, mode, onStart, onBack, onChangeEvent, night,
       <div className="round-card">
         <div className="round-row">
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(-1)} aria-label="Anterior"><ChevronLeft /></button>}
-          <div className="round-banner"><CircuitBanner index={event.round - 1} compact /><p>{event.place} · {event.short}</p></div>
+          <div className="round-banner"><CircuitBanner index={event.round - 1} event={event} compact /><p>{event.place} · {event.short}</p></div>
           {onChangeEvent && <button className="arrow-s" onClick={() => onChangeEvent(1)} aria-label="Próximo"><ChevronRight /></button>}
         </div>
         <Track3D layout={event.layout} night={night} />

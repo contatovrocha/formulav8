@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, Settings as Gear, Play, User } from 'lucide-react';
 import { RIVALS, TEAMS, type Team } from '../career/teams';
-import { SEASON } from '../career/calendar';
+import { SEASON, type RaceEvent } from '../career/calendar';
 import { type DriverProfile } from '../career/types';
 import { formatLap } from '../game/format';
 import { Logo } from './Brand';
@@ -18,11 +18,11 @@ export type HomeOpen =
 
 const place = (s: string) => s.replace(/^GP (do |da |das |de )?/, '');
 
-export function Home({ driver, team, bestLap, nextRound, showroom, onPlay, onDriver, onCareer, onSettings, open }: {
-  driver: DriverProfile | null; team: Team; bestLap: number | null; nextRound: number; showroom: ReactNode;
+export function Home({ driver, team, bestLap, nextRound, nextEvent, showroom, onPlay, onDriver, onCareer, onSettings, open }: {
+  driver: DriverProfile | null; team: Team; bestLap: number | null; nextRound: number; nextEvent?: RaceEvent; showroom: ReactNode;
   onPlay: () => void; onDriver: () => void; onCareer: () => void; onSettings: () => void; open: (o: HomeOpen) => void;
 }) {
-  const ev = SEASON[nextRound];
+  const ev = nextEvent ?? SEASON[Math.min(nextRound, SEASON.length - 1)];
   const order = [...TEAMS].sort((a, b) => a.gap - b.gap);
   const faces = order.slice(0, 3).map((t) => RIVALS.find((r) => r.team === t.id)!).filter(Boolean);
   const [c1, c2] = teamTone(team);

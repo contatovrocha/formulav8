@@ -20,3 +20,18 @@ export const SEASON: RaceEvent[] = [
   { round: 5, name: 'Grande Prêmio do Lago Frio', short: 'GP do Lago Frio', place: 'Circuito Lago Frio', date: '18 a 20 de junho de 2027', blurb: 'Chance de chuva em todos os dias do fim de semana.', layout: 'lago', night: false },
   { round: 6, name: 'Grande Prêmio Final Noturno', short: 'GP Final Noturno', place: 'Arena Porto Vesper', date: '16 a 18 de julho de 2027', blurb: 'A decisão do campeonato sob as luzes da metrópole: arranha-céus, roda-gigante e a cúpula de vidro ao lado da reta.', layout: 'porto', night: true },
 ];
+
+/** Etapas extras (repetem traçados com outro nome, horário e data) para a F2 (8) e a F1 (10). */
+const EXTRA: Omit<RaceEvent, 'round'>[] = [
+  { name: 'Grande Prêmio Noturno do Vale', short: 'GP Noturno do Vale', place: 'Autódromo Vale Rubro', date: '6 a 8 de agosto de 2027', blurb: 'O Vale Rubro sob refletores: a mesma subida longa até os boxes, agora com o asfalto frio da noite.', layout: 'vale', night: true },
+  { name: 'Grande Prêmio da Riviera Âmbar', short: 'GP da Riviera', place: 'Circuito Costa Âmbar', date: '27 a 29 de agosto de 2027', blurb: 'Segunda visita às ruas da Costa Âmbar, no fim do verão: guard-rail colado e zero margem de erro.', layout: 'costa', night: false },
+  { name: 'Grande Prêmio dos Pinheiros', short: 'GP dos Pinheiros', place: 'Anel da Serra Alta', date: '17 a 19 de setembro de 2027', blurb: 'A Serra Alta no outono: compressão, subida cega e a dupla de esquerda rápida.', layout: 'serra', night: false },
+  { name: 'Grande Prêmio Aurora Noturno', short: 'GP Aurora Noturno', place: 'Pista Nova Aurora', date: '15 a 17 de outubro de 2027', blurb: 'As retas do deserto à noite: vácuo, chicanes de freada brutal e a parabólica iluminada.', layout: 'planicie', night: true },
+];
+
+/** Calendário da categoria: F4/F3 com 6 etapas, F2 com 8, F1 com 10 (a final noturna fica por último). */
+export function calendarFor(rounds: number): RaceEvent[] {
+  const base = SEASON.slice(0, 5);
+  const extra = EXTRA.slice(0, Math.max(0, rounds - 6));
+  return [...base, ...extra, SEASON[5]].slice(0, rounds).map((e, i) => ({ ...e, round: i + 1, date: i === rounds - 1 && rounds > 6 ? '12 a 14 de novembro de 2027' : e.date }));
+}
