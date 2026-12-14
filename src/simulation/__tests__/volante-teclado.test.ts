@@ -17,14 +17,14 @@ function hold(speed: number, secs: number): number {
 
 describe('volante do teclado', () => {
   test('toque curto = correção fina; segurar = mais giro', () => {
-    expect(hold(80, 0.25)).toBeLessThan(0.15);
-    expect(hold(80, 0.5)).toBeGreaterThan(hold(80, 0.25));
-    expect(hold(80, 1.0)).toBeGreaterThan(hold(80, 0.5));
+    expect(hold(80, 0.1)).toBeLessThan(0.15);
+    expect(hold(80, 0.3)).toBeGreaterThan(hold(80, 0.1));
+    expect(hold(80, 0.6)).toBeGreaterThan(hold(80, 0.3));
   });
-  test('chega ao batente: ~0,5 s devagar, ~1,4 s em alta', () => {
-    expect(hold(5, 0.55)).toBeCloseTo(1, 2);
-    expect(hold(80, 1.0)).toBeLessThan(0.7);
-    expect(hold(80, 1.45)).toBeCloseTo(1, 2);
+  test('na reta chega ao batente: ~0,35 s devagar, ~0,7 s em alta', () => {
+    expect(hold(5, 0.4)).toBeCloseTo(1, 2);
+    expect(hold(80, 0.5)).toBeLessThan(0.8);
+    expect(hold(80, 0.75)).toBeCloseTo(1, 2);
   });
   test('soltou: volta ao centro em ~0,2 s', () => {
     const ic = new InputController() as unknown as { speed: number; keyboardSteer: (k: number, dt: number) => number };
@@ -60,7 +60,7 @@ describe('volante inteligente na curva', () => {
   });
   test('na reta (sem curva) continua progressivo', () => {
     expect(cornerSteerNeed(0, 60)).toBe(0);
-    expect(cornerSteerNeed(1 / 1000, 60)).toBe(0);
+    expect(cornerSteerNeed(1 / 2000, 60)).toBe(0);
   });
 });
 
