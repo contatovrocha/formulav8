@@ -14,6 +14,7 @@
  */
 import { RIVALS, TEAMS, POINTS, type Rival } from './teams';
 import type { RacingCategory } from './types';
+import { markChanged } from './cloud';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -450,7 +451,7 @@ export function loadWorld(): CareerWorld | null {
   try { const raw = localStorage.getItem(WORLD_KEY); const w = raw ? (JSON.parse(raw) as CareerWorld) : null; return w && w.v === 1 ? w : null; } catch { return null; }
 }
 export function saveWorld(w: CareerWorld | null): void {
-  try { if (w) localStorage.setItem(WORLD_KEY, JSON.stringify(w)); else localStorage.removeItem(WORLD_KEY); } catch { /* ignore */ }
+  try { if (w) localStorage.setItem(WORLD_KEY, JSON.stringify(w)); else localStorage.removeItem(WORLD_KEY); markChanged(); } catch { /* ignore */ }
 }
 
 export const driverById = (w: CareerWorld | null, id: string): WDriver | undefined => w?.drivers.find((d) => d.id === id);
