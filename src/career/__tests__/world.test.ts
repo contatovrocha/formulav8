@@ -71,3 +71,55 @@ describe('carreira F4 → F1', () => {
     expect(zoneOf('F1', 1)).toBeNull();
   });
 });
+
+import { acceptOffer, recordPlayerRace, racePrize, teamStandings } from '../world';
+
+describe('dinheiro, convites e legado', () => {
+  it('prêmio por corrida é milionário na F1 e menor na F4', () => {
+    expect(racePrize('F1', 1, true)).toBe(9_200_000);
+    expect(racePrize('F4', 1, true)).toBe(350_000);
+    expect(racePrize('F4', 15, true)).toBe(50_000);
+  });
+
+  it('corrida do jogador soma dinheiro, posições ganhas e pódio da equipe', () => {
+    const w = createWorld('fc', 'F4', 5);
+    const ids = catDrivers(w, 'F4').map((d) => d.id);
+    const order = ['player', ...ids].map((id) => ({ id, finished: true }));
+    const grid = [...ids.slice(0, 9), 'player', ...ids.slice(9)];
+    const { world, prize } = recordPlayerRace(w, order, grid);
+    expect(prize).toBe(350_000);
+    expect(world.money).toBe(350_000);
+    expect(world.stats!.gained.player).toBe(9);
+    expect(world.stats!.teamPodiums.F4.fc).toBeGreaterThanOrEqual(1);
+    expect(teamStandings(world, 'F4', { player: 25 })[0].id).toBe('fc');
+  });
+
+  it('campeão da F4 ganha prêmio, pontos de carreira, convites; aceitar pula para a F2 e o grid fecha', () => {
+    const w = createWorld('fc', 'F4', 21);
+    const { world, log } = closeSeason(w, { player: 150 }, 'fc');
+    expect(log.awards!.some((a) => a.mine && a.kind === 'campeao' && a.value === 2_000_000)).toBe(true);
+    expect(world.money).toBeGreaterThanOrEqual(2_000_000);
+    expect(world.careerPts!.player).toBe(150 + 50);
+    expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1, to: 'F3', via: 'zona' });
+    expect(world.offers!.length).toBeGreaterThan(0);
+    const skip = world.offers!.find((o) => o.cat === 'F2');
+    expect(skip).toBeTruthy();
+    const after = acceptOffer(world, skip!);
+    expect(after.playerCat).toBe('F2');
+    expect(after.playerTeam).toBe(skip!.team);
+    expect(after.careerPts!.player).toBe(300);
+    expect(count(after)).toEqual({ F4: 22, F3: 22, F2: 21, F1: 22 });
+    expect(catDrivers(after, 'F2').filter((d) => d.team === skip!.team)).toHaveLength(1);
+    expect(after.history!.at(-1)).toMatchObject({ to: 'F2', via: 'convite' });
+  });
+
+  it('pontos de equipes e pilotos somam ano a ano', () => {
+    let w = createWorld('fc', 'F4', 8);
+    w = closeSeason(w, { player: 10 }, 'fc').world;
+    const t1 = { ...w.teamPts! };
+    w = closeSeason(w, { player: 10 }, 'fc').world;
+    expect(Object.keys(t1).every((k) => w.teamPts![k] >= t1[k])).toBe(true);
+    expect(w.history).toHaveLength(2);
+    expect(w.log).toHaveLength(2);
+  });
+});

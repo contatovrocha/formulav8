@@ -7,12 +7,13 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
-import { CATS, ROUNDS, SWAP, catStandings, zoneOf, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
+import { CATS, ROUNDS, SWAP, brl, catStandings, teamStandings, zoneOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
+import { teamById } from '../career/teams';
 import { Flag } from './media';
 import { Shell } from './Flow';
 import { who } from './Results';
 
-const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
+export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 const RULE: Record<RacingCategory, string> = {
   F4: `${SWAP.F4} primeiros sobem para a F3`,
   F3: `${SWAP.F3} primeiros sobem · ${SWAP.F4} últimos descem`,
@@ -20,7 +21,7 @@ const RULE: Record<RacingCategory, string> = {
   F1: `${SWAP.F2} últimos descem para a F2`,
 };
 
-function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | string; id: string; right: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team }) {
+export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | string; id: string; right: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team }) {
   const w = who(id, driver, playerTeam);
   return (
     <li className={`st-row ${w.me ? 'me' : ''} ${zone ?? ''}`}>
@@ -37,11 +38,31 @@ function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | strin
 
 const PTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
-export function CareerTables({ world, playerPoints, races, driver, playerTeam, onNext, nextLabel, onMenu }: {
+export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat: RacingCategory; playerPoints?: Record<string, number> }) {
+  return (
+    <ol className="st-list">
+      {teamStandings(world, cat, playerPoints).map((t, i) => {
+        const tm = teamById(t.id);
+        return (
+          <li key={t.id} className={`st-row st-trow ${cat === world.playerCat && t.id === world.playerTeam ? 'me' : ''}`}>
+            <span className="st-pos">{i + 1}</span>
+            <i className="st-team" style={{ background: tm.color, boxShadow: `inset 0 0 0 2px ${tm.accent}` }} />
+            <b>{tm.name}</b>
+            <small>{t.podiums} {t.podiums === 1 ? 'pódio' : 'pódios'}</small>
+            <em>{t.pts}</em>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function CareerTables({ world, playerPoints, races, driver, playerTeam, onNext, nextLabel, onMenu, prize }: {
   world: CareerWorld; playerPoints: Record<string, number>; races: Partial<Record<RacingCategory, SimRace[]>>;
-  driver: DriverProfile | null; playerTeam: Team; onNext: () => void; nextLabel: string; onMenu: () => void;
+  driver: DriverProfile | null; playerTeam: Team; onNext: () => void; nextLabel: string; onMenu: () => void; prize?: number | null;
 }) {
   const [cat, setCat] = useState<RacingCategory>(world.playerCat);
+  const [teams, setTeams] = useState(false);
   const table = catStandings(world, cat, playerPoints);
   const list = races[cat] ?? [];
   const race = list[list.length - 1];
@@ -49,6 +70,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
   return (
     <Shell title={`CLASSIFICAÇÕES ${world.year}`} className="standings"
       action={<><button className="btn-red btn-next" onClick={onNext} autoFocus>{nextLabel} <ChevronRight size={18} /></button><button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
+      {prize != null && <p className="st-money">Prêmio desta corrida <b>+{brl(prize)}</b> · na sua conta <b>{brl(world.money ?? 0)}</b></p>}
       <nav className="st-tabs">
         {CATS.map((c) => {
           const lead = catStandings(world, c, playerPoints)[0];
@@ -71,19 +93,44 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           ) : <p className="st-empty">A {cat} não correu nesta rodada ({done} de {ROUNDS[cat]} etapas feitas). Ela corre {ROUNDS[cat]} etapas no ano, a sua corre {ROUNDS[world.playerCat]}.</p>}
         </section>
         <section className="st-card">
-          <header><b>CAMPEONATO</b><span>{cat} · {done}/{ROUNDS[cat]} ETAPAS</span></header>
-          <p className="st-rule">{RULE[cat]}</p>
-          <ol className="st-list">
-            {table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={zoneOf(cat, i + 1, table.length)} driver={driver} playerTeam={playerTeam} />)}
-          </ol>
+          <header><b>CAMPEONATO</b><span className="seg-mini"><button className={!teams ? 'on' : ''} onClick={() => setTeams(false)}>PILOTOS</button><button className={teams ? 'on' : ''} onClick={() => setTeams(true)}>EQUIPES</button></span></header>
+          <p className="st-rule">{teams ? `Equipes: soma dos pontos dos 2 pilotos · ${done}/${ROUNDS[cat]} etapas` : RULE[cat]}</p>
+          {teams ? <TeamRows world={world} cat={cat} playerPoints={playerPoints} /> : (
+            <ol className="st-list">
+              {table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={zoneOf(cat, i + 1, table.length)} driver={driver} playerTeam={playerTeam} />)}
+            </ol>
+          )}
         </section>
       </div>
     </Shell>
   );
 }
 
-export function SeasonSummary({ log, driver, onNext, onMenu }: { log: SeasonLog; driver: DriverProfile | null; onNext: () => void; onMenu: () => void }) {
-  const p = log.player;
+const KIND = { campeao: 'CAMPEÃO', posicoes: 'MAIS POSIÇÕES GANHAS', podios: 'EQUIPE COM MAIS PÓDIOS' } as const;
+
+export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAccept: (o: Offer) => void; signed?: Offer | null }) {
+  if (signed) { const t = teamById(signed.team); return <p className="se-signed">Você assinou com a <b>{t.name}</b> na <b>{signed.cat}</b> e recebeu {brl(signed.salary)} de luvas.</p>; }
+  if (!offers.length) return <p className="st-rule">Nenhum convite neste fim de ano. Vá bem na pista (pontos e posições ganhas) para ser chamado.</p>;
+  return (
+    <ul className="se-offers">
+      {offers.map((o) => {
+        const t = teamById(o.team);
+        return (
+          <li key={o.cat + o.team} style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[o.cat] }}>
+            <span className="se-ocat">{o.cat}</span>
+            <div><b>{t.name}</b><small>{o.why} · luvas {brl(o.salary)}</small></div>
+            <button className="btn-red" onClick={() => onAccept(o)}>ACEITAR</button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAccept, money }: { log: SeasonLog; driver: DriverProfile | null; onNext: () => void; onMenu: () => void; offers?: Offer[]; onAccept?: (o: Offer) => void; money?: number }) {
+  const [signed, setSigned] = useState<Offer | null>(null);
+  const p = signed ? { ...log.player, to: signed.cat } : log.player;
+  const mine = (log.awards ?? []).filter((a) => a.mine);
   const up = CATS.indexOf(p.to) > CATS.indexOf(p.cat), down = CATS.indexOf(p.to) < CATS.indexOf(p.cat);
   return (
     <Shell title={`FIM DA TEMPORADA ${log.year}`} className="standings season-end"
@@ -91,8 +138,27 @@ export function SeasonSummary({ log, driver, onNext, onMenu }: { log: SeasonLog;
       <div className={`se-me ${up ? 'up' : down ? 'down' : ''}`}>
         <span>{driver?.name ?? 'Você'} · {p.cat}</span>
         <b>P{p.pos}</b>
-        <em>{up ? `SOBE PARA A ${p.to}!` : down ? `CAI PARA A ${p.to}` : p.cat === 'F1' ? 'SEGUE NA F1' : `FICA NA ${p.cat}`}</em>
+        <em>{up ? `${signed ? 'CONVIDADO PARA A' : 'SOBE PARA A'} ${p.to}!` : down ? `CAI PARA A ${p.to}` : p.cat === 'F1' ? 'SEGUE NA F1' : `FICA NA ${p.cat}`}</em>
+        {money !== undefined && <small>Na sua conta: {brl(money + (signed?.salary ?? 0))}{mine.length ? ` · prêmios do ano: ${mine.map((a) => KIND[a.kind].toLowerCase()).join(', ')}` : ''}</small>}
       </div>
+      {onAccept && (
+        <section className="st-card se-inv">
+          <header><b>CONVITES</b><span>VALEM ATÉ A 1ª CORRIDA DO ANO</span></header>
+          <OfferList offers={offers} signed={signed} onAccept={(o) => { setSigned(o); onAccept(o); }} />
+        </section>
+      )}
+      {log.awards && (
+        <section className="st-card se-awards">
+          <header><b>PREMIAÇÃO {log.year}</b><span>EQUIPES CAMPEÃS: {CATS.map((c) => `${c} ${log.teamChamp?.[c] ?? '—'}`).join(' · ')}</span></header>
+          <ul>
+            {log.awards.map((a, i) => (
+              <li key={i} className={a.mine ? 'me' : ''} style={{ ['--cc' as string]: CAT_COLOR[a.cat] }}>
+                <span className="se-ocat">{a.cat}</span><small>{KIND[a.kind]}</small><b>{a.mine && a.kind !== 'podios' ? 'Você' : a.who}</b><em>{brl(a.value)}</em>{a.note && <i>{a.note}</i>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="se-champs">
         {CATS.map((c) => (
           <div key={c} style={{ ['--cc' as string]: CAT_COLOR[c] }}><Trophy size={18} /><small>CAMPEÃO {c}</small><b>{log.champions[c] ?? '—'}</b></div>
@@ -101,7 +167,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu }: { log: SeasonLog;
       <div className="se-moves">
         {(['F4', 'F3', 'F2'] as const).map((lo) => {
           const hi = CATS[CATS.indexOf(lo) + 1];
-          const ups = log.moves.filter((m) => m.from === lo && m.to === hi), downs = log.moves.filter((m) => m.from === hi && m.to === lo);
+          const ups = log.moves.filter((m) => m.from === lo && m.to === hi), downs = log.moves.filter((m) => m.from === hi && m.to === lo && !m.via);
           return (
             <section key={lo} className="st-card">
               <header><b>{lo} ⇄ {hi}</b><span>SOBEM {SWAP[lo]} · DESCEM {SWAP[lo]}</span></header>
@@ -113,6 +179,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu }: { log: SeasonLog;
           );
         })}
       </div>
+      {log.moves.some((m) => m.via) && <p className="st-rule">Convites: {log.moves.filter((m) => m.via).map((m) => `${m.name} (${m.from} → ${m.to})`).join(', ')}.</p>}
       {log.retired.length > 0 && <p className="st-rule">Aposentados: {log.retired.join(', ')}. Entram estreantes no lugar.</p>}
     </Shell>
   );
