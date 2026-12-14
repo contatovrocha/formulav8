@@ -12,7 +12,8 @@ import { catTeam } from '../career/catTeams';
 import { Flag } from './media';
 import { Shell } from './Flow';
 import { who } from './Results';
-import { CardsProvider, useOpenCard } from './Cards';
+import { CardsProvider, awardName, trophyUrl, useOpenCard } from './Cards';
+import type { AwardKind } from '../career/world';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 const RULE: Record<RacingCategory, string> = {
@@ -111,7 +112,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
   );
 }
 
-const KIND = { campeao: 'CAMPEÃO', vice: 'VICE-CAMPEÃO', terceiro: '3º NO CAMPEONATO', posicoes: 'MAIS POSIÇÕES GANHAS', podios: 'EQUIPE COM MAIS PÓDIOS', construtores: 'CAMPEÃ DE CONSTRUTORES' } as const;
+const ORDER: AwardKind[] = ['campeao', 'estrela', 'posicoes', 'construtores', 'pitstop', 'vice', 'terceiro', 'podios'];
 
 export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAccept: (o: Offer) => void; signed?: Offer | null }) {
   if (signed) { const t = catTeam(signed.cat, signed.team); return <p className="se-signed">Você assinou com a <b>{t.name}</b> na <b>{signed.cat}</b> e recebeu {brl(signed.salary)} de luvas.</p>; }
@@ -144,7 +145,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
         <span>{driver?.name ?? 'Você'} · {p.cat}</span>
         <b>P{p.pos}</b>
         <em>{up ? `${signed ? 'CONVIDADO PARA A' : 'SOBE PARA A'} ${p.to}!` : down ? `CAI PARA A ${p.to}` : p.cat === 'F1' ? 'SEGUE NA F1' : `FICA NA ${p.cat}`}</em>
-        {money !== undefined && <small>Na sua conta: {brl(money + (signed?.salary ?? 0))}{mine.length ? ` · prêmios do ano: ${mine.map((a) => KIND[a.kind].toLowerCase()).join(', ')}` : ''}</small>}
+        {money !== undefined && <small>Na sua conta: {brl(money + (signed?.salary ?? 0))}{mine.length ? ` · prêmios do ano: ${mine.map((a) => awardName(a.kind, a.cat)).join(', ')}` : ''}</small>}
       </div>
       {onAccept && (
         <section className="st-card se-inv">
@@ -155,12 +156,20 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
       {log.awards && (
         <section className="st-card se-awards">
           <header><b>PREMIAÇÃO {log.year}</b><span>EQUIPES CAMPEÃS: {CATS.map((c) => `${c} ${log.teamChamp?.[c] ?? '—'}`).join(' · ')}</span></header>
-          <ul>
-            {log.awards.map((a, i) => (
-              <li key={i} className={a.mine ? 'me' : ''} style={{ ['--cc' as string]: CAT_COLOR[a.cat] }}>
-                <span className="se-ocat">{a.cat}</span><small>{KIND[a.kind]}</small><b>{a.mine && a.id === 'player' ? 'Você' : a.who}</b><em>{brl(a.value)}</em>{a.note && <i>{a.note}</i>}
-              </li>
-            ))}
+          <ul className="se-trophies">
+            {[...log.awards].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || CATS.indexOf(b.cat) - CATS.indexOf(a.cat)).map((a, i) => {
+              const src = trophyUrl(a.kind, a.cat);
+              return (
+                <li key={i} className={`${a.mine ? 'me' : ''} ${src ? '' : 'plain'}`} style={{ ['--cc' as string]: CAT_COLOR[a.cat] }}>
+                  {src && <img src={src} alt="" loading="lazy" draggable={false} />}
+                  <span className="se-ocat">{a.cat}</span>
+                  <small>{awardName(a.kind, a.cat)}</small>
+                  <b>{a.mine && a.id === 'player' ? 'Você' : a.who}</b>
+                  <em>{brl(a.value)}</em>
+                  {a.note && <i>{a.note}</i>}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

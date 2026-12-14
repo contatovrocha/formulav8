@@ -611,14 +611,6 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .se-offers .btn-red{height:40px;padding:0 18px;font-size:13px}
 .se-ocat{font:italic 900 22px 'Barlow Condensed';color:var(--cc)}
 .se-signed{margin:0;padding:12px 14px;color:#5ee39a}
-.se-awards ul{list-style:none;margin:0;padding:6px 14px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
-.se-awards li{display:grid;grid-template-columns:38px 1fr auto;grid-template-rows:auto auto;column-gap:8px;padding:8px 10px;background:#1d2026;border-radius:4px}
-.se-awards li .se-ocat{grid-row:span 2;align-self:center}
-.se-awards li small{font:600 9px Archivo,sans-serif;letter-spacing:1px;color:#9aa3ad}
-.se-awards li b{font:700 14px Archivo,sans-serif;grid-column:2}
-.se-awards li em{font:800 15px 'Barlow Condensed';font-style:normal;color:#5ee39a;grid-column:3;grid-row:1/span 2;align-self:center}
-.se-awards li i{grid-column:2;font-size:11px;color:#9aa3ad;font-style:normal}
-.se-awards li.me{box-shadow:inset 0 0 0 2px #ff7a1a}
 @media (max-width:760px){.se-offers li{grid-template-columns:36px 1fr}.se-offers .btn-red{grid-column:1/-1}}
 .hub-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .hub-tabs button{border:1px solid #ffffff22;background:#181b22;color:#cfd5dc;font:700 12px Archivo,sans-serif;letter-spacing:1px;padding:9px 14px;border-radius:4px}
@@ -680,3 +672,21 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 @media (max-width:520px){.cf-card{padding:22px 18px 18px}.cf-card h2{font-size:21px}.cf-actions{flex-direction:column-reverse}.cf-bg .cf-actions button{width:100%;flex:none}}
 @keyframes cf-in{from{opacity:0}}
 @keyframes cf-pop{from{transform:scale(.92);opacity:0}}
+/* troféus (fotos de frente) */
+.se-trophies{list-style:none;margin:0;padding:12px 14px 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.se-trophies li{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:12px 8px 10px;background:radial-gradient(ellipse at 50% 30%,#2a2e38,#17191e 70%);border-radius:8px;border-top:3px solid var(--cc);position:relative}
+.se-trophies li img{height:120px;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 14px #000a);margin-bottom:6px}
+.se-trophies li.plain{justify-content:center}
+.se-trophies .se-ocat{position:absolute;top:6px;left:8px;font-size:18px}
+.se-trophies small{font:700 12px Archivo,sans-serif;color:#ffd84a}
+.se-trophies b{font:700 14px Archivo,sans-serif}
+.se-trophies em{font:800 15px 'Barlow Condensed';font-style:normal;color:#5ee39a}
+.se-trophies i{font-size:11px;color:#9aa3ad;font-style:normal}
+.se-trophies li.me{box-shadow:inset 0 0 0 2px #ff7a1a}
+.fc-trophies{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.trophy{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;background:radial-gradient(ellipse at 50% 30%,#2a2e38,#1a1c22 70%);border-radius:6px;text-align:center}
+.trophy img{height:90px;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 6px 10px #000a)}
+.trophy-medal{height:40px;display:grid;place-items:center;color:#c9ced6}
+.trophy figcaption b{display:block;font:700 12px Archivo,sans-serif}
+.trophy figcaption small{font-size:11px;color:#9aa3ad}
+@media (max-width:760px){.se-trophies{grid-template-columns:repeat(2,minmax(0,1fr))}.se-trophies li img{height:96px}}

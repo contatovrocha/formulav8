@@ -55,7 +55,7 @@ export interface SeasonStats {
   /** dinheiro que o jogador ganhou no ano (R$) */
   earned: number;
 }
-export type AwardKind = 'campeao' | 'vice' | 'terceiro' | 'posicoes' | 'podios' | 'construtores';
+export type AwardKind = 'campeao' | 'vice' | 'terceiro' | 'posicoes' | 'podios' | 'construtores' | 'estrela' | 'pitstop';
 export interface Award { cat: RacingCategory; kind: AwardKind; who: string; value: number; mine: boolean; note?: string; id?: string; team?: string }
 /** Ficha de carreira de um piloto (todas as temporadas, todas as categorias). */
 export interface DriverRec {
@@ -135,6 +135,8 @@ export const PRIZE: Record<AwardKind, Record<RacingCategory, number>> = {
   vice: { F4: 800_000, F3: 2_000_000, F2: 5_000_000, F1: 20_000_000 },
   terceiro: { F4: 400_000, F3: 1_000_000, F2: 2_500_000, F1: 10_000_000 },
   construtores: { F4: 1_500_000, F3: 4_000_000, F2: 10_000_000, F1: 40_000_000 }, // da equipe; o jogador leva 10%
+  estrela: { F4: 700_000, F3: 1_800_000, F2: 4_500_000, F1: 15_000_000 }, // mais vitórias no ano
+  pitstop: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 12_000_000 }, // da equipe; o jogador leva 10%
   posicoes: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 10_000_000 },
   podios: { F4: 1_000_000, F3: 2_500_000, F2: 6_000_000, F1: 25_000_000 }, // da equipe; o jogador leva 10%
 };
@@ -528,11 +530,20 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
       awards.push({ cat: c, kind: 'podios', who: tName(tp.id), team: tp.id, value: PRIZE.podios[c], mine, note: `${tp.podiums} pódios${mine ? ' · você leva 10%' : ''}` });
     }
   }
+  for (const c of CATS) {
+    // Piloto Estrela: mais vitórias no ano (desempate: pódios)
+    const st = table[c].map((x) => ({ id: x.id, v: (stats.wins[x.id] ?? 0) * 10 + (stats.podiums[x.id] ?? 0) })).sort((a, b) => b.v - a.v)[0];
+    if (st && st.v > 0) awards.push({ cat: c, kind: 'estrela', who: nameOf(st.id), id: st.id, value: PRIZE.estrela[c], mine: st.id === 'player', note: `${stats.wins[st.id] ?? 0} vitórias` });
+    // Pit Stop Mais Rápido: média do ano de cada equipe (equipes melhores param mais rápido, com variação)
+    const pit = TEAMS.map((t) => ({ id: t.id, s: 2.4 + 0.8 * Math.min(1, (100 - w.cats[c].cars[t.id]) / 8 / 4.1) + gauss(r) * 0.12 })).sort((a, b) => a.s - b.s)[0];
+    const mine = c === w.playerCat && pit.id === playerTeam;
+    awards.push({ cat: c, kind: 'pitstop', who: catTeam(c, pit.id).name, team: pit.id, value: PRIZE.pitstop[c], mine, note: `média ${pit.s.toFixed(2).replace('.', ',')} s${mine ? ' · você leva 10%' : ''}` });
+  }
   for (const a of awards) {
     if (a.id) drec(w, a.id).awards.push({ year: w.year, cat: a.cat, kind: a.kind });
     if (a.team) trec(w, a.cat, a.team).awards.push({ year: w.year, kind: a.kind });
   }
-  const teamKind = (k: AwardKind) => k === 'podios' || k === 'construtores';
+  const teamKind = (k: AwardKind) => k === 'podios' || k === 'construtores' || k === 'pitstop';
   const myPrize = awards.filter((a) => a.mine).reduce((s, a) => s + (teamKind(a.kind) ? a.value * 0.1 : a.value), 0);
   w.money! += myPrize; stats.earned += myPrize;
 
@@ -734,7 +745,7 @@ function seasonScore(list: { id: string; pts: number }[], id: string, gained: Re
 /**
  * Convites de fim de ano, iguais para o jogador e para a IA (meritocracia):
  * - todo piloto recebe 1 ou 2 propostas de equipes da categoria onde vai correr, do nível do ano dele;
- * - subir uma categoria por convite, fora da zona de acesso, só com ano muito forte (nota ≥ 0,7);
+ * - subir uma categoria por convite, fora da zona de acesso, só com ano muito forte (nota ≥ 0,62, chance pequena);
  * - pular duas (F4 → F2) só o campeão dominante, e nem sempre (~35%);
  * - pular três (F4 → F1) é raríssimo (~4%, campeão quase perfeito, equipe fraca).
  */
@@ -759,7 +770,7 @@ function offersFor(w: CareerWorld, from: RacingCategory, dest: RacingCategory, p
       const n = pos <= 2 ? 3 : pos <= 4 ? 2 : 1;
       const teams = best(up1);
       for (let i = 0; i < n; i++) add(pickNear(teams, pos <= 2 ? 2 : 6), up1, `P${pos} na ${from}`);
-    } else if (score >= 0.7 && r() < Math.min(0.6, (score - 0.66) * 3)) { // sem a zona: só com um ano muito forte
+    } else if (score >= 0.62 && r() < Math.min(0.5, (score - 0.6) * 2.5)) { // sem a zona: só com um ano muito forte
       add(best(up1).slice(-5)[Math.floor(r() * 5)], up1, `ano forte na ${from} (P${pos})`);
     }
   }
