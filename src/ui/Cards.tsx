@@ -13,6 +13,8 @@ import { formatLap } from '../game/format';
 import { Flag, photoUrl } from './media';
 import { Helmet } from './Flow';
 import { who } from './Results';
+import { trophyImg, wonTrophies, type CircuitTrophy } from '../career/trophies';
+import { TrophyViewer } from './TrophyViewer';
 
 /** Nome curto do prêmio (o nome principal do troféu). */
 export function awardName(kind: AwardKind, cat: RacingCategory): string {
@@ -56,6 +58,9 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
   const slot = d?.team ?? world.playerTeam;
   const rc = world.rec?.[id];
   const pod = rc ? rc.wins + rc.p2 + rc.p3 : 0;
+  const won = wonTrophies(rc?.circuits);
+  const [view, setView] = useState<{ t: CircuitTrophy; n: number } | null>(null);
+  if (view) return <TrophyView t={view.t} n={view.n} pilot={w.me ? (driver?.name ?? 'Você') : w.name} onBack={() => setView(null)} />;
   return (
     <>
       <header className="fc-head" style={{ ['--tc' as string]: w.team.color }}>
@@ -78,6 +83,20 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
         <Stat l="PONTOS DE CARREIRA" v={world.careerPts?.[id] ?? 0} />
         <Stat l="CATEGORIAS" v={(rc?.cats.length ? CATS.filter((c) => rc.cats.includes(c)) : [cat]).join(' · ')} />
       </div>
+      {won.length > 0 && (
+        <section className="fc-awards fc-tro">
+          <h3><Trophy size={15} /> TROFÉUS DE CIRCUITO</h3>
+          <div className="tro-grid">
+            {won.map(({ t, n }) => (
+              <button key={t.id} className="tro-item" onClick={() => setView({ t, n })} aria-label={`${t.circuit}: ${n}x`}>
+                <img src={trophyImg(t.id)} alt="" loading="lazy" />
+                <b>{n}x</b>
+                <span>{t.circuit}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="fc-awards">
         <h3><Trophy size={15} /> TÍTULOS E PRÊMIOS</h3>
         {rc && (rc.titles.length || rc.awards.length) ? (
@@ -85,6 +104,20 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
         ) : <p className="dim">Ainda sem prêmios. Vitórias e pódios contam acima.</p>}
       </section>
     </>
+  );
+}
+
+function TrophyView({ t, n, pilot, onBack }: { t: CircuitTrophy; n: number; pilot: string; onBack: () => void }) {
+  return (
+    <div className="tro-view">
+      <TrophyViewer id={t.id} />
+      <div className="tro-info">
+        <small>TROFÉU DO CIRCUITO</small>
+        <h2>{t.circuit}</h2>
+        <p>{pilot} venceu aqui <b>{n}x</b></p>
+        <button className="tro-back" onClick={onBack}>‹ Voltar à ficha</button>
+      </div>
+    </div>
   );
 }
 

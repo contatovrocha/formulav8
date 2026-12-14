@@ -672,6 +672,25 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 @media (max-width:520px){.cf-card{padding:22px 18px 18px}.cf-card h2{font-size:21px}.cf-actions{flex-direction:column-reverse}.cf-bg .cf-actions button{width:100%;flex:none}}
 @keyframes cf-in{from{opacity:0}}
 @keyframes cf-pop{from{transform:scale(.92);opacity:0}}
+
+/* Troféus de circuito na ficha do piloto */
+.tro-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.tro-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px 9px;background:radial-gradient(ellipse at 50% 35%,#2a2d35,#17191e 70%);border:1px solid #2a2e36;border-radius:8px;color:#f4f5f7;cursor:pointer}
+.tro-item:hover{border-color:#ff7a1a}
+.tro-item img{height:104px;width:auto;object-fit:contain;filter:drop-shadow(0 6px 8px #0008)}
+.tro-item b{position:absolute;top:6px;right:8px;font:italic 900 22px/1 'Barlow Condensed';color:#ffd84a}
+.tro-item span{font:600 11px/1.2 Archivo,sans-serif;text-align:center;color:#cfd4da}
+.tro-view{display:flex;flex-direction:column;min-height:min(560px,80vh)}
+.tro-3d{position:relative;flex:1;min-height:340px;background:radial-gradient(ellipse at 50% 40%,#30333c,#111317 72%);touch-action:none;cursor:grab}
+.tro-3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tro-3d img{position:absolute;inset:8% 0;margin:auto;max-height:84%;max-width:90%;object-fit:contain}
+.tro-info{padding:14px 20px 18px;text-align:center}
+.tro-info small{font:600 10px Archivo,sans-serif;letter-spacing:2px;color:#ff7a1a}
+.tro-info h2{margin:4px 0 6px;font:italic 900 30px/1 'Barlow Condensed'}
+.tro-info p{margin:0 0 12px;color:#cfd4da}
+.tro-info p b{color:#ffd84a;font-size:18px}
+.tro-back{background:#1d2026;border:1px solid #2f343d;color:#f4f5f7;border-radius:6px;padding:9px 16px;font:600 13px Archivo,sans-serif;cursor:pointer}
+@media (max-width:900px){.tro-grid{grid-template-columns:repeat(3,1fr)}.tro-item img{height:84px}.tro-3d{min-height:300px}}
 /* troféus (fotos de frente) */
 .se-trophies{list-style:none;margin:0;padding:12px 14px 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .se-trophies li{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:12px 8px 10px;background:radial-gradient(ellipse at 50% 30%,#2a2e38,#17191e 70%);border-radius:8px;border-top:3px solid var(--cc);position:relative}
