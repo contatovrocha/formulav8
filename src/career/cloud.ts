@@ -11,6 +11,7 @@ const TABLE = 'formulav8_saves';
 /** Chaves do localStorage que formam o progresso do jogador. */
 export const SAVE_KEYS = ['formula-career-save-v1', 'formula-career-bestlap-v1', 'formula-career-champ-v1', 'formula-career-setup-v1', 'formula-career-team-v1'];
 const STAMP_KEY = 'formula-cloud-stamp-v1'; // quando o save local mudou pela última vez (ms)
+const OWNER_KEY = 'formula-cloud-owner-v1'; // de qual conta é o save que está no navegador ('' = sem login)
 
 let client: SupabaseClient | null = null;
 export const cloudEnabled = () => !!(URL && KEY);
@@ -33,7 +34,14 @@ export async function signInGoogle(): Promise<void> {
   const c = sb(); if (!c) return;
   await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
 }
-export async function signOut(): Promise<void> { await sb()?.auth.signOut(); }
+/** Sair: o progresso fica na nuvem da conta e o navegador volta a um jogo sem login, vazio (o próximo jogador não herda nada). */
+export async function signOut(): Promise<void> {
+  await sb()?.auth.signOut();
+  clearLocal();
+}
+function clearLocal(): void {
+  try { for (const k of [...SAVE_KEYS, STAMP_KEY, OWNER_KEY]) localStorage.removeItem(k); } catch { /* ignore */ }
+}
 
 function localBlob(): Record<string, string> {
   const o: Record<string, string> = {};
@@ -65,14 +73,26 @@ async function sync(): Promise<boolean> {
   const { data, error } = await c.from(TABLE).select('data, updated_at').eq('user_id', current.user.id).maybeSingle();
   if (error) return false;
   const cloudT = data ? Date.parse(data.updated_at as string) : 0;
+  const owner = localStorage.getItem(OWNER_KEY) ?? '';
+  // save de outra conta neste navegador: nunca mistura, troca pelo desta conta (ou começa do zero)
+  if (owner && owner !== current.user.id) {
+    clearLocal();
+    if (data) applyCloud(data.data as Record<string, string>, cloudT);
+    localStorage.setItem(OWNER_KEY, current.user.id);
+    return true;
+  }
+  localStorage.setItem(OWNER_KEY, current.user.id); // jogo sem login passa a ser desta conta
   if (data && cloudT > localStamp()) {
-    const blob = data.data as Record<string, string>;
-    for (const k of SAVE_KEYS) { if (k in blob) localStorage.setItem(k, blob[k]); else localStorage.removeItem(k); }
-    localStorage.setItem(STAMP_KEY, String(cloudT));
+    applyCloud(data.data as Record<string, string>, cloudT);
     return true;
   }
   if (Object.keys(localBlob()).length) await push();
   return false;
+}
+
+function applyCloud(blob: Record<string, string>, t: number): void {
+  for (const k of SAVE_KEYS) { if (k in blob) localStorage.setItem(k, blob[k]); else localStorage.removeItem(k); }
+  localStorage.setItem(STAMP_KEY, String(t));
 }
 
 /** Acompanha o login. onUser recebe o jogador (ou null); onPulled avisa que o save veio da nuvem. */
