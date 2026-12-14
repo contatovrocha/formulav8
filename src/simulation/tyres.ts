@@ -39,9 +39,9 @@ export interface CompoundSpec {
 }
 
 export const COMPOUNDS: Record<Compound, CompoundSpec> = {
-  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.7, graining: 1.4, blister: 1.3, start: 80 },
+  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.45, graining: 1.4, blister: 1.3, start: 80 },
   mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.0, graining: 1.0, blister: 1.0, start: 80 },
-  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.6, graining: 0.8, blister: 0.7, start: 80 },
+  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.85, graining: 0.8, blister: 0.7, start: 80 },
   inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 2.4, graining: 0.6, blister: 1.8, start: 60 },
   wet:   { label: 'CHUVA', color: '#1f6fe0', grip: 0.84, wetGrip: 1.06, window: 62, halfWidth: 30, heat: 1.45, wear: 3.6, graining: 0.4, blister: 2.4, start: 50 },
 };
@@ -102,20 +102,24 @@ export interface TyreAxleForces {
 
 /**
  * Aderência pelo desgaste (vida = 1 − desgaste): até 40% de vida perde no máximo 6%; de 40% a 15%
- * cai mais rápido (até −14%); abaixo de 15% é o "cliff" térmico, até −28% com a borracha no fim.
+ * cai mais rápido (até −14%); abaixo de 15% é o "cliff" térmico, até −34% com a borracha no fim.
  */
 /**
- * Corrida do jogo (5 voltas) representa um GP de 71: cada volta gasta o pneu como ~14,2 voltas reais.
- * Medido com o piloto virtual: escala 1 dá ~4%/volta no médio; 3,4 leva a ~15% (macio ~25%, duro ~11%),
- * o que leva a 1–2 paradas em 5 voltas, como nos dados de 2026 (1,96 paradas por piloto no seco).
+ * Corrida do jogo (5 voltas). Pedido do Victor (14/12): um jogo de pneus dura no máximo ~4 voltas e,
+ * sem parar, o carro fica instável por volta da 4ª. Medido no jogo (22 carros, 14/12): macio ~30%,
+ * médio ~23%, duro ~19% por volta (macio cai na 3ª, médio desaba na 4ª, duro cansa na 4ª e cai na 5ª).
+ * Assim uma parada resolve e ninguém é obrigado a parar: cada equipe escolhe a sua estratégia.
  */
-export const WEAR_RACE_SCALE = 3.4;
+export const WEAR_RACE_SCALE = 5.4;
+/** Ganho do aquecimento e fração do calor dividida entre os 4 pneus (calibrado com o piloto virtual, 14/12). */
+export const HEAT_GAIN = 0.72;
+export const HEAT_SHARE = 0.6;
 
 export function wearGrip(wear: number): number {
   const life = 1 - Math.min(1, Math.max(0, wear));
   if (life >= 0.4) return 1 - 0.06 * (1 - life) / 0.6;
   if (life >= 0.15) return 0.94 - 0.08 * (0.4 - life) / 0.25;
-  return 0.86 - 0.14 * (0.15 - life) / 0.15;
+  return 0.86 - 0.2 * (0.15 - life) / 0.15; // pneu acabado: o carro "samba" (−34%)
 }
 
 export class TyreSet {
@@ -255,12 +259,19 @@ export class TyreSet {
       const slipV = w.spinning ? Math.max(absV * w.kappa, 2.5 + w.kappa * 8) : absV * w.kappa;
       const target = w.locked ? 0 : (v + Math.sign(v || 1) * slipV) / rEff;
       w.omega += (target - w.omega) * Math.min(1, dt / (w.locked ? 0.04 : 0.06));
-      this.thermalWear(w, dt, absV);
+      this.heatTmp[k] = this.heatIn(w, absV);
     }
+    // a carcaça, o ar quente do carro e o acerto (pressão/cambagem) espalham o calor entre os 4 pneus:
+    // num F1 a diferença entre o mais quente e o mais frio fica em ~15–25 °C, não 70 °C
+    const h = this.heatTmp, mean = (h[0] + h[1] + h[2] + h[3]) / 4;
+    for (let k = 0; k < 4; k++) this.thermalWear(this.wheels[k], dt, absV, HEAT_GAIN * ((1 - HEAT_SHARE) * h[k] + HEAT_SHARE * mean));
     this.distance += absV * dt;
   }
 
-  private thermalWear(w: TyreWheel, dt: number, v: number): void {
+  private readonly heatTmp = [0, 0, 0, 0];
+
+  /** Calor que entra no pneu agora (°C/s, antes da perda para o ar). */
+  private heatIn(w: TyreWheel, v: number): number {
     const s = this.spec, P = TYRE_PHYS;
     const q4 = this.mass / 4; // kg por roda: F/q4 = aceleração equivalente (m/s²)
     const slideV = Math.abs(Math.abs(w.omega) * (P.radius - w.deflection / 3) - v); // borracha arrastada (m/s)
@@ -273,6 +284,14 @@ export class TyreSet {
       0.045 * (Math.abs(w.fx) / q4) * v * 0.01 +
       0.6 * (slideV / 10) * (sliding ? 1 : 0.2)
     ) * (this.wet ? 0.7 : 1);
+    // banda fina (pneu gasto) tem menos massa: esquenta mais rápido com o mesmo trabalho
+    return heat * (1 + 0.45 * w.wear);
+  }
+
+  private thermalWear(w: TyreWheel, dt: number, v: number, heat: number): void {
+    const s = this.spec, P = TYRE_PHYS;
+    const slideV = Math.abs(Math.abs(w.omega) * (P.radius - w.deflection / 3) - v);
+    const sliding = w.locked || w.spinning;
     const cool = (0.012 + 0.00028 * v) * (this.wet ? 1.6 : 1);
     w.temp += (heat - cool * (w.temp - P.ambient)) * dt;
 
