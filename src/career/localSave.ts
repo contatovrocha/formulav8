@@ -1,3 +1,4 @@
+import { markChanged } from './cloud';
 import type { CareerSave, CareerSaveV1, DriverProfile } from './types';
 
 export const SAVE_KEY = 'formula-career-save-v1'; // mesma chave: saves antigos continuam sendo encontrados
@@ -35,6 +36,7 @@ export function saveCareer(driver: DriverProfile, stats = loadCareer()?.stats ??
   try {
     const save: CareerSave = { version: 2, driver, stats };
     localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    markChanged();
   } catch { /* armazenamento indisponível */ }
 }
 
@@ -46,7 +48,7 @@ export function recordLap(lapTime: number): void {
 }
 
 export function clearCareer(): void {
-  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(BEST_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(BEST_KEY); markChanged(); } catch { /* ignore */ }
 }
 
 export function loadBestLap(): number | null {
@@ -59,5 +61,5 @@ export function loadBestLap(): number | null {
 }
 
 export function saveBestLap(t: number): void {
-  try { localStorage.setItem(BEST_KEY, String(t)); } catch { /* ignore */ }
+  try { localStorage.setItem(BEST_KEY, String(t)); markChanged(); } catch { /* ignore */ }
 }
