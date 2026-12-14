@@ -550,7 +550,8 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
   .hm-nav{height:auto;flex-wrap:wrap;padding:10px 0 10px;gap:6px;background:#000;box-shadow:0 8px 16px #000}
   .hm-nav .fv8-logo{margin-right:auto}
   .hm-icon{position:absolute;right:130px;top:12px;width:36px;height:36px}
-  .hm-acct{position:absolute;right:174px;top:12px;height:36px;padding:0 10px}
+  .hm-acct{order:4;height:34px;padding:0 9px}
+  .hm-nav:has(.hm-acct) .hm-links{width:calc(100% - 46px)}
   .hm-acct span{display:none}
   .hm-acct.on{padding:0 2px}
   .hm-acct img,.hm-acct i{width:30px;height:30px}
