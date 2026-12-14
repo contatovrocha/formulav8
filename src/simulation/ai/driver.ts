@@ -13,6 +13,7 @@ import type { FieldCar } from './field';
 import type { TyreSet } from '../tyres';
 import type { FuelTank } from '../fuel';
 import { PIT, inPitRange, pitPathLat, pitRel } from '../pitLane';
+import { personaFor, type Persona } from './persona';
 
 const WB = EVO26.geometry.wheelbase;
 const SF = EVO26.surfaces;
@@ -96,9 +97,9 @@ export function optimalLine(p: PathData, margin = 1.3, iters = 500): number[] {
  * Curvatura da trajetória de verdade (linha de corrida), não do centro da pista: é por ela que o
  * carro passa, então é ela que limita a velocidade nas curvas.
  */
-export function lineCurvature(p: PathData): number[] {
+export function lineCurvature(p: PathData, line: ArrayLike<number> = p.line): number[] {
   const n = p.n; const xs = new Float64Array(n), zs = new Float64Array(n);
-  for (let i = 0; i < n; i++) { xs[i] = p.px[i] + p.lx[i] * p.line[i]; zs[i] = p.pz[i] + p.lz[i] * p.line[i]; }
+  for (let i = 0; i < n; i++) { xs[i] = p.px[i] + p.lx[i] * line[i]; zs[i] = p.pz[i] + p.lz[i] * line[i]; }
   const raw = new Array<number>(n);
   const K = 3;
   for (let i = 0; i < n; i++) {
@@ -112,6 +113,19 @@ export function lineCurvature(p: PathData): number[] {
   // suaviza e pega o pior vizinho (o carro não acerta a linha ao centímetro)
   const out = new Array<number>(n);
   for (let i = 0; i < n; i++) { let s = 0; for (let k = -4; k <= 4; k++) s += raw[wrap(i + k, n)]; out[i] = s / 9; }
+  return out;
+}
+
+/**
+ * Linha própria do piloto (estilo): a linha ideal deslocada para ápice mais cedo (−) ou mais tarde (+)
+ * e usando mais ou menos da largura. Cada piloto passa pela curva no seu trajeto.
+ */
+export function personalLine(p: PathData, persona: Persona): number[] {
+  const n = p.n; const sh = Math.round(persona.apex / p.step); const out = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    const lim = p.hw[i] - 1.3;
+    out[i] = Math.max(-lim, Math.min(lim, p.line[wrap(i - sh, n)] * persona.width));
+  }
   return out;
 }
 
@@ -170,6 +184,9 @@ export class AIDriver {
   private spin = 0;          // tempo rodado/atravessado (recuperação)
   private late = 0;          // erro: freada atrasada (s restantes)
   private offLine = 0;       // quanto o alvo está fora da linha ideal (m)
+  private drift = 0;         // variação lenta da linha (m): ninguém passa duas vezes no mesmo centímetro
+  private driftTo = 0;
+  private driftT = 0;
   private stopped = 0;       // tempo quase parado (s): preso no muro/brita
   private reverse = 0;       // manobra de ré para desencalhar (s restantes)
   assistOff = 0;             // depois de uma batida forte, sem ajuda de estabilidade (roda de verdade)
@@ -179,6 +196,14 @@ export class AIDriver {
    * de dentro (kerb 0..1, até 0,7 m para dentro no ápice) e defende a linha por dentro (defend 0..1).
    */
   readonly style: { brake: number; kerb: number; defend: number };
+  /** perfil completo do piloto (largada, linha, ataque, erros, pneu): ./persona */
+  readonly persona: Persona;
+  /** linha de corrida própria deste piloto (deslocamento lateral por amostra) */
+  readonly line: number[];
+  /** lado da 1ª curva depois da largada (+1 esquerda, −1 direita) */
+  readonly firstCorner: number;
+  /** atacando um carro (por dentro/fora): freia um pouco mais tarde, conforme a agressividade */
+  attacking = false;
   /**
    * Tempo de reação na largada (s depois de apagarem as luzes): piloto real leva 0,15–0,35 s e às
    * vezes larga mal. Antes os rivais saíam no mesmo instante (reação zero) e o jogador perdia metros.
@@ -211,10 +236,29 @@ export class AIDriver {
     return this.drive(dt, 0, cap, false, null);
   }
 
-  constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random, opts: { tyres?: TyreSet; fuel?: FuelTank } = {}) {
+  constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random, opts: { tyres?: TyreSet; fuel?: FuelTank; persona?: Persona; wet?: boolean } = {}) {
     this.tyres = opts.tyres ?? null; this.fuel = opts.fuel ?? null;
-    this.style = { brake: rnd() * 2 - 1, kerb: rnd(), defend: rnd() };
-    this.react = startReaction(rnd);
+    const pe = opts.persona;
+    if (pe) {
+      // piloto com estilo: linha própria e o perfil de velocidade dela
+      this.persona = pe;
+      this.style = { brake: pe.brake, kerb: pe.kerb, defend: pe.defend };
+      this.line = personalLine(path, pe);
+      this.profile = carProfile(lineCurvature(path, this.line), path.step, spec, opts.wet ?? false);
+      // a linha própria custa em média ~0,5% de volta (medido nos 6 circuitos): o piloto compensa um
+      // pouco no limite, para o estilo não mudar a diferença entre equipes dos dados de 2026
+      this.traits = { ...traits, margin: traits.margin + 0.005 };
+      // reação: a dele ± um pouco; de vez em quando larga mal
+      this.react = rnd() < 0.06 + 0.04 * pe.startAggr ? 0.45 + 0.25 * rnd() : Math.max(0.12, pe.reaction + (rnd() - 0.5) * 0.08);
+    } else {
+      this.style = { brake: rnd() * 2 - 1, kerb: rnd(), defend: rnd() };
+      this.persona = { ...personaFor('anon'), start: 'hold', attackSide: 'any', attackGap: 38, aggression: 0.3, brake: this.style.brake, kerb: this.style.kerb, defend: this.style.defend, apex: 0, width: 1, errorRate: 0.004 };
+      this.line = path.line;
+      this.react = startReaction(rnd);
+    }
+    let fc = 0;
+    for (let k = Math.round(400 / path.step); k < path.n && !fc; k++) if (path.corner[k] && Math.abs(path.curv[k]) > 1 / 300) fc = Math.sign(path.curv[k]);
+    this.firstCorner = fc || 1;
     this.vehicle = new FormulaVehicle(DEFAULT_SETUP, this.tyres ?? undefined);
     this.state = { x: 0, z: 0, heading: 0, speed: 0, steer: 0, rpm: 4000, gear: 1, distance: 0, vy: 0, yawRate: 0 };
   }
@@ -236,7 +280,8 @@ export class AIDriver {
       const j = wrap(i + k, P.n);
       if (P.corner[j] && Math.abs(P.curv[j]) > 1 / 250) { inside = Math.sign(P.curv[j]); break; }
     }
-    return { half: P.hw[i] - 1.4, inside, defend: this.style.defend, race };
+    const pe = this.persona;
+    return { half: P.hw[i] - 1.4, inside, defend: this.style.defend, race, start: pe.start, startAggr: pe.startAggr, firstCorner: this.firstCorner, attackSide: pe.attackSide, attackGap: pe.attackGap, aggression: pe.aggression };
   }
 
   /** Superfície sob o carro (zebra, brita, grama), como no carro do jogador. */
@@ -268,6 +313,7 @@ export class AIDriver {
     // fora da linha ideal (ultrapassando, defendendo) a curva fica mais fechada: entra mais devagar
     if (this.path.corner[this.index]) margin -= 0.012 * this.offLine;
     if (this.late > 0) margin += 0.035; // freada atrasada: chega quente na curva
+    if (this.attacking) margin += 0.012 * this.persona.aggression; // atacando: freia mais tarde
     // o piloto sente o pneu: composto mais macio deixa ir mais rápido; gasto/frio, mais devagar
     // (velocidade de curva ∝ √μ, mas a freada e a reação pedem folga: abaixo de 1 o piloto tira mais)
     const tg = this.tyres ? this.tyres.grip : 1;
@@ -280,8 +326,9 @@ export class AIDriver {
    * `offset`: deslocamento em relação à linha pedido pela estratégia (ultrapassagem, espaço para o vizinho);
    * `cap`: velocidade máxima por causa do carro da frente.
    */
-  step(dt: number, opts: { running: boolean; offset: number; hold?: number | null; cap: number; finished: boolean; wet: boolean; env?: Partial<SurfaceEnv>; gravity?: number }): void {
+  step(dt: number, opts: { running: boolean; offset: number; hold?: number | null; cap: number; finished: boolean; wet: boolean; env?: Partial<SurfaceEnv>; gravity?: number; attack?: boolean }): void {
     const P = this.path; const s = this.state;
+    this.attacking = !!opts.attack;
     this.prev.x = s.x; this.prev.z = s.z; this.prev.heading = s.heading;
     if (!opts.running) {
       // no grid: parado com o freio (o modelo engataria ré com freio a 0 km/h)
@@ -428,8 +475,12 @@ export class AIDriver {
     const cv = P.curv[tIdx];
     const kerbIn = hold === null && P.corner[tIdx] && Math.abs(cv) > 1 / 300 ? Math.sign(cv) * 0.7 * this.style.kerb : 0;
     const edge = P.hw[tIdx] - 0.9 + (kerbIn !== 0 ? 0.7 * this.style.kerb : 0);
-    const lat = Math.max(-edge, Math.min(edge, hold ?? P.line[tIdx] + offset + kerbIn));
-    this.offLine = Math.abs(lat - P.line[tIdx]);
+    // a linha varia um pouco de volta para volta (±0,4 m, muda a cada ~3–6 s), como um piloto humano
+    this.driftT -= dt;
+    if (this.driftT <= 0) { this.driftT = 3 + 3 * this.rnd(); this.driftTo = (this.rnd() * 2 - 1) * 0.4 * this.traits.spread / 0.004; }
+    this.drift += (Math.max(-0.5, Math.min(0.5, this.driftTo)) - this.drift) * Math.min(1, dt * 0.8);
+    const lat = Math.max(-edge, Math.min(edge, hold ?? this.line[tIdx] + offset + kerbIn + this.drift));
+    this.offLine = Math.abs(lat - this.line[tIdx]);
     const lat2 = this.spin > 0.4 ? Math.max(-P.hw[tIdx] + 1.5, Math.min(P.hw[tIdx] - 1.5, lat * 0.5)) : lat;
     const txp = P.px[tIdx] + P.lx[tIdx] * lat2, tzp = P.pz[tIdx] + P.lz[tIdx] * lat2;
     const dx = txp - s.x, dz = tzp - s.z;
@@ -454,7 +505,7 @@ export class AIDriver {
     if (this.spin > 0.4) target = Math.min(target, 14);
     // erro de pilotagem ocasional: atrasa uma freada (pode sair largo de verdade)
     if (this.late > 0) this.late -= dt;
-    else if (this.rnd() < dt * 0.004 && v > 40) this.late = 1.5 + this.rnd();
+    else if (this.rnd() < dt * this.persona.errorRate && v > 40) this.late = 1.5 + this.rnd();
     const e = target - v;
     let throttle = 0, brake = 0;
     if (e > 1.2) throttle = 1;
@@ -481,7 +532,7 @@ const CAR_W = EVO26.geometry.collisionWidth;
 /** Margem lateral entre carros lado a lado (doc EVO-26, Bloco 3): 0,38 a 0,60 m, própria de cada piloto. */
 export const SIDE_MARGIN: readonly [number, number] = [0.38, 0.6];
 /** Trecho da largada em que cada carro segue a faixa do grid (m depois da linha). */
-export const START_LANE_DIST = 400;
+export const START_LANE_DIST = 620;
 
 /** Margem lateral do piloto (estável por carro: hash do id). */
 export function sideMargin(id: string): number {
@@ -501,6 +552,14 @@ export interface LaneOpts {
   defend?: number;
   /** é corrida (largada em faixas nos primeiros 400 m) */
   race?: boolean;
+  /** largada: plano do piloto (por dentro/fora da 1ª curva ou segura a faixa), quanto arrisca e lado da 1ª curva */
+  start?: 'inside' | 'outside' | 'hold';
+  startAggr?: number;
+  firstCorner?: number;
+  /** ultrapassagem: lado preferido, distância em que tenta e agressividade */
+  attackSide?: 'inside' | 'outside' | 'any';
+  attackGap?: number;
+  aggression?: number;
 }
 
 /**
@@ -530,13 +589,26 @@ export function laneChoice(car: FieldCar, cars: readonly FieldCar[], line: numbe
   const c = car as FieldCar & { gridLat?: number };
   if (opts.race && !lapped && car.laps === 0 && car.dist < 50 && car.speed < 1) c.gridLat = car.lateral;
   const startW = opts.race && !lapped && c.gridLat !== undefined && car.laps === 0 && car.dist < START_LANE_DIST
-    ? 1 - smoothstep(car.dist, 120, START_LANE_DIST) : 0;
+    ? 1 - smoothstep(car.dist, 430, START_LANE_DIST) : 0;
+  // faixa da largada: cada um vai para o lado do plano dele (por dentro ou por fora da 1ª curva, ou
+  // segura a faixa do grid); quem arrisca mais muda de faixa mais cedo
+  let startLat = c.gridLat ?? 0;
+  if (startW > 0 && opts.start && opts.start !== 'hold') {
+    const side = (opts.start === 'inside' ? 1 : -1) * (opts.firstCorner ?? 1);
+    const planLat = side * (half - 1.0);
+    const aggr = opts.startAggr ?? 0.5;
+    startLat += (planLat - startLat) * smoothstep(car.dist, 15, 70 + 160 * (1 - aggr));
+  }
   let cap = Infinity;
-  if (ahead && ahead.speed < myTarget * 1.01) {
+  const aggr = opts.aggression ?? 0.5;
+  if (ahead && ahead.speed < myTarget * (1.004 + 0.02 * aggr)) {
     const roomL = half - ahead.lateral, roomR = ahead.lateral + half;
-    const side = car.overtake !== 0 ? Math.sign(car.overtake) : roomL >= roomR ? 1 : -1;
+    // lado do ataque: o preferido do piloto (por dentro/fora da próxima curva) se couber; senão o que tem espaço
+    const pref = opts.attackSide && opts.attackSide !== 'any' && opts.inside ? (opts.attackSide === 'inside' ? opts.inside : -opts.inside) : 0;
+    const fits = (sd: number) => (sd > 0 ? roomL : roomR) > CAR_W + myGap;
+    const side = car.overtake !== 0 ? Math.sign(car.overtake) : pref !== 0 && fits(pref) ? pref : roomL >= roomR ? 1 : -1;
     const room = side > 0 ? roomL : roomR;
-    if (room > CAR_W + myGap && gap < 38 && startW < 0.5) car.overtake = side * Math.min(3.0, CAR_W + myGap + 0.6);
+    if (room > CAR_W + myGap && gap < (opts.attackGap ?? 38) && startW < 0.5) car.overtake = side * Math.min(3.0, CAR_W + myGap + 0.6);
     else if (gap < 14) {
       // sem espaço: segue atrás (freia para não bater) e espera a próxima reta/freada
       cap = ahead.speed + Math.max(0, gap - 7) * 0.8;
@@ -550,7 +622,7 @@ export function laneChoice(car: FieldCar, cars: readonly FieldCar[], line: numbe
     const inner = opts.inside * (half - 1.2);
     want = want + (inner - want) * Math.min(1, (opts.defend! - 0.5) * 2) * 0.7;
   }
-  if (startW > 0) want = want + (c.gridLat! - want) * startW;
+  if (startW > 0) want = want + (startLat - want) * startW;
   let side = false;
   for (const o of cars) {
     if (o === car) continue;

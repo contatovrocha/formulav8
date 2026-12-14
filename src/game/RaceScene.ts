@@ -15,6 +15,7 @@ import { TEAMS } from '../career/teams';
 import { GridCrew, GRID_INTRO_TIME } from './gridCrew';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
+import { personaFor } from '../simulation/ai/persona';
 import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
 import { brakeZones, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
@@ -78,6 +79,9 @@ export interface Opponent {
   difficulty?: number;
   /** equipe (índice em TEAMS): baia no pit lane e tempo médio de pit stop */
   team?: number;
+  /** idade e força do piloto (carreira): temperam o estilo dele (simulation/ai/persona.ts) */
+  age?: number;
+  rating?: number;
 }
 
 export interface SessionConfig {
@@ -1155,9 +1159,11 @@ export class RaceScene {
       const tp = race && !this.wet ? this.botStrategy(op.id, team) : null;
       const compound: Compound = this.wet ? 'inter' : tp ? tp.start : (['mid', 'hard', 'soft'] as const)[i % 3];
       const tyres = new TyreSet(compound, this.wet);
-      if (race) tyres.wearScale = WEAR_RACE_SCALE;
+      // estilo do piloto: largada, linha, ataque, constância, erros e cuidado com o pneu (persona.ts)
+      const persona = personaFor(op.id, op.age, op.rating);
+      if (race) tyres.wearScale = WEAR_RACE_SCALE * persona.tyreWear;
       const fuel = race ? new FuelTank(L, this.session.laps) : undefined;
-      const ai = new AIDriver(this.path, prof, spec, { margin, spread: op.spread ?? 0.004 }, Math.random, { tyres, fuel });
+      const ai = new AIDriver(this.path, prof, spec, { margin, spread: (op.spread ?? 0.004) * persona.consistency }, Math.random, { tyres, fuel, persona, wet: this.wet });
       if (this.session.kind !== 'race') car.speed = prof[this.field.sampleAt(dist)] * margin * 0.97;
       ai.place(dist, lateral, car.speed);
       car.external = true;
@@ -1546,7 +1552,7 @@ export class RaceScene {
     for (const b of this.bots) {
       const ai = b.ai; if (!ai) continue;
       const car = b.car; const idx = ai.index;
-      const lane = laneChoice(car, cars, this.path.line[idx], L, lapped, ai.profile[idx] * ai.traits.margin, dt, ai.laneOpts(this.session.kind === 'race'));
+      const lane = laneChoice(car, cars, ai.line[idx], L, lapped, ai.profile[idx] * ai.traits.margin, dt, ai.laneOpts(this.session.kind === 'race'));
       const v = ai.state.speed;
       const env: Partial<SurfaceEnv> = { extraDrag: 0 };
       // vácuo (menos arrasto atrás de outro carro na reta) e ar sujo (menos aderência colado na curva)
@@ -1566,7 +1572,7 @@ export class RaceScene {
       if (D.any) { ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired }; ai.powerMul = D.powerMul; }
       // largada: cada rival solta o carro com o próprio tempo de reação depois de apagarem as luzes
       const go = running && !(this.session.kind === 'race' && this.phase === 'racing' && this.simTime - this.sessionStart < ai.react);
-      ai.step(dt, { running: go, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
+      ai.step(dt, { running: go, attack: Math.abs(car.overtake) > 0.5 && lane.gap < 30, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
       // distância contínua (posição, voltas, checkpoints)
       let da = ai.along - b.aAlong;
       if (da > L / 2) da -= L; else if (da < -L / 2) da += L;

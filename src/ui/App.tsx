@@ -123,7 +123,7 @@ export default function App() {
   const opponents = () => (mode === 'champ' && world ? catDrivers(world, world.playerCat).map((d) => {
     const t = teamById(d.team);
     const g = paceGaps(world, d);
-    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
+    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating };
   }) : rivalsFor(team).map((r) => {
     const t = teamById(r.team);
     return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };

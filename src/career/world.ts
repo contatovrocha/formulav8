@@ -12,6 +12,7 @@
  *
  * Nenhum nome real: os 22 pilotos da F1 são os do jogo (com foto); os demais são gerados.
  */
+import { personaFor } from '../simulation/ai/persona';
 import { RIVALS, TEAMS, POINTS, type Rival } from './teams';
 import type { RacingCategory } from './types';
 import { markChanged } from './cloud';
@@ -268,8 +269,16 @@ export function simulateRace(w: CareerWorld, cat: RacingCategory, round: number)
   const st = w.cats[cat];
   const scored = catDrivers(w, cat).map((d) => {
     const car = st.cars[d.team] ?? 90;
-    const dnf = r() < 0.03 + (100 - car) * 0.002 + (90 - Math.min(90, d.rating)) * 0.0008;
-    return { id: d.id, s: car * 0.5 + d.rating * 0.5 + gauss(r) * 2.6, dnf };
+    // o mesmo estilo que o piloto tem na pista (persona.ts): largada, ataque, constância, erros e pneu
+    const pe = personaFor(d.id, d.age, d.rating);
+    // largada: quem arrisca ganha ou perde mais posições; ataque: agressivo ganha posição mas bate mais
+    const start = gauss(r) * (0.6 + 1.2 * pe.startAggr);
+    const attack = (pe.aggression - 0.5) * 1.2;
+    // erro de pilotagem (saída de pista, rodada): custa tempo; às vezes acaba a corrida
+    const mistake = r() < pe.errorRate * 60 * 8 ? -(1.5 + r() * 3) : 0;
+    const tyre = (1 - pe.tyreWear) * 12;
+    const dnf = r() < 0.03 + (100 - car) * 0.002 + (90 - Math.min(90, d.rating)) * 0.0008 + 0.012 * pe.aggression + (mistake < -3.5 ? 0.08 : 0);
+    return { id: d.id, s: car * 0.5 + d.rating * 0.5 + gauss(r) * 2.2 * pe.consistency + start + attack + mistake + tyre, dnf };
   });
   scored.sort((a, b) => (a.dnf === b.dnf ? b.s - a.s : a.dnf ? 1 : -1));
   return { round, order: scored.map((x) => ({ id: x.id, finished: !x.dnf })) };
