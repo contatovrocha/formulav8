@@ -16,6 +16,8 @@
     "mass": 800,
     "power": 552000,
     "mu": 1.55,
+    "lowSpeedGrip": 0.2,
+    "lowSpeedFade": 55,
     "downforceK": 0.0052,
     "dragK": 0.00085,
     "rolling": 0.2,
@@ -57,11 +59,11 @@
   "kerb": {
     "pitch": 0.9,
     "bumpGripLoss": 0.015,
-    "bank": 0.08
+    "bank": 0.15
   },
   "surfaces": {
     "kerb": {
-      "grip": 1
+      "grip": 1.1
     },
     "runoff": {
       "grip": 0.9,

@@ -125,7 +125,7 @@ export interface CarSpec { grip: number; dragMul: number }
 export function teamCar(gapPct: number): CarSpec {
   return { grip: 1 - TEAM_GRIP * gapPct, dragMul: 1 + TEAM_DRAG * gapPct };
 }
-export const TEAM_GRIP = 0.013; // recalibrado (13/12) com a 8ª longa e a deriva em 3 zonas
+export const TEAM_GRIP = 0.016; // recalibrado (14/12) com a aderência extra das curvas lentas
 export const TEAM_DRAG = 0.024;
 
 /**
@@ -179,6 +179,11 @@ export class AIDriver {
    * de dentro (kerb 0..1, até 0,7 m para dentro no ápice) e defende a linha por dentro (defend 0..1).
    */
   readonly style: { brake: number; kerb: number; defend: number };
+  /**
+   * Tempo de reação na largada (s depois de apagarem as luzes): piloto real leva 0,15–0,35 s e às
+   * vezes larga mal. Antes os rivais saíam no mesmo instante (reação zero) e o jogador perdia metros.
+   */
+  readonly react: number;
   /** multiplicadores de dano (asa, pneu) vindos do jogo */
   dmg = { grip: 1, down: 1, drag: 1, steer: 1, pull: 0, extraDrag: 0, retired: false };
 
@@ -209,6 +214,7 @@ export class AIDriver {
   constructor(readonly path: PathData, public profile: number[], readonly spec: CarSpec, public traits: Traits, private readonly rnd: () => number = Math.random, opts: { tyres?: TyreSet; fuel?: FuelTank } = {}) {
     this.tyres = opts.tyres ?? null; this.fuel = opts.fuel ?? null;
     this.style = { brake: rnd() * 2 - 1, kerb: rnd(), defend: rnd() };
+    this.react = startReaction(rnd);
     this.vehicle = new FormulaVehicle(DEFAULT_SETUP, this.tyres ?? undefined);
     this.state = { x: 0, z: 0, heading: 0, speed: 0, steer: 0, rpm: 4000, gear: 1, distance: 0, vy: 0, yawRate: 0 };
   }
@@ -460,6 +466,14 @@ export class AIDriver {
     if (this.spin > 0.8 && v < 4) { throttle = 0.4; brake = 0; } // parado atravessado: sai devagar
     return { throttle, brake, steering };
   }
+}
+
+/**
+ * Reação de um piloto às luzes (s): 0,15–0,35 s na maioria; ~8% das largadas são ruins (0,45–0,7 s,
+ * patinou ou demorou a soltar a embreagem).
+ */
+export function startReaction(rnd: () => number = Math.random): number {
+  return rnd() < 0.08 ? 0.45 + 0.25 * rnd() : 0.15 + 0.2 * rnd();
 }
 
 /** Largura de colisão do carro (m, face externa dos pneus). */

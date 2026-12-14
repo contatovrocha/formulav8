@@ -28,6 +28,12 @@ export const EVO26 = {
     mass: 800,                // kg com piloto
     power: 552_000,           // W (750 cv)
     mu: 1.55,                 // aderência do slick no asfalto seco (13/12: 1,35 → 1,55, carro grudado como pediu o Victor)
+    /**
+     * Aderência mecânica extra nas curvas lentas (14/12, pedido do Victor: grampo e curvas lentas mais
+     * grudadas): +20% parado, caindo em linha reta até 0 a ~200 km/h (onde o downforce já domina).
+     */
+    lowSpeedGrip: 0.2,
+    lowSpeedFade: 55,         // m/s em que o extra acaba
     downforceK: 0.0052,       // (m/s²) extras por (m/s)²
     dragK: 0.00085,           // 1/m
     rolling: 0.2,             // m/s²
@@ -57,10 +63,10 @@ export const EVO26 = {
   },
   /** zebra: concreto pintado com degraus (a carga oscila a f = v / passo) e borda inclinada ~4,5°
    *  subindo para fora: a normal do concreto empurra o carro de volta para a pista (m·(g + downforce)·sen θ) */
-  kerb: { pitch: 0.9, bumpGripLoss: 0.015, bank: 0.08 },
+  kerb: { pitch: 0.9, bumpGripLoss: 0.015, bank: 0.15 },
   /** aderência (multiplicador do mu) e arrasto extra (m/s²) por superfície */
   surfaces: {
-    kerb: { grip: 1.0 },
+    kerb: { grip: 1.1 },                                                    // 14/12: tocar a zebra segura o carro (Victor)
     runoff: { grip: 0.9, extraDrag: 0.2 },                                  // área de escape asfaltada
     grass: { grip: 0.72, dragMax: 0.9, dragPerV: 0.3, dragPerV2: 0.0009 },
     gravel: { grip: 0.68, dragMax: 1.5, dragPerV: 0.4, dragPerV2: 0.0011 },

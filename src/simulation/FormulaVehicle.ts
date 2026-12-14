@@ -165,6 +165,10 @@ export class FormulaVehicle implements VehicleModel {
       dFnom = ty.axle.nomF; dRnom = ty.axle.nomR * TY.rear.grip;
     }
 
+    // curvas lentas mais grudadas: aderência mecânica extra que some até ~200 km/h (params.lowSpeedGrip)
+    const mech = lowSpeedGripMul(absV);
+    dF *= mech; dR *= mech; dFnom *= mech; dRnom *= mech;
+
     // ---- volante: trava geométrica e limite logo abaixo do pico de deriva dianteiro
     const geomSteer = 0.44 / (1 + absV / 30);
     const betaF = absV > 3 ? Math.atan2(vy + A_CG * r, Math.max(vx, 0.1)) : 0;
@@ -308,6 +312,11 @@ export class FormulaVehicle implements VehicleModel {
       slipZone: Math.max(slipZone(alphaF), slipZone(alphaR)),
     };
   }
+}
+
+/** Multiplicador de aderência mecânica das curvas lentas (1 + extra, some em lowSpeedFade m/s). */
+export function lowSpeedGripMul(speed: number): number {
+  return 1 + V.lowSpeedGrip * Math.max(0, 1 - Math.abs(speed) / V.lowSpeedFade);
 }
 
 function clamp(value: number, min: number, max: number): number {
