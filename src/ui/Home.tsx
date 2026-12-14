@@ -1,3 +1,4 @@
+import { askConfirm } from './Confirm';
 /**
  * Tela inicial no estilo das referências do Victor: fundo preto, um bloco por assunto em painel
  * arredondado, títulos grandes em Archivo larga, fotos reais (pilotos, circuitos, largada) e um
@@ -26,7 +27,7 @@ function AccountButton({ a }: { a: HomeAccount }) {
   if (!a.user) return <button className="hm-acct" onClick={a.onLogin} title="Guarda seu campeonato na nuvem"><GoogleG /> <span>Entrar com Google</span></button>;
   const first = a.user.name.split(' ')[0];
   return (
-    <button className="hm-acct on" onClick={() => { if (window.confirm(`Sair da conta ${a.user!.email}? O progresso continua salvo na nuvem.`)) a.onLogout(); }} title={`Progresso salvo na nuvem · ${a.user.email}`}>
+    <button className="hm-acct on" onClick={() => { void askConfirm({ title: 'Sair da conta?', text: `Você sai de ${a.user!.email} neste aparelho. Seu progresso continua salvo na nuvem e volta quando entrar de novo.`, ok: 'SAIR DA CONTA' }).then((y) => { if (y) a.onLogout(); }); }} title={`Progresso salvo na nuvem · ${a.user.email}`}>
       {a.user.avatar ? <img src={a.user.avatar} alt="" referrerPolicy="no-referrer" /> : <i>{first[0]}</i>}<span>{first}</span>
     </button>
   );

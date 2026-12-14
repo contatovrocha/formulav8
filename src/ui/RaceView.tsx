@@ -13,6 +13,7 @@ import { setHapticsEnabled } from '../game/haptics';
 import { SettingsPanel } from './SettingsPanel';
 import { TouchWheel } from './TouchWheel';
 import { RefOverlay } from './RefOverlay';
+import { askConfirm, type ConfirmAsk } from './Confirm';
 
 function sectorClass(t: number | null | undefined, best: number | null | undefined): string {
   if (t === null || t === undefined) return '';
@@ -30,9 +31,9 @@ export interface IntroCard { position: number; name: string; team: string; time:
 
 const mobileDevice = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 900;
 
-export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onRestart, settings, onSettings, audio, intro, title }: {
+export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onRestart, champ = false, settings, onSettings, audio, intro, title }: {
   session: SessionConfig; look: CarLook; bestLap: number | null; onBest: (t: number) => void; onExit: () => void;
-  onFinish: (r: SessionResult) => void; onRestart: () => void; settings: Settings; onSettings: (s: Settings) => void;
+  onFinish: (r: SessionResult) => void; onRestart: () => void; champ?: boolean; settings: Settings; onSettings: (s: Settings) => void;
   audio: AudioContext | null; intro: IntroCard | null; title: string;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -115,8 +116,11 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   const prestart = tel && (tel.phase === 'grid' || tel.phase === 'lights');
   const cine = !!tel?.post && tel.post !== 'flag';
   const inIntro = tel?.phase === 'intro' || cine;
-  const next = () => { if (raceRef.current && !raceRef.current.advance() && kind === 'practice') onExit(); };
   const kind = session.kind;
+  const sessionName = kind === 'quali' ? 'classificação' : 'corrida';
+  /** No campeonato, o que muda a trajetória pede confirmação (clique sem querer não apaga nada). */
+  const guard = (run: () => void, ask: ConfirmAsk) => { if (!champ) { run(); return; } void askConfirm(ask).then((y) => { if (y) run(); }); };
+  const next = () => { if (raceRef.current && !raceRef.current.advance() && kind === 'practice') onExit(); };
 
   const hold = (key: 'throttle' | 'brake', v: number) => ({
     onPointerDown: (e: React.PointerEvent) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); touchInput[key] = v; },
@@ -286,17 +290,19 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
           <div className="pause-card">
             <h2>Pausa</h2>
             <button className="btn-red wide" onClick={() => setPaused(false)}>CONTINUAR</button>
-            <button className="btn-ghost wide" onClick={onRestart}><RotateCcw size={13} /> REINICIAR</button>
+            <button className="btn-ghost wide" onClick={() => guard(onRestart, { title: 'Reiniciar a sessão?', ok: 'REINICIAR', text: `Tudo o que você fez nesta ${sessionName} é perdido e ela recomeça do início. O campeonato continua salvo.` })}><RotateCcw size={13} /> REINICIAR</button>
             {kind === 'practice' && (
               <button className="btn-ghost wide" onClick={() => { setPaused(false); raceRef.current?.finishPractice(); }}><Flag size={13} /> ENCERRAR TREINO</button>
             )}
             {kind !== 'practice' && (
-              <button className="btn-ghost wide" onClick={() => { setPaused(false); raceRef.current?.endSession(); }}>
+              <button className="btn-ghost wide" onClick={() => guard(() => { setPaused(false); raceRef.current?.endSession(); }, kind === 'quali'
+                ? { title: 'Encerrar a classificação?', ok: 'ENCERRAR', text: 'Seu melhor tempo até agora define sua posição no grid e o resto da sessão é simulado. Isso vale para o campeonato.' }
+                : { title: 'Simular até o fim?', ok: 'SIMULAR', text: 'O resto da corrida é simulado sem você pilotar e o resultado conta pontos no campeonato. Não dá para voltar.' })}>
                 <Flag size={13} /> {kind === 'quali' ? 'ENCERRAR CLASSIFICAÇÃO' : 'SIMULAR ATÉ O FIM'}
               </button>
             )}
             <SettingsPanel settings={settings} onChange={onSettings} />
-            <button className="btn-ghost wide" onClick={onExit}>MENU PRINCIPAL</button>
+            <button className="btn-ghost wide" onClick={() => guard(onExit, { title: 'Sair para o menu?', ok: 'SAIR', text: `Esta ${sessionName} não termina e não conta. Seu campeonato continua salvo na mesma etapa, e você volta dela depois.` })}>MENU PRINCIPAL</button>
           </div>
         </div>
       )}
