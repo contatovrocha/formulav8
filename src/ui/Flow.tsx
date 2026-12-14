@@ -58,11 +58,19 @@ const Next = ({ onClick, label = 'CONTINUAR' }: { onClick: () => void; label?: s
 );
 
 // --------------------------------------------------------------------- modos
+/** Resumo do campeonato salvo: etapa, pontos, posição e o que falta na etapa. */
+function champSummary(c: Championship): string {
+  if (c.round >= SEASON.length) return `Temporada encerrada · ${c.points.player ?? 0} pts`;
+  const pos = standings(c).findIndex((x) => x.id === 'player') + 1;
+  const pending = c.quali && c.quali.round === c.round ? ' · falta a corrida' : '';
+  return `Continuar · Etapa ${c.round + 1}/${SEASON.length} · ${c.points.player ?? 0} pts · P${pos}${pending}`;
+}
+
 /** Tela de modos: foto de largada em movimento lento, trama de pontos e a marca no alto (referência de pôster de GP). */
 export function ModesScreen({ onPick, onBack, champ }: { onPick: (m: Mode) => void; onBack: () => void; champ: Championship | null }) {
   const tiles: { m: Mode | 'online'; icon: ReactNode; t: string; s: string }[] = [
     { m: 'quick', icon: <Zap size={30} />, t: 'CORRIDA', s: '22 carros · 5 voltas · pit stop' },
-    { m: 'champ', icon: <Trophy size={30} />, t: 'CAMPEONATO', s: champ ? `Etapa ${Math.min(champ.round + 1, SEASON.length)}/${SEASON.length}` : `${SEASON.length} etapas · pontos` },
+    { m: 'champ', icon: <Trophy size={30} />, t: 'CAMPEONATO', s: champ ? champSummary(champ) : `${SEASON.length} etapas · pontos` },
     { m: 'quali', icon: <FlagIcon size={30} />, t: 'CLASSIFICAÇÃO', s: 'Volta rápida e grid de largada' },
     { m: 'practice', icon: <Timer size={30} />, t: 'TREINO LIVRE', s: 'Sozinho na pista' },
     { m: 'online', icon: <Users size={30} />, t: 'ONLINE', s: 'Em breve' },
