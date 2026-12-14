@@ -1,0 +1,115 @@
+/**
+ * Painel CARREIRA (como o modo carreira dos jogos de gerência): onde você está, dinheiro, pontos de
+ * carreira e ranking geral, a temporada de todas as categorias (pilotos e equipes), o ranking somado
+ * de todos os anos, a sua jornada temporada por temporada e os convites abertos.
+ */
+import { useState } from 'react';
+import { Trophy, Wallet, Medal, TrendingUp } from 'lucide-react';
+import type { DriverProfile, RacingCategory } from '../career/types';
+import { TEAMS, teamById, type Team } from '../career/teams';
+import type { RaceEvent } from '../career/calendar';
+import { CATS, ROUNDS, brl, catStandings, type CareerWorld, type Offer } from '../career/world';
+import { Shell } from './Flow';
+import { CAT_COLOR, OfferList, Row, TeamRows } from './Standings';
+
+type Tab = 'eu' | 'temporada' | 'geral' | 'historico' | 'calendario';
+
+export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay }: {
+  world: CareerWorld; playerPoints: Record<string, number>; driver: DriverProfile | null; playerTeam: Team; season: RaceEvent[]; round: number;
+  canSign: boolean; onAccept: (o: Offer) => void; onBack: () => void; onPlay: () => void;
+}) {
+  const [tab, setTab] = useState<Tab>('eu');
+  const [cat, setCat] = useState<RacingCategory>(world.playerCat);
+  const st = world.stats;
+  const table = catStandings(world, world.playerCat, playerPoints);
+  const myPos = table.findIndex((s) => s.id === 'player') + 1;
+  const cp = world.careerPts ?? {};
+  // ranking geral: pontos de carreira somados + os do ano em curso (pesados)
+  const all = [...world.drivers.map((d) => d.id), 'player'].map((id) => ({ id, pts: cp[id] ?? 0 })).sort((a, b) => b.pts - a.pts);
+  const myRank = all.findIndex((x) => x.id === 'player') + 1;
+  const hist = world.history ?? [];
+  const titles = hist.filter((h) => h.pos === 1).length;
+  const raced = [...new Set([...hist.map((h) => h.cat), world.playerCat])];
+  const tabs: [Tab, string][] = [['eu', 'VOCÊ'], ['temporada', `TEMPORADA ${world.year}`], ['geral', 'RANKING GERAL'], ['historico', 'HISTÓRICO'], ['calendario', 'CALENDÁRIO']];
+  return (
+    <Shell title="CARREIRA" onBack={onBack} className="standings hub"
+      action={<><button className="btn-red btn-next" onClick={onPlay}>CORRER</button><button className="btn-ghost" onClick={onBack}>MENU</button></>}>
+      <nav className="hub-tabs">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
+
+      {tab === 'eu' && (
+        <>
+          <div className="hub-cards">
+            <div style={{ ['--cc' as string]: CAT_COLOR[world.playerCat] }}><small>CATEGORIA</small><b className="hub-cat">{world.playerCat}</b><span>{teamById(world.playerTeam).name} · etapa {Math.min(round + 1, ROUNDS[world.playerCat])}/{ROUNDS[world.playerCat]}</span></div>
+            <div><Wallet size={18} /><small>NA SUA CONTA</small><b>{brl(world.money ?? 0)}</b><span>no ano: {brl(st?.earned ?? 0)}</span></div>
+            <div><TrendingUp size={18} /><small>PONTOS DE CARREIRA</small><b>{cp.player ?? 0}</b><span>{myRank}º no ranking geral de {all.length}</span></div>
+            <div><Trophy size={18} /><small>TÍTULOS</small><b>{titles}</b><span>já correu: {raced.join(', ')}</span></div>
+          </div>
+          <div className="hub-cards hub-season">
+            <div><small>POSIÇÃO NO ANO</small><b>{world.cats[world.playerCat].done ? `P${myPos}` : '—'}</b><span>{playerPoints.player ?? 0} pts</span></div>
+            <div><Medal size={18} /><small>VITÓRIAS · PÓDIOS</small><b>{st?.wins.player ?? 0} · {st?.podiums.player ?? 0}</b><span>no ano</span></div>
+            <div><small>POSIÇÕES GANHAS</small><b>{st?.gained.player ?? 0}</b><span>largada → chegada, no ano</span></div>
+          </div>
+          {(world.offers?.length ?? 0) > 0 && (
+            <section className="st-card se-inv">
+              <header><b>CONVITES ABERTOS</b><span>{canSign ? 'VALEM ATÉ A 1ª CORRIDA DO ANO' : 'EXPIRADOS'}</span></header>
+              {canSign ? <OfferList offers={world.offers!} onAccept={onAccept} /> : <p className="st-rule">A temporada já começou.</p>}
+            </section>
+          )}
+          <p className="st-rule">Como funciona: cada corrida paga um prêmio (F4 até {brl(350_000)}, F1 até {brl(9_200_000)}). No fim do ano há prêmio para o campeão, para quem mais ganhou posições e para a equipe com mais pódios. Pontos de carreira = pontos do ano × peso da categoria (F4 1, F3 1,5, F2 2, F1 3) + bônus por subir (F3 +50, F2 +100, F1 +200). Quem vai bem recebe convites de equipes no fim do ano, e o campeão pode pular uma categoria.</p>
+        </>
+      )}
+
+      {tab === 'temporada' && (
+        <>
+          <nav className="st-tabs">
+            {CATS.map((c) => <button key={c} className={c === cat ? 'on' : ''} style={{ ['--cc' as string]: CAT_COLOR[c] }} onClick={() => setCat(c)}><b>{c}</b><small>{c === world.playerCat ? 'VOCÊ' : 'SIMULADA'} · {world.cats[c].done}/{ROUNDS[c]}</small></button>)}
+          </nav>
+          <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
+            <section className="st-card"><header><b>PILOTOS</b><span>{cat}</span></header>
+              <ol className="st-list">{catStandings(world, cat, playerPoints).map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />)}</ol></section>
+            <section className="st-card"><header><b>EQUIPES</b><span>{cat}</span></header><TeamRows world={world} cat={cat} playerPoints={playerPoints} /></section>
+          </div>
+        </>
+      )}
+
+      {tab === 'geral' && (
+        <div className="st-grid">
+          <section className="st-card"><header><b>PILOTOS · TODOS OS ANOS</b><span>PONTOS DE CARREIRA</span></header>
+            <ol className="st-list">{all.slice(0, 40).concat(myRank > 40 ? [all[myRank - 1]] : []).map((s) => (
+              <Row key={s.id} pos={all.indexOf(s) + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />
+            ))}</ol></section>
+          <section className="st-card"><header><b>EQUIPES · TODOS OS ANOS</b><span>4 CATEGORIAS SOMADAS</span></header>
+            <ol className="st-list">{[...TEAMS].sort((a, b) => (world.teamPts?.[b.id] ?? 0) - (world.teamPts?.[a.id] ?? 0)).map((t, i) => (
+              <li key={t.id} className={`st-row st-trow ${t.id === world.playerTeam ? 'me' : ''}`}><span className="st-pos">{i + 1}</span><i className="st-team" style={{ background: t.color, boxShadow: `inset 0 0 0 2px ${t.accent}` }} /><b>{t.name}</b><small>{t.tag}</small><em>{world.teamPts?.[t.id] ?? 0}</em></li>
+            ))}</ol></section>
+        </div>
+      )}
+
+      {tab === 'historico' && (
+        <div className="st-grid">
+          <section className="st-card"><header><b>SUA JORNADA</b><span>{hist.length} {hist.length === 1 ? 'TEMPORADA' : 'TEMPORADAS'}</span></header>
+            {hist.length ? (
+              <ol className="st-list">{[...hist].reverse().map((h) => (
+                <li key={h.year} className="st-row hub-hrow"><span className="st-pos">{h.year}</span><b style={{ color: CAT_COLOR[h.cat] }}>{h.cat}</b><small>{teamById(h.team).name} · P{h.pos} · {h.pts} pts · {h.wins}V {h.podiums}P · +{h.gained} pos</small><em>{brl(h.earned)}</em><span className="hub-to">{h.to === h.cat ? 'fica' : `${h.via === 'convite' ? 'convite' : CATS.indexOf(h.to) > CATS.indexOf(h.cat) ? 'subiu' : 'desceu'} → ${h.to}`}</span></li>
+              ))}</ol>
+            ) : <p className="st-empty">Sua primeira temporada ainda está em andamento. Cada ano terminado fica guardado aqui para sempre.</p>}
+          </section>
+          <section className="st-card"><header><b>CAMPEÕES</b><span>POR ANO</span></header>
+            {world.log.length ? (
+              <ol className="st-list">{[...world.log].reverse().map((l) => (
+                <li key={l.year} className="st-row hub-crow"><span className="st-pos">{l.year}</span><small>{CATS.map((c) => `${c}: ${l.champions[c] ?? '—'}`).join(' · ')}</small></li>
+              ))}</ol>
+            ) : <p className="st-empty">Nenhuma temporada terminada ainda.</p>}
+          </section>
+        </div>
+      )}
+
+      {tab === 'calendario' && (
+        <section className="st-card"><header><b>CALENDÁRIO {world.playerCat}</b><span>{season.length} ETAPAS · {world.year}</span></header>
+          <ol className="st-list">{season.map((e, i) => (
+            <li key={e.round} className={`st-row hub-hrow ${i === round ? 'me' : ''}`}><span className="st-pos">{e.round}</span><b>{e.short}</b><small>{e.date}{e.night ? ' · noite' : ''}</small><em>{i < round ? 'feita' : i === round ? 'próxima' : ''}</em></li>
+          ))}</ol></section>
+      )}
+    </Shell>
+  );
+}

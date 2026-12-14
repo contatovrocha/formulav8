@@ -14,6 +14,7 @@
  */
 import { RIVALS, TEAMS, POINTS, type Rival } from './teams';
 import type { RacingCategory } from './types';
+import { markChanged } from './cloud';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -40,7 +41,23 @@ export interface WDriver {
   photo?: boolean;   // tem foto (os 22 originais)
 }
 
-export interface SimRace { round: number; order: { id: string; finished: boolean }[] }
+export interface SimRace { round: number; order: { id: string; finished: boolean }[]; grid?: string[] }
+
+/** Números do ano em curso (todas as categorias): posições ganhas, vitórias, pódios. */
+export interface SeasonStats {
+  gained: Record<string, number>;
+  wins: Record<string, number>;
+  podiums: Record<string, number>;
+  teamPodiums: Record<RacingCategory, Record<string, number>>;
+  /** dinheiro que o jogador ganhou no ano (R$) */
+  earned: number;
+}
+export interface Award { cat: RacingCategory; kind: 'campeao' | 'posicoes' | 'podios'; who: string; value: number; mine: boolean; note?: string }
+export interface Offer { team: string; cat: RacingCategory; salary: number; why: string }
+export interface PlayerSeason {
+  year: number; cat: RacingCategory; team: string; pos: number; pts: number; wins: number; podiums: number; gained: number;
+  earned: number; to: RacingCategory; via: 'zona' | 'convite' | 'fica'; toTeam?: string;
+}
 
 export interface CatState {
   /** Força do carro de cada equipe nesta categoria (0..100). */
@@ -53,7 +70,7 @@ export interface CatState {
   races: SimRace[];
 }
 
-export interface Move { id: string; name: string; from: RacingCategory; to: RacingCategory }
+export interface Move { id: string; name: string; from: RacingCategory; to: RacingCategory; via?: 'convite' }
 
 export interface SeasonLog {
   year: number;
@@ -61,6 +78,11 @@ export interface SeasonLog {
   moves: Move[];
   retired: string[];
   player: { cat: RacingCategory; pos: number; to: RacingCategory };
+  awards?: Award[];
+  /** equipe campeã de cada categoria (pontos dos 2 pilotos) */
+  teamChamp?: Partial<Record<RacingCategory, string>>;
+  /** convites que o jogador recebeu */
+  offers?: Offer[];
 }
 
 export interface CareerWorld {
@@ -73,6 +95,86 @@ export interface CareerWorld {
   drivers: WDriver[];
   cats: Record<RacingCategory, CatState>;
   log: SeasonLog[];
+  /** Conta do jogador (R$). */
+  money?: number;
+  /** Pontos de carreira somados ano a ano (pesados pela categoria + bônus de acesso), pilotos e equipes. */
+  careerPts?: Record<string, number>;
+  teamPts?: Record<string, number>;
+  stats?: SeasonStats;
+  /** Convites abertos do fim do ano (valem até a 1ª corrida da temporada nova). */
+  offers?: Offer[];
+  /** Jornada do jogador, temporada por temporada. */
+  history?: PlayerSeason[];
+}
+
+// ---------------------------------------------------------------------------------- dinheiro e pontos de carreira
+/** Prêmio ao vencedor de uma corrida (R$); os outros levam a fração dos pontos. */
+export const RACE_WIN: Record<RacingCategory, number> = { F4: 300_000, F3: 800_000, F2: 2_000_000, F1: 8_000_000 };
+/** Cachê por largar (R$), mesmo abandonando. */
+export const RACE_FEE: Record<RacingCategory, number> = { F4: 50_000, F3: 120_000, F2: 300_000, F1: 1_200_000 };
+export const PRIZE: Record<'campeao' | 'posicoes' | 'podios', Record<RacingCategory, number>> = {
+  campeao: { F4: 2_000_000, F3: 5_000_000, F2: 12_000_000, F1: 50_000_000 },
+  posicoes: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 10_000_000 },
+  podios: { F4: 1_000_000, F3: 2_500_000, F2: 6_000_000, F1: 25_000_000 }, // da equipe; o jogador leva 10%
+};
+/** Luvas por assinar com uma equipe (R$). */
+export const SIGNING: Record<RacingCategory, number> = { F4: 300_000, F3: 1_500_000, F2: 4_000_000, F1: 15_000_000 };
+/** Pontos de carreira: peso dos pontos do ano por categoria e bônus por subir para ela. */
+export const CAREER_WEIGHT: Record<RacingCategory, number> = { F4: 1, F3: 1.5, F2: 2, F1: 3 };
+export const PROMO_BONUS: Record<RacingCategory, number> = { F4: 0, F3: 50, F2: 100, F1: 200 };
+
+export function racePrize(cat: RacingCategory, pos: number, finished: boolean): number {
+  return RACE_FEE[cat] + (finished ? Math.round((RACE_WIN[cat] * (POINTS[pos - 1] ?? 0)) / 25) : 0);
+}
+
+export function brl(v: number): string {
+  if (!v) return 'R$ 0';
+  const a = Math.abs(v);
+  const s = a >= 1e6 ? `R$ ${(a / 1e6).toFixed(a >= 1e8 ? 0 : 1).replace('.', ',').replace(/,0$/, '')} mi` : `R$ ${Math.round(a / 1000)} mil`;
+  return v < 0 ? `−${s}` : s;
+}
+
+const emptyStats = (): SeasonStats => ({ gained: {}, wins: {}, podiums: {}, teamPodiums: { F4: {}, F3: {}, F2: {}, F1: {} }, earned: 0 });
+/** Preenche os campos novos em carreiras criadas antes deles (nada se perde). */
+export function withExtras(w: CareerWorld): CareerWorld {
+  w.money ??= 0; w.careerPts ??= {}; w.teamPts ??= {}; w.stats ??= emptyStats(); w.offers ??= []; w.history ??= [];
+  return w;
+}
+
+/** Equipe de um piloto (o jogador: a equipe dele). */
+const teamOf = (w: CareerWorld, id: string) => (id === 'player' ? w.playerTeam : w.drivers.find((d) => d.id === id)?.team ?? '');
+
+/** Soma posições ganhas, vitórias e pódios (pilotos e equipes) de uma corrida. */
+function recordRace(w: CareerWorld, cat: RacingCategory, order: SimRace['order'], grid?: string[]) {
+  const st = withExtras(w).stats!;
+  order.forEach((o, i) => {
+    if (!o.finished) return;
+    if (grid) { const g = grid.indexOf(o.id); if (g >= 0) st.gained[o.id] = (st.gained[o.id] ?? 0) + Math.max(0, g - i); }
+    if (i === 0) st.wins[o.id] = (st.wins[o.id] ?? 0) + 1;
+    if (i < 3) {
+      st.podiums[o.id] = (st.podiums[o.id] ?? 0) + 1;
+      const t = teamOf(w, o.id);
+      st.teamPodiums[cat][t] = (st.teamPodiums[cat][t] ?? 0) + 1;
+    }
+  });
+}
+
+/** Corrida do jogador: números do ano e o prêmio em dinheiro. Convites que sobraram expiram. */
+export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[]): { world: CareerWorld; prize: number } {
+  const w = withExtras(structuredClone(w0));
+  recordRace(w, w.playerCat, order, grid);
+  const i = order.findIndex((o) => o.id === 'player');
+  const prize = i >= 0 ? racePrize(w.playerCat, i + 1, order[i].finished) : 0;
+  w.money! += prize; w.stats!.earned += prize; w.offers = [];
+  return { world: w, prize };
+}
+
+/** Classificação de equipes do ano: soma dos pontos dos pilotos de cada equipe. */
+export function teamStandings(w: CareerWorld, cat: RacingCategory, playerPoints?: Record<string, number>): { id: string; pts: number; podiums: number }[] {
+  const m: Record<string, number> = {};
+  for (const s of catStandings(w, cat, playerPoints)) { const t = teamOf(w, s.id); m[t] = (m[t] ?? 0) + s.pts; }
+  const pod = w.stats?.teamPodiums[cat] ?? {};
+  return TEAMS.map((t) => ({ id: t.id, pts: m[t.id] ?? 0, podiums: pod[t.id] ?? 0 })).sort((a, b) => b.pts - a.pts || b.podiums - a.podiums);
 }
 
 // ---------------------------------------------------------------------------------- sorteio fixo
@@ -271,7 +373,9 @@ export function simulateRace(w: CareerWorld, cat: RacingCategory, round: number)
     return { id: d.id, s: car * 0.5 + d.rating * 0.5 + gauss(r) * 2.6, dnf };
   });
   scored.sort((a, b) => (a.dnf === b.dnf ? b.s - a.s : a.dnf ? 1 : -1));
-  return { round, order: scored.map((x) => ({ id: x.id, finished: !x.dnf })) };
+  // grid: a mesma força com outra sorte (a classificação)
+  const grid = [...scored].map((x) => ({ id: x.id, q: x.s + gauss(r) * 2 })).sort((a, b) => b.q - a.q).map((x) => x.id);
+  return { round, order: scored.map((x) => ({ id: x.id, finished: !x.dnf })), grid };
 }
 
 function addPoints(points: Record<string, number>, order: SimRace['order']) {
@@ -283,7 +387,7 @@ function addPoints(points: Record<string, number>, order: SimRace['order']) {
  * mesma proporção do ano (F1 com 10 etapas corre ~1,7 por etapa da F4). Retorna as corridas novas.
  */
 export function advanceOthers(w: CareerWorld, playerDone: number): { world: CareerWorld; fresh: Partial<Record<RacingCategory, SimRace[]>> } {
-  const next: CareerWorld = structuredClone(w);
+  const next: CareerWorld = withExtras(structuredClone(w));
   const fresh: Partial<Record<RacingCategory, SimRace[]>> = {};
   const N = ROUNDS[next.playerCat];
   for (const cat of CATS) {
@@ -293,6 +397,7 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
     while (st.done < target) {
       const race = simulateRace(next, cat, st.done);
       addPoints(st.points, race.order);
+      recordRace(next, cat, race.order, race.grid);
       st.races = [...st.races, race].slice(-3);
       (fresh[cat] ??= []).push(race);
       st.done++;
@@ -328,7 +433,8 @@ export function zoneOf(cat: RacingCategory, pos: number, total = 22): 'up' | 'do
  */
 export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number>, playerTeam: string): { world: CareerWorld; log: SeasonLog } {
   let w: CareerWorld = advanceOthers(w0, ROUNDS[w0.playerCat]).world;
-  w = structuredClone(w);
+  w = withExtras(structuredClone(w));
+  const stats = w.stats!;
   const r = rng(w.seed ^ (w.year * 104729));
   const table = Object.fromEntries(CATS.map((c) => [c, catStandings(w, c, playerPoints)])) as Record<RacingCategory, { id: string; pts: number }[]>;
   const nameOf = (id: string) => (id === 'player' ? 'Você' : w.drivers.find((d) => d.id === id)?.name ?? id);
@@ -342,6 +448,33 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     if (d) d.titles++;
   }
 
+  // prêmios do ano: campeão, quem mais ganhou posições, equipe com mais pódios
+  const awards: Award[] = [];
+  const teamChamp: SeasonLog['teamChamp'] = {};
+  const tName = (id: string) => TEAMS.find((t) => t.id === id)?.name ?? id;
+  for (const c of CATS) {
+    const top = table[c][0];
+    if (top) awards.push({ cat: c, kind: 'campeao', who: nameOf(top.id), value: PRIZE.campeao[c], mine: top.id === 'player' });
+    const g = table[c].map((s) => ({ id: s.id, n: stats.gained[s.id] ?? 0 })).sort((a, b) => b.n - a.n)[0];
+    if (g && g.n > 0) awards.push({ cat: c, kind: 'posicoes', who: nameOf(g.id), value: PRIZE.posicoes[c], mine: g.id === 'player', note: `${g.n} posições` });
+    const ts = teamStandings(w, c, playerPoints);
+    teamChamp[c] = tName(ts[0].id);
+    const tp = [...ts].sort((a, b) => b.podiums - a.podiums)[0];
+    if (tp && tp.podiums > 0) {
+      const mine = c === w.playerCat && tp.id === playerTeam;
+      awards.push({ cat: c, kind: 'podios', who: tName(tp.id), value: PRIZE.podios[c], mine, note: `${tp.podiums} pódios${mine ? ' · você leva 10%' : ''}` });
+    }
+  }
+  const myPrize = awards.filter((a) => a.mine).reduce((s, a) => s + (a.kind === 'podios' ? a.value * 0.1 : a.value), 0);
+  w.money! += myPrize; stats.earned += myPrize;
+
+  // pontos de carreira: pontos do ano × peso da categoria (pilotos e equipes), somando com os anos anteriores
+  const cp = w.careerPts!, tp = w.teamPts!;
+  for (const c of CATS) {
+    for (const s of table[c]) cp[s.id] = Math.round((cp[s.id] ?? 0) + s.pts * CAREER_WEIGHT[c]);
+    for (const t of teamStandings(w, c, playerPoints)) tp[t.id] = Math.round((tp[t.id] ?? 0) + t.pts * CAREER_WEIGHT[c]);
+  }
+
   // acesso e rebaixamento
   const moves: Move[] = [];
   const newCat: Record<string, RacingCategory> = {};
@@ -351,8 +484,29 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     for (const s of table[lo].slice(0, n)) { newCat[s.id] = hi; moves.push({ id: s.id, name: nameOf(s.id), from: lo, to: hi }); }
     for (const s of table[hi].slice(-n)) { newCat[s.id] = lo; moves.push({ id: s.id, name: nameOf(s.id), from: hi, to: lo }); }
   }
+  // convites para a IA: o campeão da F4 ou da F3 que se destaca pode pular uma categoria
+  for (const [lo, hop] of [['F4', 'F2'], ['F3', 'F1']] as const) {
+    const champ = table[lo][0];
+    const d = w.drivers.find((x) => x.id === champ?.id);
+    if (!d || r() > 0.2 + Math.max(0, d.rating - 75) * 0.02) continue;
+    const mid = CATS[CATS.indexOf(hop) - 1];
+    const out = [...table[hop]].reverse().find((s) => !newCat[s.id] && s.id !== 'player');
+    if (!out) continue;
+    newCat[d.id] = hop; newCat[out.id] = mid;
+    const m = moves.find((x) => x.id === d.id); if (m) { m.to = hop; m.via = 'convite'; }
+    moves.push({ id: out.id, name: nameOf(out.id), from: hop, to: mid, via: 'convite' });
+  }
   const playerPos = table[w.playerCat].findIndex((s) => s.id === 'player') + 1;
   const playerTo = newCat.player ?? w.playerCat;
+  // bônus de acesso nos pontos de carreira
+  for (const [id, c] of Object.entries(newCat)) {
+    const from = id === 'player' ? w.playerCat : w.drivers.find((d) => d.id === id)?.cat;
+    if (from && CATS.indexOf(c) > CATS.indexOf(from)) cp[id] = (cp[id] ?? 0) + CATS.slice(CATS.indexOf(from) + 1, CATS.indexOf(c) + 1).reduce((s, x) => s + PROMO_BONUS[x], 0);
+  }
+  const mySeason: PlayerSeason = {
+    year: w.year, cat: w.playerCat, team: playerTeam, pos: playerPos, pts: playerPoints.player ?? 0, wins: stats.wins.player ?? 0,
+    podiums: stats.podiums.player ?? 0, gained: stats.gained.player ?? 0, earned: stats.earned, to: playerTo, via: playerTo === w.playerCat ? 'fica' : 'zona',
+  };
 
   // evolução por idade e resultado
   for (const d of w.drivers) {
@@ -409,8 +563,13 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   balance(w, r, playerTeam);
 
   uniqueCodes(w);
-  const log: SeasonLog = { year: w.year, champions, moves, retired, player: { cat: w0.playerCat, pos: playerPos, to: playerTo } };
-  w.log = [...w.log, log].slice(-20);
+  // convites para o jogador (o histórico do ano decide): ele escolhe na tela do fim do ano
+  const offers = makeOffers(w, w0.playerCat, playerPos, (stats.gained.player ?? 0) >= Math.max(...table[w0.playerCat].map((s) => stats.gained[s.id] ?? 0)), r);
+  w.offers = offers;
+  w.history = [...w.history!, mySeason];
+  w.stats = emptyStats();
+  const log: SeasonLog = { year: w.year, champions, moves, retired, player: { cat: w0.playerCat, pos: playerPos, to: playerTo }, awards, teamChamp, offers };
+  w.log = [...w.log, log];
   w.year++;
   return { world: w, log };
 }
@@ -450,7 +609,7 @@ export function loadWorld(): CareerWorld | null {
   try { const raw = localStorage.getItem(WORLD_KEY); const w = raw ? (JSON.parse(raw) as CareerWorld) : null; return w && w.v === 1 ? w : null; } catch { return null; }
 }
 export function saveWorld(w: CareerWorld | null): void {
-  try { if (w) localStorage.setItem(WORLD_KEY, JSON.stringify(w)); else localStorage.removeItem(WORLD_KEY); } catch { /* ignore */ }
+  try { if (w) localStorage.setItem(WORLD_KEY, JSON.stringify(w)); else localStorage.removeItem(WORLD_KEY); markChanged(); } catch { /* ignore */ }
 }
 
 export const driverById = (w: CareerWorld | null, id: string): WDriver | undefined => w?.drivers.find((d) => d.id === id);
@@ -485,4 +644,58 @@ function uniqueCodes(w: CareerWorld) {
       seen.add(d.code);
     }
   }
+}
+
+/**
+ * Convites de fim de ano para o jogador, pelo desempenho (meritocracia): quem vai bem é chamado pela
+ * categoria de cima (equipes mais fracas arriscam mais), o campeão pode pular uma categoria, e bons
+ * resultados trazem convites de equipes melhores na categoria onde ele vai correr.
+ */
+function makeOffers(w: CareerWorld, from: RacingCategory, pos: number, mostGained: boolean, r: () => number): Offer[] {
+  const out: Offer[] = [];
+  const k = CATS.indexOf(from);
+  const byCar = (c: RacingCategory) => [...TEAMS].sort((a, b) => w.cats[c].cars[a.id] - w.cats[c].cars[b.id]).map((t) => t.id); // pior → melhor
+  const salary = (c: RacingCategory) => Math.round((SIGNING[c] * (1 + Math.max(0, 10 - pos) / 20)) / 10_000) * 10_000;
+  const add = (team: string, cat: RacingCategory, why: string) => {
+    if (cat === w.playerCat && team === w.playerTeam) return;
+    if (out.some((o) => o.team === team && o.cat === cat)) return;
+    out.push({ team, cat, salary: salary(cat), why });
+  };
+  const up = CATS[k + 1], up2 = CATS[k + 2];
+  if (up && (pos <= 10 || mostGained)) {
+    const n = pos <= 3 ? 3 : pos <= 6 ? 2 : 1;
+    const teams = byCar(up);
+    const pool = pos <= 3 ? teams : teams.slice(0, 7); // só os primeiros atraem as equipes de cima do grid
+    for (let i = 0; i < n; i++) add(pool[Math.floor(r() * pool.length)], up, pos <= 6 ? `P${pos} na ${from}` : 'ganhou muitas posições');
+  }
+  if (up2 && (pos === 1 || (pos <= 2 && mostGained))) {
+    const teams = byCar(up2).slice(0, 4); // equipe pequena aposta no destaque
+    add(teams[Math.floor(r() * teams.length)], up2, `${pos === 1 ? 'campeão' : 'vice'} da ${from}: pula a ${up}`);
+  }
+  if (pos <= 8) { // equipe melhor na categoria onde ele vai correr
+    const c = w.playerCat;
+    const better = byCar(c).filter((t) => w.cats[c].cars[t] > (w.cats[c].cars[w.playerTeam] ?? 0));
+    if (better.length) add(better[Math.floor(r() * better.length)], c, 'equipe melhor quer você');
+  }
+  return out.slice(0, 5);
+}
+
+/** Jogador aceita um convite: muda de equipe/categoria (antes da 1ª corrida do ano), recebe as luvas. */
+export function acceptOffer(w0: CareerWorld, offer: Offer): CareerWorld {
+  const w = withExtras(structuredClone(w0));
+  const r = rng(w.seed ^ (w.year * 31 + 7));
+  const from = w.playerCat;
+  if (CATS.indexOf(offer.cat) > CATS.indexOf(from)) {
+    const cp = w.careerPts!;
+    cp.player = (cp.player ?? 0) + CATS.slice(CATS.indexOf(from) + 1, CATS.indexOf(offer.cat) + 1).reduce((s, x) => s + PROMO_BONUS[x], 0);
+  }
+  w.money! += offer.salary;
+  w.playerCat = offer.cat; w.playerTeam = offer.team;
+  balance(w, r, offer.team);
+  makeRoomForPlayer(w, offer.team, r);
+  const h = w.history![w.history!.length - 1];
+  if (h) { h.to = offer.cat; h.via = 'convite'; h.toTeam = offer.team; h.earned += offer.salary; }
+  w.offers = [];
+  uniqueCodes(w);
+  return w;
 }

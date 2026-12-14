@@ -9,7 +9,7 @@ const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
 const TABLE = 'formulav8_saves';
 /** Chaves do localStorage que formam o progresso do jogador. */
-export const SAVE_KEYS = ['formula-career-save-v1', 'formula-career-bestlap-v1', 'formula-career-champ-v1', 'formula-career-setup-v1', 'formula-career-team-v1'];
+export const SAVE_KEYS = ['formula-career-save-v1', 'formula-career-bestlap-v1', 'formula-career-champ-v1', 'formula-career-setup-v1', 'formula-career-team-v1', 'formula-career-world-v1'];
 const STAMP_KEY = 'formula-cloud-stamp-v1'; // quando o save local mudou pela última vez (ms)
 const OWNER_KEY = 'formula-cloud-owner-v1'; // de qual conta é o save que está no navegador ('' = sem login)
 
