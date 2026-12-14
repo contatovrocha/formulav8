@@ -1345,6 +1345,7 @@ export class RaceScene {
       else { env.grip = SF.grass.grip; env.extraDrag = surfaceDrag(SF.grass, this.state.speed); }
     }
 
+    this.input.speed = Math.abs(this.state.speed);
     let input = this.input.read();
     if (this.phase === 'intro') input = { throttle: 0, brake: 0, steering: 0 };
     if (this.phase === 'finished') input = this.autopilot(q.index);
@@ -1551,7 +1552,9 @@ export class RaceScene {
       const D = b.dmg;
       if (this.session.kind === 'race' && running) this.botPitDecision(b, ai, car);
       if (D.any) { ai.dmg = { grip: D.gripMul * D.rearGripMul, down: D.downMul, drag: D.dragMul, steer: D.steerMul, pull: D.steerPull, extraDrag: D.extraDrag, retired: D.retired }; ai.powerMul = D.powerMul; }
-      ai.step(dt, { running, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
+      // largada: cada rival solta o carro com o próprio tempo de reação depois de apagarem as luzes
+      const go = running && !(this.session.kind === 'race' && this.phase === 'racing' && this.simTime - this.sessionStart < ai.react);
+      ai.step(dt, { running: go, offset: lane.offset, hold: lane.hold, cap: lane.cap, finished: car.finishTime !== null, wet: this.wet, env, gravity: g });
       // distância contínua (posição, voltas, checkpoints)
       let da = ai.along - b.aAlong;
       if (da > L / 2) da -= L; else if (da < -L / 2) da += L;

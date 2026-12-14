@@ -2,6 +2,8 @@
  * Perfil de velocidade e linha de corrida calculados a partir da curvatura da pista.
  * Puro (sem Three.js): usado pelos bots e pelas setas de frenagem.
  */
+import { lowSpeedGripMul } from '../FormulaVehicle';
+
 const G = 9.81;
 
 export interface LineParams {
@@ -17,9 +19,15 @@ export const DEFAULT_LINE: LineParams = { mu: 1.55, downforceK: 0.0052, vmax: 96
 
 /** Velocidade máxima em curva de curvatura c (1/m): v²|c| = mu (g + k v²). */
 export function cornerSpeed(c: number, p: LineParams = DEFAULT_LINE): number {
-  const a = Math.abs(c) - p.mu * p.downforceK;
-  if (a <= 0) return p.vmax;
-  return Math.min(p.vmax, Math.sqrt((p.mu * G) / a));
+  // com a aderência extra das curvas lentas (mesma do carro): μ depende de v, resolve por ponto fixo
+  let v = p.vmax;
+  for (let i = 0; i < 6; i++) {
+    const mu = p.mu * lowSpeedGripMul(Math.min(v, p.vmax));
+    const a = Math.abs(c) - mu * p.downforceK;
+    if (a <= 0) return p.vmax;
+    v = Math.min(p.vmax, Math.sqrt((mu * G) / a));
+  }
+  return v;
 }
 
 /** Linha: por dentro no ápice, por fora antes e depois da curva. Retorna deslocamento lateral (+ = esquerda). */
