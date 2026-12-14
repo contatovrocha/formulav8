@@ -2,6 +2,7 @@ import { DEFAULT_SETUP, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { POINTS, RIVALS } from './teams';
 import { rosterWorld } from './roster';
+import { markChanged } from './cloud';
 
 /** Uma etapa já corrida, para o histórico do jogador. */
 export interface RoundRecord { round: number; quali: number | null; finish: number | null; pts: number }
@@ -24,12 +25,12 @@ const TEAM_KEY = 'formula-career-team-v1';
 const read = <T,>(key: string): T | null => {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
 };
-const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ } };
+const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); markChanged(); } catch { /* ignore */ } };
 
 export const loadChamp = () => read<Championship>(CHAMP_KEY);
 export const saveChamp = (c: Championship | null) => {
   if (c) write(CHAMP_KEY, { ...c, updated: Date.now() });
-  else try { localStorage.removeItem(CHAMP_KEY); } catch { /* ignore */ }
+  else try { localStorage.removeItem(CHAMP_KEY); markChanged(); } catch { /* ignore */ }
 };
 
 /** Pede ao navegador para não apagar o armazenamento do jogo sozinho (limpeza automática de espaço). */

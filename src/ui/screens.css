@@ -464,6 +464,10 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .hm-links button:hover,.hm-links button:focus-visible{background:#ffffff14;color:#fff;outline:none}
 .hm-icon{width:40px;height:40px;border-radius:50%;border:1px solid #ffffff26;background:#111;display:grid;place-items:center;flex:none}
 .hm-icon:hover{background:#222}
+.hm-acct{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 12px;border-radius:999px;border:1px solid #ffffff26;background:#111;font:600 13px Poppins;white-space:nowrap;flex:none}
+.hm-acct:hover{background:#222}
+.hm-acct.on{padding:0 14px 0 4px}
+.hm-acct img,.hm-acct i{width:32px;height:32px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#c8102e;font-style:normal;font-weight:700}
 
 .hm-hero-bg{position:absolute;inset:0;background:url(/media/modos.webp) 60% 55%/cover no-repeat;animation:mxPan 30s ease-in-out infinite alternate}
 .hm-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#000e 0%,#000b 30%,#0004 62%,#0000),linear-gradient(0deg,#000c,#0000 45%)}
@@ -504,6 +508,11 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
   .hm-nav{height:auto;flex-wrap:wrap;padding:10px 0 8px;gap:6px}
   .hm-nav .fv8-logo{margin-right:auto}
   .hm-icon{position:absolute;right:130px;top:12px;width:36px;height:36px}
+  .hm-acct{order:4;height:34px;padding:0 9px}
+  .hm-nav:has(.hm-acct) .hm-links{width:calc(100% - 46px)}
+  .hm-acct span{display:none}
+  .hm-acct.on{padding:0 2px}
+  .hm-acct img,.hm-acct i{width:30px;height:30px}
   .hm-links{order:3;width:100%;margin:0;overflow-x:auto;scrollbar-width:none}
   .hm-links::-webkit-scrollbar{display:none}
   .hm-links button{flex:none;padding:7px 13px;background:#ffffff0d;font-size:13px}

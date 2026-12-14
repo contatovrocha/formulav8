@@ -14,6 +14,7 @@ import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
+import { cloudEnabled, signInGoogle, signOut, watchCloud, type CloudUser } from '../career/cloud';
 import { Home } from './Home';
 import { CarModal, CircuitsModal, GridModal, PeopleModal, SeriesModal, SponsorModal, StatModal } from './Info';
 import { setMusicAllowed } from './MusicPlayer';
@@ -50,6 +51,11 @@ export default function App() {
   const [fresh, setFresh] = useState<Partial<Record<RacingCategory, SimRace[]>>>({});
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   useEffect(() => { keepStorage(); }, []);
+  // login com Google (opcional): o save do navegador vai junto para a nuvem e volta em qualquer aparelho
+  const [user, setUser] = useState<CloudUser | null>(null);
+  useEffect(() => watchCloud(setUser, () => {
+    setDriver(loadCareer()?.driver ?? null); setChamp(loadChamp()); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(loadBestLap());
+  }), []);
   const [quickEvent, setQuickEvent] = useState(0);
   const [quickNight, setQuickNight] = useState(false);
   const [quickWet, setQuickWet] = useState(false);
@@ -261,7 +267,8 @@ export default function App() {
     <div className="stage stage-home">
       <Home driver={driver} team={teamObj} bestLap={bestLap} nextRound={nextRound} nextEvent={champSeason[nextRound]}
         showroom={<Showroom look={look} view="card" onClick={() => setInfo({ k: 'car' })} />}
-        onPlay={play} onDriver={() => setModal('driver')} onCareer={() => setModal('calendar')} onSettings={() => setModal('settings')} open={setInfo} />
+        onPlay={play} onDriver={() => setModal('driver')} onCareer={() => setModal('calendar')} onSettings={() => setModal('settings')} open={setInfo}
+        account={cloudEnabled() ? { user, onLogin: () => void signInGoogle(), onLogout: () => void signOut() } : null} />
 
       {modal === 'driver' && (
         <DriverModal driver={driver} onClose={() => setModal(null)}
