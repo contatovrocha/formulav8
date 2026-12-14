@@ -144,7 +144,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
             {kind !== 'practice' && tel && (
               <div className="tower">
                 <div className="tower-head">
-                  {kind === 'race' ? <><b>VOLTA {tel.lap}/{tel.totalLaps}</b><span>CORRIDA</span></> : <><b>{clock(tel.timeLeft)}</b><span>CLASSIFICAÇÃO</span></>}
+                  {kind === 'race' ? <><b>VOLTA {tel.lap}/{tel.totalLaps}</b><span>CORRIDA</span></> : <><b>{tel.flag ? '🏁 ÚLTIMA' : clock(tel.timeLeft)}</b><span>CLASSIFICAÇÃO</span></>}
                 </div>
                 <ol>
                   {tel.tower.map((r, i) => (

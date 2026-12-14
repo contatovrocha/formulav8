@@ -24,7 +24,9 @@ type Info = null | { k: 'people'; tab: 'drivers' | 'teams' } | { k: 'circuits'; 
 
 const COLORS = ['#c8102e', '#0b2a6f', '#f4f4f2', '#ff7a00', '#0f8f6f', '#141414'];
 const RACE_LAPS = 5; // corrida de 5 voltas = GP de 71 (pneu e combustível na escala 14,2×)
-const QUALI_TIME = 180;
+// classificação: 4 min 30 s saindo da garagem. Com ~80–100 s por volta dá a volta de saída e 2 voltas
+// lançadas para qualquer um, e 3 para quem anda forte; a volta em andamento quando zera o relógio vale
+const QUALI_TIME = 270;
 
 export default function App() {
   const [step, setStep] = useState<Step>('menu');
