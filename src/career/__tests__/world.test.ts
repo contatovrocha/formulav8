@@ -35,12 +35,12 @@ describe('carreira F4 → F1', () => {
     const w = createWorld('kestrel', 'F4', 11);
     const playerPts = { player: 150 };
     const { world, log } = closeSeason(w, playerPts, 'kestrel');
-    expect(log.moves.filter((m) => m.from === 'F4' && m.to === 'F3')).toHaveLength(6);
-    expect(log.moves.filter((m) => m.from === 'F3' && m.to === 'F4')).toHaveLength(6);
-    expect(log.moves.filter((m) => m.from === 'F3' && m.to === 'F2')).toHaveLength(4);
-    expect(log.moves.filter((m) => m.from === 'F2' && m.to === 'F3')).toHaveLength(4);
-    expect(log.moves.filter((m) => m.from === 'F2' && m.to === 'F1')).toHaveLength(2);
-    expect(log.moves.filter((m) => m.from === 'F1' && m.to === 'F2')).toHaveLength(2);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F4' && m.to === 'F3')).toHaveLength(6);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F3' && m.to === 'F4')).toHaveLength(6);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F3' && m.to === 'F2')).toHaveLength(4);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F2' && m.to === 'F3')).toHaveLength(4);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F2' && m.to === 'F1')).toHaveLength(2);
+    expect(log.moves.filter((m) => !m.via && m.from === 'F1' && m.to === 'F2')).toHaveLength(2);
     expect(log.player).toMatchObject({ cat: 'F4', pos: 1, to: 'F3' });
     expect(world.playerCat).toBe('F3');
     expect(world.year).toBe(2028);

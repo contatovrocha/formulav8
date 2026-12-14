@@ -16,10 +16,16 @@ import { who } from './Results';
 import { trophyImg, wonTrophies, type CircuitTrophy } from '../career/trophies';
 import { TrophyViewer } from './TrophyViewer';
 
-export const AWARD_NAME: Record<AwardKind, string> = {
-  campeao: 'Campeão', vice: 'Vice-campeão', terceiro: '3º no campeonato', posicoes: 'Mais posições ganhas',
-  podios: 'Equipe com mais pódios', construtores: 'Campeã de construtores',
-};
+/** Nome curto do prêmio (o nome principal do troféu). */
+export function awardName(kind: AwardKind, cat: RacingCategory): string {
+  return { campeao: `Fórmula ${cat.slice(1)}`, vice: 'Vice', terceiro: '3º lugar', posicoes: 'Rei das Ultrapassagens', podios: 'Mais Pódios',
+    construtores: 'Construtores', estrela: 'Piloto Estrela', pitstop: 'Pit Stop Mais Rápido' }[kind];
+}
+/** Foto do troféu (vista de frente, recortada da hierarquia de troféus V8 EVO-26). */
+export function trophyUrl(kind: AwardKind, cat: RacingCategory): string | null {
+  const f = { campeao: cat.toLowerCase(), posicoes: 'ultrapassagens', estrela: 'estrela', construtores: 'construtores', pitstop: 'pitstop' } as Partial<Record<AwardKind, string>>;
+  return f[kind] ? `./media/trofeus/${f[kind]}.webp` : null;
+}
 
 type Open = { k: 'driver'; id: string } | { k: 'team'; cat: RacingCategory; slot: string };
 const Ctx = createContext<((o: Open) => void) | null>(null);
@@ -94,7 +100,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
       <section className="fc-awards">
         <h3><Trophy size={15} /> TÍTULOS E PRÊMIOS</h3>
         {rc && (rc.titles.length || rc.awards.length) ? (
-          <ul>{[...rc.awards].reverse().map((a, i) => <li key={i} className={a.kind}><b>{AWARD_NAME[a.kind]}</b><span>{a.cat} · {a.year}</span></li>)}</ul>
+          <div className="fc-trophies">{[...rc.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={`${a.cat} · ${a.year}`} />)}</div>
         ) : <p className="dim">Ainda sem prêmios. Vitórias e pódios contam acima.</p>}
       </section>
     </>
@@ -139,8 +145,19 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
         <h3>PILOTOS ATUAIS</h3>
         <ul>{ds.map((id) => { const w = who(id, driver, playerTeam); return <li key={id}><button onClick={() => onDriver(id)}><Flag code={w.country} /> {w.me ? (driver?.name ?? 'Você') : w.name} ›</button></li>; })}</ul>
         <h3><Trophy size={15} /> PRÊMIOS</h3>
-        {tr?.awards.length ? <ul>{[...tr.awards].reverse().map((a, i) => <li key={i}><b>{AWARD_NAME[a.kind]}</b><span>{a.year}</span></li>)}</ul> : <p className="dim">Ainda sem prêmios.</p>}
+        {tr?.awards.length ? <div className="fc-trophies">{[...tr.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={cat} sub={String(a.year)} />)}</div> : <p className="dim">Ainda sem prêmios.</p>}
       </section>
     </>
+  );
+}
+
+/** Troféu (foto de frente) com o nome curto embaixo; prêmios sem troféu próprio viram uma medalha simples. */
+export function Trophy3({ kind, cat, sub }: { kind: AwardKind; cat: RacingCategory; sub?: string }) {
+  const src = trophyUrl(kind, cat);
+  return (
+    <figure className={`trophy ${src ? '' : 'plain'}`}>
+      {src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span className="trophy-medal"><Trophy size={22} /></span>}
+      <figcaption><b>{awardName(kind, cat)}</b>{sub && <small>{sub}</small>}</figcaption>
+    </figure>
   );
 }
