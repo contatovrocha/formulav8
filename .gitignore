@@ -8,3 +8,6 @@ __pycache__/
 
 # referências de teste (fotos de terceiros, não publicar)
 public/ref/
+
+# prints de conferência (não vão para o site)
+shots/
