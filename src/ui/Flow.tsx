@@ -252,9 +252,9 @@ const TYRES: { id: TyreCompound; label: string; color: string }[] = [
 ];
 
 const TYRE_NOTE: Record<TyreCompound, string> = {
-  soft: 'O mais rápido no seco. Esquenta logo e gasta cedo.',
-  mid: 'Equilíbrio entre ritmo e duração. A escolha segura.',
-  hard: 'Dura a corrida inteira. Precisa de giro para esquentar.',
+  soft: 'O mais rápido no seco. Cai de rendimento na 3ª volta de corrida.',
+  mid: 'Equilíbrio entre ritmo e duração. Aguenta até a 4ª volta.',
+  hard: 'O que mais dura (cansa na 4ª volta). Precisa de giro para esquentar.',
   inter: 'Pista úmida ou secando. Drena pouca água.',
   wet: 'Chuva forte. Tira muita água, mas morre no seco.',
 };
@@ -282,6 +282,38 @@ function TyreArt({ color, letter }: { color: string; letter: string }) {
       })}
       <circle cx="60" cy="60" r="8" fill="#0b0c0f" stroke={color} strokeWidth="1.5" />
     </svg>
+  );
+}
+
+/**
+ * Antes da corrida: largar com o pneu usado no fim da classificação ou trocar por outro composto.
+ */
+export function StartTyreScreen({ kind, quali, current, wet, onPick, onBack }: { kind: string; quali: TyreCompound | null; current: TyreCompound; wet: boolean; onPick: (t: TyreCompound) => void; onBack: () => void }) {
+  const opts = TYRES.filter((t) => (wet ? t.id === 'inter' || t.id === 'wet' : t.id !== 'inter' && t.id !== 'wet'));
+  const first = quali && opts.some((o) => o.id === quali) ? quali : opts.some((o) => o.id === current) ? current : opts[0].id;
+  const [sel, setSel] = useState<TyreCompound>(first);
+  const c = COMPOUNDS[sel];
+  return (
+    <Shell title={kind === 'race' ? 'PNEU DA LARGADA' : kind === 'quali' ? 'PNEU DA CLASSIFICAÇÃO' : 'PNEU DO TREINO'} step={kind === 'race' ? 'CORRIDA' : kind === 'quali' ? 'CLASSIFICAÇÃO' : 'TREINO'} onBack={onBack} className="setup" action={<Next onClick={() => onPick(sel)} label={kind === 'race' ? 'LARGAR' : 'IR PARA A PISTA'} />}>
+      <div className="setup2" style={{ ['--tc' as string]: c.color }}>
+        <div className="tyre-row" role="radiogroup" aria-label="Pneu da largada">
+          {opts.map((t) => (
+            <button key={t.id} role="radio" aria-checked={sel === t.id} className={`tyre-card ${sel === t.id ? 'on' : ''}`} style={{ ['--c' as string]: t.color }} onClick={() => setSel(t.id)}>
+              <TyreArt color={t.color} letter={t.label} />
+              <span>{t.label}{quali === t.id && <small style={{ display: 'block', fontSize: 10, opacity: 0.8 }}>DA CLASSIFICAÇÃO</small>}</span>
+            </button>
+          ))}
+        </div>
+        <div className="tyre-info">
+          <div className="tq-head">
+            <span className="tag">{quali === sel ? 'MESMO PNEU DA CLASSIFICAÇÃO' : quali ? 'TROCANDO O PNEU' : 'COMPOSTO'}</span>
+            <h2 style={{ color: c.color === '#f2f2ee' ? '#fff' : c.color }}>{c.label}</h2>
+            <p>{TYRE_NOTE[sel]}</p>
+            {kind === 'quali' && <p style={{ opacity: 0.75 }}>Durante a classificação, BOX (tecla B) troca o pneu.</p>}
+          </div>
+        </div>
+      </div>
+    </Shell>
   );
 }
 
