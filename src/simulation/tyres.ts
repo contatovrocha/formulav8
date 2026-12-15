@@ -42,8 +42,8 @@ export const COMPOUNDS: Record<Compound, CompoundSpec> = {
   soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.45, graining: 1.4, blister: 1.3, start: 80 },
   mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.0, graining: 1.0, blister: 1.0, start: 80 },
   hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.85, graining: 0.8, blister: 0.7, start: 80 },
-  inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 2.4, graining: 0.6, blister: 1.8, start: 60 },
-  wet:   { label: 'CHUVA', color: '#1f6fe0', grip: 0.84, wetGrip: 1.06, window: 62, halfWidth: 30, heat: 1.45, wear: 3.6, graining: 0.4, blister: 2.4, start: 50 },
+  inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 1.0, graining: 0.6, blister: 1.8, start: 60 },
+  wet:   { label: 'CHUVA', color: '#1f6fe0', grip: 0.84, wetGrip: 1.06, window: 62, halfWidth: 30, heat: 1.45, wear: 1.05, graining: 0.4, blister: 2.4, start: 50 },
 };
 
 const CH = EVO26.chassis;
@@ -105,12 +105,11 @@ export interface TyreAxleForces {
  * cai mais rápido (até −14%); abaixo de 15% é o "cliff" térmico, até −34% com a borracha no fim.
  */
 /**
- * Corrida do jogo (5 voltas). Pedido do Victor (14/12): um jogo de pneus dura no máximo ~4 voltas e,
- * sem parar, o carro fica instável por volta da 4ª. Medido no jogo (22 carros, 14/12): macio ~30%,
- * médio ~23%, duro ~19% por volta (macio cai na 3ª, médio desaba na 4ª, duro cansa na 4ª e cai na 5ª).
- * Assim uma parada resolve e ninguém é obrigado a parar: cada equipe escolhe a sua estratégia.
+ * Corrida do jogo (5 voltas). Pedido do Victor (15/12): pneus secos aguentam até a 4ª volta (macio cai
+ * na 3ª/4ª, médio na 5ª, duro ~60% gasto na 4ª); intermediário e chuva em pista molhada duram a
+ * corrida inteira (~13%/volta). Medido com o piloto virtual a 100% em Vale Rubro.
  */
-export const WEAR_RACE_SCALE = 5.4;
+export const WEAR_RACE_SCALE = 4.4;
 /** Ganho do aquecimento e fração do calor dividida entre os 4 pneus (calibrado com o piloto virtual, 14/12). */
 export const HEAT_GAIN = 0.72;
 export const HEAT_SHARE = 0.6;
