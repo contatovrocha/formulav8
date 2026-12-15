@@ -160,6 +160,22 @@ export const PRIZE: Record<AwardKind, Record<RacingCategory, number>> = {
 export const SIGNING: Record<RacingCategory, number> = { F4: 300_000, F3: 1_500_000, F2: 4_000_000, F1: 15_000_000 };
 /** Pontos de carreira: peso dos pontos do ano por categoria e bônus por subir para ela. */
 export const CAREER_WEIGHT: Record<RacingCategory, number> = { F4: 1, F3: 1.5, F2: 2, F1: 3 };
+/**
+ * Ranking geral = só o que foi conquistado na carreira: os pontos de cada temporada (os mesmos da
+ * tabela) + desempenho (Piloto Estrela da etapa, vitória, pódio, ultrapassagem) + cada troféu do ano,
+ * valendo pelo nível do prêmio e da categoria (CAREER_AWARD).
+ */
+export const CAREER_PERF = { estrela: 10, vitoria: 10, podio: 4, posicao: 0.5 };
+export const CAREER_AWARD: Record<AwardKind, Record<RacingCategory, number>> = {
+  campeao: { F1: 300, F2: 200, F3: 150, F4: 100 },
+  vice: { F1: 180, F2: 120, F3: 90, F4: 60 },
+  terceiro: { F1: 120, F2: 80, F3: 60, F4: 40 },
+  estrela: { F1: 150, F2: 100, F3: 75, F4: 50 },
+  posicoes: { F1: 90, F2: 60, F3: 45, F4: 30 },
+  construtores: { F1: 120, F2: 80, F3: 60, F4: 40 },
+  podios: { F1: 60, F2: 40, F3: 30, F4: 20 },
+  pitstop: { F1: 45, F2: 30, F3: 22, F4: 15 },
+};
 export const PROMO_BONUS: Record<RacingCategory, number> = { F4: 0, F3: 50, F2: 100, F1: 200 };
 
 export function racePrize(cat: RacingCategory, pos: number, finished: boolean): number {
@@ -688,11 +704,29 @@ export function fillTieData<C extends ChampLike>(w0: CareerWorld, c: C | null): 
 export function liveCareer(w: CareerWorld, playerPoints?: Record<string, number>): { drivers: Record<string, number>; teams: Record<string, number> } {
   const drivers: Record<string, number> = { ...(w.careerPts ?? {}) };
   const teams: Record<string, number> = { ...(w.teamPts ?? {}) };
-  for (const c of CATS) {
-    for (const s of catStandings(w, c, playerPoints)) if (s.pts) drivers[s.id] = Math.round((drivers[s.id] ?? 0) + s.pts * CAREER_WEIGHT[c]);
-    for (const t of teamStandings(w, c, playerPoints)) if (t.pts) teams[`${c}:${t.id}`] = Math.round((teams[`${c}:${t.id}`] ?? 0) + t.pts * CAREER_WEIGHT[c]);
-  }
+  const year = seasonCareer(w, playerPoints);
+  for (const [id, v] of Object.entries(year.drivers)) drivers[id] = Math.round((drivers[id] ?? 0) + v);
+  for (const [k, v] of Object.entries(year.teams)) teams[k] = Math.round((teams[k] ?? 0) + v);
   return { drivers, teams };
+}
+
+/** Pontos de carreira do ano em curso: pontos do ano (iguais aos da tabela) + desempenho (CAREER_PERF). */
+export function seasonCareer(w: CareerWorld, playerPoints?: Record<string, number>): { drivers: Record<string, number>; teams: Record<string, number>; detail: Record<string, { pts: number; estrelas: number; vitorias: number; podios: number; posicoes: number }> } {
+  const st = w.stats ?? emptyStats();
+  const drivers: Record<string, number> = {}, teams: Record<string, number> = {};
+  const detail: Record<string, { pts: number; estrelas: number; vitorias: number; podios: number; posicoes: number }> = {};
+  for (const c of CATS) {
+    const stars = new Map(seasonStars(w, c).map((x) => [x.id, x.n]));
+    for (const s of catStandings(w, c, playerPoints)) {
+      const d = { pts: s.pts, estrelas: stars.get(s.id) ?? 0, vitorias: st.wins[s.id] ?? 0, podios: st.podiums[s.id] ?? 0, posicoes: st.gained[s.id] ?? 0 };
+      const v = (d.pts + d.estrelas * CAREER_PERF.estrela + d.vitorias * CAREER_PERF.vitoria + d.podios * CAREER_PERF.podio + d.posicoes * CAREER_PERF.posicao);
+      if (!v) continue;
+      drivers[s.id] = v; detail[s.id] = d;
+      const t = `${c}:${teamOf(w, s.id)}`;
+      teams[t] = (teams[t] ?? 0) + v;
+    }
+  }
+  return { drivers, teams, detail };
 }
 
 /**
@@ -829,9 +863,15 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
 
   // pontos de carreira: pontos do ano × peso da categoria (pilotos e equipes), somando com os anos anteriores
   const cp = w.careerPts!, tp = w.teamPts!;
-  for (const c of CATS) {
-    for (const s of table[c]) cp[s.id] = Math.round((cp[s.id] ?? 0) + s.pts * CAREER_WEIGHT[c]);
-    for (const t of teamStandings(w, c, playerPoints)) tp[`${c}:${t.id}`] = Math.round((tp[`${c}:${t.id}`] ?? 0) + t.pts * CAREER_WEIGHT[c]);
+  { // o ano inteiro: pontos + desempenho (estrelas, vitórias, pódios, ultrapassagens) + prêmios do ano
+    const year = seasonCareer(w, playerPoints);
+    for (const [id, v] of Object.entries(year.drivers)) cp[id] = Math.round((cp[id] ?? 0) + v);
+    for (const [key, v] of Object.entries(year.teams)) tp[key] = Math.round((tp[key] ?? 0) + v);
+    for (const a of awards) {
+      const v = CAREER_AWARD[a.kind][a.cat];
+      if (a.id) cp[a.id] = Math.round((cp[a.id] ?? 0) + v);
+      if (a.team) tp[`${a.cat}:${a.team}`] = Math.round((tp[`${a.cat}:${a.team}`] ?? 0) + v);
+    }
   }
 
   // acesso e rebaixamento

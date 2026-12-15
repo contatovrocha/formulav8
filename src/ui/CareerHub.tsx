@@ -10,7 +10,7 @@ import { TEAMS, type Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
 import { CardsProvider, useOpenCard } from './Cards';
 import type { RaceEvent } from '../career/calendar';
-import { CATS, ROUNDS, brl, catStandings, liveCareer, type CareerWorld, type Offer } from '../career/world';
+import { CAREER_AWARD, CAREER_PERF, CATS, ROUNDS, brl, catStandings, liveCareer, type CareerWorld, type Offer } from '../career/world';
 import { Shell } from './Flow';
 import { CAT_COLOR, OfferList, Row, StarsCard, TeamRows } from './Standings';
 
@@ -59,7 +59,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
               {canSign ? <OfferList offers={world.offers!} onAccept={onAccept} /> : <p className="st-rule">A temporada já começou.</p>}
             </section>
           )}
-          <p className="st-rule">Como funciona: cada corrida paga um prêmio (F4 até {brl(350_000)}, F1 até {brl(9_200_000)}). No fim do ano há prêmio para o campeão, para quem mais ganhou posições e para a equipe com mais pódios. Pontos de carreira = pontos do ano × peso da categoria (F4 1, F3 1,5, F2 2, F1 3) + bônus por subir (F3 +50, F2 +100, F1 +200). Quem vai bem recebe convites de equipes no fim do ano, e o campeão pode pular uma categoria.</p>
+          <p className="st-rule">Como funciona: cada corrida paga um prêmio (F4 até {brl(350_000)}, F1 até {brl(9_200_000)}). No fim do ano há prêmio para o campeão, para quem mais ganhou posições e para a equipe com mais pódios. Ranking geral (pontos de carreira, conta a cada corrida) = pontos das temporadas + desempenho + troféus (tabela na aba Ranking geral) + bônus por subir (F3 +50, F2 +100, F1 +200). Quem vai bem recebe convites de equipes no fim do ano, e o campeão pode pular uma categoria.</p>
         </>
       )}
 
@@ -79,6 +79,14 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
 
       {tab === 'geral' && (
         <div className="st-grid">
+          <section className="st-card st-howrank"><header><b>COMO O RANKING GERAL PONTUA</b><span>SÓ O QUE FOI CONQUISTADO NA CARREIRA</span></header>
+            <p className="st-rule">Pontos de cada temporada (os mesmos da tabela do ano) + desempenho: Piloto Estrela da etapa +{CAREER_PERF.estrela} · vitória +{CAREER_PERF.vitoria} · pódio +{CAREER_PERF.podio} · cada ultrapassagem +{String(CAREER_PERF.posicao).replace('.', ',')}. Conta a cada corrida. No fim do ano, cada troféu soma pelo nível:</p>
+            <table className="st-awardpts"><thead><tr><th>Prêmio do ano</th>{[...CATS].reverse().map((c) => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>{([['campeao', 'Campeão'], ['vice', 'Vice'], ['terceiro', '3º lugar'], ['estrela', 'Piloto Estrela'], ['posicoes', 'Rei das Ultrapassagens'], ['construtores', 'Construtores (equipe)'], ['podios', 'Mais Pódios (equipe)'], ['pitstop', 'Pit Stop Mais Rápido (equipe)']] as const).map(([k, l]) => (
+                <tr key={k}><td>{l}</td>{[...CATS].reverse().map((c) => <td key={c}>+{CAREER_AWARD[k][c]}</td>)}</tr>))}
+                <tr><td>Subir de categoria</td><td>+200</td><td>+100</td><td>+50</td><td>—</td></tr>
+              </tbody></table>
+          </section>
           <section className="st-card"><header><b>PILOTOS · TODOS OS ANOS</b><span>PONTOS DE CARREIRA</span></header>
             <ol className="st-list">{all.slice(0, 40).concat(myRank > 40 ? [all[myRank - 1]] : []).map((s) => (
               <Row key={s.id} pos={all.indexOf(s) + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />

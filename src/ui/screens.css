@@ -713,3 +713,9 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .st-star{margin:0;padding:10px 14px;background:#2a2410;border-left:4px solid #f5c542;font-size:13px;color:#f3e3a6}
 .st-star b{color:#ffd95e;font-weight:800}
 .st-star small{display:block;color:#b9ab7a;font-size:11px;margin-top:2px}
+.st-howrank{grid-column:1/-1}
+.st-awardpts{width:calc(100% - 28px);margin:4px 14px 14px;border-collapse:collapse;font-size:13px}
+.st-awardpts th,.st-awardpts td{padding:6px 8px;border-bottom:1px solid #2a3038;text-align:right}
+.st-awardpts th:first-child,.st-awardpts td:first-child{text-align:left}
+.st-awardpts th{color:#9aa3ad;font-size:11px;letter-spacing:.08em}
+.st-awardpts td{font-weight:700}

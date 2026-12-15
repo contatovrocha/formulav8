@@ -99,7 +99,7 @@ describe('dinheiro, convites e legado', () => {
     const { world, log } = closeSeason(w, { player: 150 }, 'fc');
     expect(log.awards!.some((a) => a.mine && a.kind === 'campeao' && a.value === 2_000_000)).toBe(true);
     expect(world.money).toBeGreaterThanOrEqual(2_000_000);
-    expect(world.careerPts!.player).toBe(150 + 50);
+    expect(world.careerPts!.player).toBe(150 + 100 + 50); // pontos + prêmio de campeão + subir
     expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1, to: 'F3', via: 'zona' });
     expect(world.offers!.length).toBeGreaterThan(0);
     const skip = world.offers!.find((o) => o.cat === 'F3' && o.team !== 'fc')!;
