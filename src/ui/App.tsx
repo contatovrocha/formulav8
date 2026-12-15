@@ -11,7 +11,7 @@ import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../care
 import { SEASON, calendarFor } from '../career/calendar';
 import { acceptOffer, recordPlayerRace, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
-import { ROUNDS, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
+import { ROUNDS, backfillStars, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
 import { catTeam } from '../career/catTeams';
 import { CareerTables, SeasonSummary } from './Standings';
@@ -58,10 +58,12 @@ export default function App() {
   useEffect(() => { keepStorage(); }, []);
   // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
   useEffect(() => {
-    if (!world || world.scoring === 3) return;
-    const m = rescoreSeason(world, champ);
-    setWorld(m.world);
-    if (m.champ) { setChamp(m.champ); saveChamp(m.champ); }
+    if (!world || (world.scoring === 3 && world.starsV === 1)) return;
+    let w = world, ch = champ;
+    if (w.scoring !== 3) { const m = rescoreSeason(w, ch); w = m.world; ch = m.champ; }
+    if (w.starsV !== 1) w = backfillStars(w, ch); // Piloto Estrela das etapas já corridas
+    setWorld(w);
+    if (ch && ch !== champ) { setChamp(ch); saveChamp(ch); }
   }, [world, champ]);
   // login com Google (opcional): o save do navegador vai junto para a nuvem e volta em qualquer aparelho
   const [user, setUser] = useState<CloudUser | null>(null);

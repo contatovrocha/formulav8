@@ -12,7 +12,7 @@ import { CardsProvider, useOpenCard } from './Cards';
 import type { RaceEvent } from '../career/calendar';
 import { CATS, ROUNDS, brl, catStandings, type CareerWorld, type Offer } from '../career/world';
 import { Shell } from './Flow';
-import { CAT_COLOR, OfferList, Row, TeamRows } from './Standings';
+import { CAT_COLOR, OfferList, Row, StarsCard, TeamRows } from './Standings';
 
 type Tab = 'eu' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
@@ -71,6 +71,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
             <section className="st-card"><header><b>PILOTOS</b><span>{cat}</span></header>
               <ol className="st-list">{catStandings(world, cat, playerPoints).map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />)}</ol></section>
             <section className="st-card"><header><b>EQUIPES</b><span>{cat}</span></header><TeamRows world={world} cat={cat} playerPoints={playerPoints} /></section>
+            <StarsCard world={world} cat={cat} driver={driver} playerTeam={playerTeam} />
           </div>
         </>
       )}

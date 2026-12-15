@@ -100,7 +100,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
       <section className="fc-awards">
         <h3><Trophy size={15} /> TÍTULOS E PRÊMIOS</h3>
         {rc && (rc.titles.length || rc.awards.length) ? (
-          <div className="fc-trophies">{[...rc.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={`${a.cat} · ${a.year}`} />)}</div>
+          <div className="fc-trophies">{[...rc.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={a.round != null ? `Etapa ${a.round + 1}${a.where ? ` · ${a.where}` : ''} · ${a.cat} ${a.year}` : `${a.cat} · ${a.year}`} />)}</div>
         ) : <p className="dim">Ainda sem prêmios. Vitórias e pódios contam acima.</p>}
       </section>
     </>

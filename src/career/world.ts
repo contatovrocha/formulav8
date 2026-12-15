@@ -64,7 +64,7 @@ export interface DriverRec {
   bestGain?: { n: number; where: string; year: number; cat: RacingCategory };
   bestLap?: { t: number; where: string; year: number; cat: RacingCategory };
   titles: { year: number; cat: RacingCategory }[];
-  awards: { year: number; cat: RacingCategory; kind: AwardKind }[];
+  awards: { year: number; cat: RacingCategory; kind: AwardKind; round?: number; where?: string }[];
   cats: RacingCategory[];
   /** troféus de circuito: vitórias por traçado (LayoutId → quantas vezes) */
   circuits?: Record<string, number>;
@@ -126,9 +126,16 @@ export interface CareerWorld {
   /** Fichas de pilotos (id) e equipes ('F3:slot'), nunca apagadas. */
   rec?: Record<string, DriverRec>;
   teamRec?: Record<string, TeamRec>;
+  /** Piloto Estrela de cada etapa (todas as categorias, todos os anos). */
+  stars?: StarPick[];
+  /** 1 = estrelas das etapas já corridas antes do prêmio existir foram entregues */
+  starsV?: 1;
   /** versão da pontuação: 2 = todos pontuam + bônus, 3 = vitória vale mais que qualquer bônus; sem o campo, tabela antiga */
   scoring?: 2 | 3;
 }
+
+/** Piloto Estrela de uma etapa: o destaque da corrida (ver starScores). */
+export interface StarPick { year: number; cat: RacingCategory; round: number; id: string; score: number; note: string; where: string; est?: boolean }
 
 // ---------------------------------------------------------------------------------- dinheiro e pontos de carreira
 /** Prêmio ao vencedor de uma corrida (R$); os outros levam a fração dos pontos. */
@@ -140,7 +147,7 @@ export const PRIZE: Record<AwardKind, Record<RacingCategory, number>> = {
   vice: { F4: 800_000, F3: 2_000_000, F2: 5_000_000, F1: 20_000_000 },
   terceiro: { F4: 400_000, F3: 1_000_000, F2: 2_500_000, F1: 10_000_000 },
   construtores: { F4: 1_500_000, F3: 4_000_000, F2: 10_000_000, F1: 40_000_000 }, // da equipe; o jogador leva 10%
-  estrela: { F4: 700_000, F3: 1_800_000, F2: 4_500_000, F1: 15_000_000 }, // mais vitórias no ano
+  estrela: { F4: 700_000, F3: 1_800_000, F2: 4_500_000, F1: 15_000_000 }, // mais vezes Piloto Estrela das etapas
   pitstop: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 12_000_000 }, // da equipe; o jogador leva 10%
   posicoes: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 10_000_000 },
   podios: { F4: 1_000_000, F3: 2_500_000, F2: 6_000_000, F1: 25_000_000 }, // da equipe; o jogador leva 10%
@@ -213,6 +220,8 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
 export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>): { world: CareerWorld; prize: number } {
   const w = withExtras(structuredClone(w0));
   recordRace(w, w.playerCat, w.cats[w.playerCat].done, order, grid, best);
+  const fast = best ? Object.entries(best).filter(([, t]) => t != null).sort((a, b) => (a[1] as number) - (b[1] as number))[0]?.[0] ?? null : null;
+  awardStar(w, w.playerCat, { round: w.cats[w.playerCat].done, order, grid, fastest: fast });
   const i = order.findIndex((o) => o.id === 'player');
   const prize = i >= 0 ? racePrize(w.playerCat, i + 1, order[i].finished) : 0;
   w.money! += prize; w.stats!.earned += prize; w.offers = [];
@@ -356,7 +365,7 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
     }
     cats[cat] = { cars, points: {}, done: 0, races: [] };
   }
-  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V };
+  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V, starsV: 1 };
   // assentos: F1 mantém as duplas originais; nas outras, melhores pilotos nos melhores carros (com sorte)
   for (const cat of CATS) if (cat !== 'F1') seat(w, cat, drivers.filter((d) => d.cat === cat), r);
   // a vaga do jogador: um piloto da equipe dele na categoria dele troca de lugar com alguém de fora
@@ -525,6 +534,120 @@ export function rescoreSeason<C extends ChampLike>(w0: CareerWorld, c: C | null)
   return { world: w, champ };
 }
 
+// ---------------------------------------------------------------------------------- Piloto Estrela
+/**
+ * Nota de destaque de cada piloto numa corrida (Piloto Estrela da etapa):
+ * pontos da corrida + 2 por posição ganha (para a equipe) + 1,5 por posição acima do que o carro e o
+ * piloto prometiam (ranking de força na categoria) + estratégia (volta mais rápida +3, cuidado com pneu
+ * até +3). Abandono não concorre.
+ */
+export function starScores(w: CareerWorld, cat: RacingCategory, race: { order: SimRace['order']; grid?: string[] | null; fastest?: string | null }): { id: string; score: number; note: string }[] {
+  const cars = w.cats[cat].cars;
+  const ds = catDrivers(w, cat);
+  const midRating = [...ds].map((d) => d.rating).sort((a, b) => a - b)[Math.floor(ds.length / 2)] ?? 85;
+  const strength = (id: string) => {
+    if (id === 'player') return (cars[w.playerTeam] ?? 90) * 0.5 + midRating * 0.5;
+    const d = w.drivers.find((x) => x.id === id);
+    return d ? (cars[d.team] ?? 90) * 0.5 + d.rating * 0.5 : 0;
+  };
+  const expRank = new Map([...race.order].map((o) => o.id).sort((a, b) => strength(b) - strength(a)).map((id, i) => [id, i + 1]));
+  const sc = scoreRace(race.order, race.grid ?? null, race.fastest ?? null);
+  const out: { id: string; score: number; note: string }[] = [];
+  race.order.forEach((o, i) => {
+    if (!o.finished) return;
+    const pos = i + 1;
+    const g = race.grid ? race.grid.indexOf(o.id) : -1;
+    const gained = g >= 0 ? Math.max(0, g + 1 - pos) : 0;
+    const over = (expRank.get(o.id) ?? pos) - pos;
+    const d = w.drivers.find((x) => x.id === o.id);
+    const tyre = d ? Math.max(0, (1.12 - personaFor(d.id, d.age, d.rating).tyreWear) * 12) : 1.5;
+    const strat = (race.fastest === o.id ? 3 : 0) + Math.min(3, tyre);
+    const score = Math.round((sc[o.id].total + gained * 2 + over * 1.5 + strat) * 10) / 10;
+    const bits = [`P${pos}`, `${sc[o.id].total} pts`];
+    if (gained) bits.push(`+${gained} ${gained === 1 ? 'posição' : 'posições'}`);
+    if (over > 0) bits.push(`${over} acima do carro`);
+    if (race.fastest === o.id) bits.push('volta mais rápida');
+    out.push({ id: o.id, score, note: bits.join(' · ') });
+  });
+  return out.sort((a, b) => b.score - a.score);
+}
+
+const whereOf = (cat: RacingCategory, round: number) => calendarFor(ROUNDS[cat])[round]?.short ?? `Etapa ${round + 1}`;
+
+/** Dá o troféu de Piloto Estrela da etapa (uma vez por etapa). */
+function giveStar(w: CareerWorld, pick: StarPick) {
+  w.stars ??= [];
+  if (w.stars.some((s) => s.year === pick.year && s.cat === pick.cat && s.round === pick.round)) return;
+  w.stars.push(pick);
+  drec(w, pick.id).awards.push({ year: pick.year, cat: pick.cat, kind: 'estrela', round: pick.round, where: pick.where });
+}
+
+function awardStar(w: CareerWorld, cat: RacingCategory, race: { round: number; order: SimRace['order']; grid?: string[] | null; fastest?: string | null }) {
+  const top = starScores(w, cat, race)[0];
+  if (top) giveStar(w, { year: w.year, cat, round: race.round, id: top.id, score: top.score, note: top.note, where: whereOf(cat, race.round) });
+}
+
+/** Ranking do ano: quantas vezes cada piloto foi Piloto Estrela da etapa (desempate: soma das notas). */
+export function seasonStars(w: CareerWorld, cat: RacingCategory): { id: string; n: number; sum: number }[] {
+  const m = new Map<string, { id: string; n: number; sum: number }>();
+  for (const s of w.stars ?? []) {
+    if (s.year !== w.year || s.cat !== cat) continue;
+    const e = m.get(s.id) ?? { id: s.id, n: 0, sum: 0 };
+    e.n++; e.sum += s.score; m.set(s.id, e);
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n || b.sum - a.sum);
+}
+
+/** Piloto Estrela de uma etapa já entregue (ou undefined). */
+export const starOf = (w: CareerWorld, cat: RacingCategory, round: number, year = w.year) => (w.stars ?? []).find((s) => s.year === year && s.cat === cat && s.round === round);
+
+/**
+ * Uma vez por save: entrega o Piloto Estrela das etapas do ano que já foram corridas antes do prêmio.
+ * Categorias simuladas: a corrida é refeita igual (mesma semente, mesmos pilotos e carros), então o
+ * destaque e os pontos ficam exatos. Categoria do jogador: exata se a corrida está guardada no
+ * campeonato; senão, você leva se a sua nota bate a de um vencedor típico, e as outras vão para os
+ * rivais que mais se destacaram no ano (marcadas como estimadas).
+ */
+export function backfillStars<C extends ChampLike>(w0: CareerWorld, c: C | null): CareerWorld {
+  const w = withExtras(structuredClone(w0));
+  if (w.starsV === 1) return w;
+  for (const cat of CATS) {
+    const cs = w.cats[cat];
+    if (cat !== w.playerCat) {
+      const races: SimRace[] = [];
+      for (let k = 0; k < cs.done; k++) races.push(cs.races.find((r) => r.round === k && r.grid) ?? simulateRace(w, cat, k));
+      races.forEach((r) => awardStar(w, cat, r));
+      if (races.length) { // pontos exatos das etapas refeitas
+        const pts: Record<string, number> = {};
+        for (const r of races) { const sc = scoreRace(r.order, r.grid ?? null, r.fastest ?? null); r.order.forEach((o) => { pts[o.id] = (pts[o.id] ?? 0) + sc[o.id].total; }); }
+        cs.points = pts;
+      }
+      continue;
+    }
+    const n = c ? c.round : cs.done;
+    const st = w.stats!;
+    const given = new Map<string, number>();
+    const rivals = catDrivers(w, cat).map((d) => ({ id: d.id, v: (st.wins[d.id] ?? 0) * 3 + (st.podiums[d.id] ?? 0) * 1.5 + (st.gained[d.id] ?? 0) * 0.3 + d.rating * 0.01 }));
+    for (let k = 0; k < n; k++) {
+      const race = c?.races?.find((r) => r.round === k);
+      if (race) { awardStar(w, cat, race); continue; }
+      const h = c?.history?.find((x) => x.round === k);
+      const mine = h?.finish ? raceScore(h.finish, true, h.quali, !!h.items?.some((i) => i.k === 'fastest')).total + Math.max(0, (h.quali ?? h.finish) - h.finish) * 2 : 0;
+      const where = whereOf(cat, k);
+      if (h?.finish && mine >= 55) {
+        giveStar(w, { year: w.year, cat, round: k, id: 'player', score: mine, note: `P${h.finish} · largou P${h.quali ?? '?'}`, where, est: true });
+        continue;
+      }
+      const pick = [...rivals].sort((a, b) => b.v / (1 + (given.get(b.id) ?? 0)) - a.v / (1 + (given.get(a.id) ?? 0)))[0];
+      if (!pick) continue;
+      given.set(pick.id, (given.get(pick.id) ?? 0) + 1);
+      giveStar(w, { year: w.year, cat, round: k, id: pick.id, score: 0, note: 'destaque do ano até aqui (estimado)', where, est: true });
+    }
+  }
+  w.starsV = 1;
+  return w;
+}
+
 /**
  * O jogador terminou a etapa `playerDone` (1..N) da categoria dele: as outras categorias andam na
  * mesma proporção do ano (F1 com 10 etapas corre ~1,7 por etapa da F4). Retorna as corridas novas.
@@ -541,6 +664,7 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
       const race = simulateRace(next, cat, st.done);
       addPoints(st.points, race.order, race.grid);
       recordRace(next, cat, race.round, race.order, race.grid);
+      awardStar(next, cat, race);
       st.races = [...st.races, race].slice(-3);
       (fresh[cat] ??= []).push(race);
       st.done++;
@@ -618,9 +742,13 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     }
   }
   for (const c of CATS) {
-    // Piloto Estrela: mais vitórias no ano (desempate: pódios)
-    const st = table[c].map((x) => ({ id: x.id, v: (stats.wins[x.id] ?? 0) * 10 + (stats.podiums[x.id] ?? 0) })).sort((a, b) => b.v - a.v)[0];
-    if (st && st.v > 0) awards.push({ cat: c, kind: 'estrela', who: nameOf(st.id), id: st.id, value: PRIZE.estrela[c], mine: st.id === 'player', note: `${stats.wins[st.id] ?? 0} vitórias` });
+    // Piloto Estrela do ano: quem mais foi Piloto Estrela das etapas (desempate: soma das notas)
+    const sp = seasonStars(w, c)[0];
+    if (sp) awards.push({ cat: c, kind: 'estrela', who: nameOf(sp.id), id: sp.id, value: PRIZE.estrela[c], mine: sp.id === 'player', note: `${sp.n} ${sp.n === 1 ? 'vez' : 'vezes'} Piloto Estrela da etapa` });
+    else {
+      const st = table[c].map((x) => ({ id: x.id, v: (stats.wins[x.id] ?? 0) * 10 + (stats.podiums[x.id] ?? 0) })).sort((a, b) => b.v - a.v)[0];
+      if (st && st.v > 0) awards.push({ cat: c, kind: 'estrela', who: nameOf(st.id), id: st.id, value: PRIZE.estrela[c], mine: st.id === 'player', note: `${stats.wins[st.id] ?? 0} vitórias` });
+    }
     // Pit Stop Mais Rápido: média do ano de cada equipe (equipes melhores param mais rápido, com variação)
     const pit = TEAMS.map((t) => ({ id: t.id, s: 2.4 + 0.8 * Math.min(1, (100 - w.cats[c].cars[t.id]) / 8 / 4.1) + gauss(r) * 0.12 })).sort((a, b) => a.s - b.s)[0];
     const mine = c === w.playerCat && pit.id === playerTeam;

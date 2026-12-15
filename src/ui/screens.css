@@ -709,3 +709,7 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .trophy figcaption b{display:block;font:700 12px Archivo,sans-serif}
 .trophy figcaption small{font-size:11px;color:#9aa3ad}
 @media (max-width:760px){.se-trophies{grid-template-columns:repeat(2,minmax(0,1fr))}.se-trophies li img{height:96px}}
+
+.st-star{margin:0;padding:10px 14px;background:#2a2410;border-left:4px solid #f5c542;font-size:13px;color:#f3e3a6}
+.st-star b{color:#ffd95e;font-weight:800}
+.st-star small{display:block;color:#b9ab7a;font-size:11px;margin-top:2px}

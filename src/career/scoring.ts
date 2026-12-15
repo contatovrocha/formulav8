@@ -29,7 +29,7 @@ export const RECOVERY_WIN = { fromGrid: 4, pts: 2, label: 'Vitória de recupera�
 export const BACK_PODIUM = { fromGrid: 10, pts: 3, label: 'Pódio de remontada' };
 export const POLE = { pts: 5, label: 'Pole position' };
 /** Largou na pole e venceu: a maior pontuação possível. */
-export const WIRE_WIN = { pts: 15, label: 'Vitória de ponta a ponta' };
+export const WIRE_WIN = { pts: 15, label: 'Ponta a ponta' };
 export const FASTEST = { pts: 1, label: 'Volta mais rápida' };
 
 export interface ScoreItem { k: 'pos' | 'start' | 'gain' | 'comeback' | 'win' | 'podium' | 'pole' | 'fastest'; label: string; pts: number }

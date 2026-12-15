@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
-import { CATS, ROUNDS, SWAP, brl, catStandings, teamStandings, zoneOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
+import { CATS, ROUNDS, SWAP, brl, catStandings, seasonStars, starOf, teamStandings, zoneOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
 import { catTeam } from '../career/catTeams';
 import { Flag } from './media';
 import { Shell } from './Flow';
@@ -61,6 +61,21 @@ export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat
   );
 }
 
+/** Piloto Estrela de cada etapa do ano numa categoria + quem lidera a disputa do troféu do ano. */
+export function StarsCard({ world, cat, driver, playerTeam }: { world: CareerWorld; cat: RacingCategory; driver: DriverProfile | null; playerTeam: Team }) {
+  const list = (world.stars ?? []).filter((s) => s.year === world.year && s.cat === cat).sort((a, b) => a.round - b.round);
+  const rank = seasonStars(world, cat);
+  return (
+    <section className="st-card st-stars">
+      <header><b>★ PILOTO ESTRELA</b><span>{cat} · {list.length}/{ROUNDS[cat]} ETAPAS</span></header>
+      <p className="st-rule">Destaque de cada etapa: pontos + posições ganhas + desempenho acima do carro + estratégia (volta mais rápida, pneus). Quem for Piloto Estrela mais vezes leva o troféu do ano.</p>
+      {list.length ? <ol className="st-list">{list.map((s) => <Row key={s.round} pos={s.round + 1} id={s.id} right={`${s.where}${s.est ? ' · estimado' : ''}`} driver={driver} playerTeam={playerTeam} />)}</ol> : <p className="st-empty">Nenhuma etapa corrida ainda.</p>}
+      {rank.length > 0 && <><header><b>DISPUTA DO TROFÉU</b><span>VEZES</span></header>
+        <ol className="st-list">{rank.slice(0, 5).map((r, i) => <Row key={r.id} pos={i + 1} id={r.id} right={`★ ${r.n}`} driver={driver} playerTeam={playerTeam} />)}</ol></>}
+    </section>
+  );
+}
+
 export function CareerTables({ world, playerPoints, races, driver, playerTeam, onNext, nextLabel, onMenu, prize }: {
   world: CareerWorld; playerPoints: Record<string, number>; races: Partial<Record<RacingCategory, SimRace[]>>;
   driver: DriverProfile | null; playerTeam: Team; onNext: () => void; nextLabel: string; onMenu: () => void; prize?: number | null;
@@ -71,6 +86,8 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
   const list = races[cat] ?? [];
   const race = list[list.length - 1];
   const done = world.cats[cat].done;
+  const star = race ? starOf(world, cat, race.round) : undefined;
+  const starWho = star ? who(star.id, driver, playerTeam) : null;
   return (
     <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title={`CLASSIFICAÇÕES ${world.year}`} className="standings"
@@ -91,11 +108,13 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
       <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
         <section className="st-card">
           <header><b>CORRIDA</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
+          {race && star && starWho && <p className="st-star">★ PILOTO ESTRELA DA ETAPA: <b>{starWho.me ? (driver?.name ?? 'Você') : starWho.name}</b> <small>{star.note} · nota {star.score.toLocaleString('pt-BR')}</small></p>}
           {race ? (
             <ol className="st-list">
               {(() => { const sc = scoreRace(race.order, race.grid, race.fastest); return race.order.map((o, i) => { const t = bonusTag(sc[o.id]); return <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} right={`${t ? `${t} · ` : o.finished ? '' : 'ABANDONO · '}+${sc[o.id].total}`} driver={driver} playerTeam={playerTeam} />; }); })()}
             </ol>
-          ) : <p className="st-empty">A {cat} não correu nesta rodada ({done} de {ROUNDS[cat]} etapas feitas). Ela corre {ROUNDS[cat]} etapas no ano, a sua corre {ROUNDS[world.playerCat]}.</p>}
+          ) : null}
+          {race ? null : <p className="st-empty">A {cat} não correu nesta rodada ({done} de {ROUNDS[cat]} etapas feitas). Ela corre {ROUNDS[cat]} etapas no ano, a sua corre {ROUNDS[world.playerCat]}.</p>}
         </section>
         <section className="st-card">
           <header><b>CAMPEONATO</b><span className="seg-mini"><button className={!teams ? 'on' : ''} onClick={() => setTeams(false)}>PILOTOS</button><button className={teams ? 'on' : ''} onClick={() => setTeams(true)}>EQUIPES</button></span></header>
@@ -107,6 +126,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
             </ol>
           )}
         </section>
+        <StarsCard world={world} cat={cat} driver={driver} playerTeam={playerTeam} />
       </div>
     </Shell>
     </CardsProvider>
