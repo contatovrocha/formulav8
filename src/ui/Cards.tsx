@@ -8,7 +8,8 @@ import { X, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
-import { CATS, type AwardKind, type CareerWorld } from '../career/world';
+import { CATS, liveCareer, type AwardKind, type CareerWorld } from '../career/world';
+import { loadChamp } from '../career/weekend';
 import { formatLap } from '../game/format';
 import { Flag, photoUrl } from './media';
 import { Helmet } from './Flow';
@@ -80,7 +81,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
         <Stat l="ULTRAPASSAGENS" v={rc?.gained ?? 0} s="posições ganhas" />
         <Stat l="RECORDE NUMA CORRIDA" v={rc?.bestGain ? `+${rc.bestGain.n}` : '—'} s={rc?.bestGain ? `${rc.bestGain.where} · ${rc.bestGain.cat} ${rc.bestGain.year}` : undefined} />
         <Stat l="MELHOR VOLTA" v={rc?.bestLap ? formatLap(rc.bestLap.t) : '—'} s={rc?.bestLap ? `${rc.bestLap.where} · ${rc.bestLap.cat} ${rc.bestLap.year}` : 'só em corridas na pista'} />
-        <Stat l="PONTOS DE CARREIRA" v={world.careerPts?.[id] ?? 0} />
+        <Stat l="PONTOS DE CARREIRA" v={liveCareer(world, loadChamp()?.points).drivers[id] ?? 0} />
         <Stat l="CATEGORIAS" v={(rc?.cats.length ? CATS.filter((c) => rc.cats.includes(c)) : [cat]).join(' · ')} />
       </div>
       {won.length > 0 && (
@@ -139,7 +140,7 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
         <Stat l="PÓDIOS" v={tr?.podiums ?? 0} />
         <Stat l="CONSTRUTORES" v={tr?.constructors.length ?? 0} s={tr?.constructors.length ? tr.constructors.join(', ') : 'títulos'} />
         <Stat l="TÍTULOS DE PILOTO" v={tr?.driverTitles.length ?? 0} s={tr?.driverTitles.map((x) => `${x.who} ${x.year}`).join(' · ') || undefined} />
-        <Stat l="PONTOS DE CARREIRA" v={world.teamPts?.[`${cat}:${slot}`] ?? 0} />
+        <Stat l="PONTOS DE CARREIRA" v={liveCareer(world, loadChamp()?.points).teams[`${cat}:${slot}`] ?? 0} />
       </div>
       <section className="fc-awards">
         <h3>PILOTOS ATUAIS</h3>

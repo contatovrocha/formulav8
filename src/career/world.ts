@@ -52,6 +52,10 @@ export interface SeasonStats {
   gained: Record<string, number>;
   wins: Record<string, number>;
   podiums: Record<string, number>;
+  /** maior número de posições ganhas numa única corrida do ano (desempate) */
+  bestGain?: Record<string, number>;
+  /** melhor volta do ano em segundos (só corridas na pista; desempate) */
+  bestLap?: Record<string, number>;
   teamPodiums: Record<RacingCategory, Record<string, number>>;
   /** dinheiro que o jogador ganhou no ano (R$) */
   earned: number;
@@ -169,7 +173,7 @@ export function brl(v: number): string {
   return v < 0 ? `−${s}` : s;
 }
 
-const emptyStats = (): SeasonStats => ({ gained: {}, wins: {}, podiums: {}, teamPodiums: { F4: {}, F3: {}, F2: {}, F1: {} }, earned: 0 });
+const emptyStats = (): SeasonStats => ({ gained: {}, wins: {}, podiums: {}, bestGain: {}, bestLap: {}, teamPodiums: { F4: {}, F3: {}, F2: {}, F1: {} }, earned: 0 });
 /** Preenche os campos novos em carreiras criadas antes deles (nada se perde). */
 export function withExtras(w: CareerWorld): CareerWorld {
   w.money ??= 0; w.careerPts ??= {}; w.teamPts ??= {}; w.stats ??= emptyStats(); w.offers ??= []; w.history ??= []; w.rec ??= {}; w.teamRec ??= {};
@@ -192,6 +196,7 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
     rc.starts++;
     if (!rc.cats.includes(cat)) rc.cats.push(cat);
     const lap = best?.[o.id];
+    if (lap) { const bl = (st.bestLap ??= {}); if (!bl[o.id] || lap < bl[o.id]) bl[o.id] = lap; }
     if (lap && (!rc.bestLap || lap < rc.bestLap.t)) rc.bestLap = { t: lap, where, year: w.year, cat };
     if (!o.finished) return;
     if (grid) {
@@ -199,6 +204,7 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
       const n = g >= 0 ? Math.max(0, g - i) : 0;
       st.gained[o.id] = (st.gained[o.id] ?? 0) + n;
       rc.gained += n;
+      { const bg = (st.bestGain ??= {}); if (n > (bg[o.id] ?? 0)) bg[o.id] = n; }
       if (n > 0 && (!rc.bestGain || n > rc.bestGain.n)) rc.bestGain = { n, where, year: w.year, cat };
     }
     if (i === 0) {
@@ -649,6 +655,47 @@ export function backfillStars<C extends ChampLike>(w0: CareerWorld, c: C | null)
 }
 
 /**
+ * Uma vez por save: maior número de posições ganhas numa corrida do ano (desempate). Categorias
+ * simuladas: corridas refeitas com a mesma semente; a do jogador: corridas guardadas + histórico dele.
+ */
+export function fillTieData<C extends ChampLike>(w0: CareerWorld, c: C | null): CareerWorld {
+  const w = withExtras(structuredClone(w0));
+  const st = w.stats!;
+  if (st.bestGain) return w;
+  const bg: Record<string, number> = {};
+  const take = (r: { order: SimRace['order']; grid?: string[] | null }) => r.order.forEach((o, i) => {
+    const g = r.grid ? r.grid.indexOf(o.id) : -1;
+    const n = o.finished && g >= 0 ? g - i : 0;
+    if (n > (bg[o.id] ?? 0)) bg[o.id] = n;
+  });
+  for (const cat of CATS) {
+    if (cat === w.playerCat) {
+      (c?.races ?? []).forEach(take);
+      for (const h of c?.history ?? []) if (h.finish && h.quali && h.quali - h.finish > (bg.player ?? 0)) bg.player = h.quali - h.finish;
+      continue;
+    }
+    for (let k = 0; k < w.cats[cat].done; k++) take(w.cats[cat].races.find((r) => r.round === k && r.grid) ?? simulateRace(w, cat, k));
+  }
+  st.bestGain = bg;
+  return w;
+}
+
+/**
+ * Ranking geral AO VIVO: pontos de carreira das temporadas fechadas + os do ano em curso (pontos do
+ * ano × peso da categoria), atualizado a cada corrida. No fim do ano closeSeason grava o ano em
+ * careerPts/teamPts e a conta continua igual.
+ */
+export function liveCareer(w: CareerWorld, playerPoints?: Record<string, number>): { drivers: Record<string, number>; teams: Record<string, number> } {
+  const drivers: Record<string, number> = { ...(w.careerPts ?? {}) };
+  const teams: Record<string, number> = { ...(w.teamPts ?? {}) };
+  for (const c of CATS) {
+    for (const s of catStandings(w, c, playerPoints)) if (s.pts) drivers[s.id] = Math.round((drivers[s.id] ?? 0) + s.pts * CAREER_WEIGHT[c]);
+    for (const t of teamStandings(w, c, playerPoints)) if (t.pts) teams[`${c}:${t.id}`] = Math.round((teams[`${c}:${t.id}`] ?? 0) + t.pts * CAREER_WEIGHT[c]);
+  }
+  return { drivers, teams };
+}
+
+/**
  * O jogador terminou a etapa `playerDone` (1..N) da categoria dele: as outras categorias andam na
  * mesma proporção do ano (F1 com 10 etapas corre ~1,7 por etapa da F4). Retorna as corridas novas.
  */
@@ -678,9 +725,27 @@ export function catStandings(w: CareerWorld, cat: RacingCategory, playerPoints?:
   const pts = cat === w.playerCat && playerPoints ? playerPoints : w.cats[cat].points;
   const ids = catDrivers(w, cat).map((d) => d.id);
   if (cat === w.playerCat) ids.push('player');
-  // desempate: força do piloto (proxy de melhores resultados)
-  const rating = (id: string) => w.drivers.find((d) => d.id === id)?.rating ?? 0;
-  return ids.map((id) => ({ id, pts: pts[id] ?? 0 })).sort((a, b) => b.pts - a.pts || rating(b.id) - rating(a.id));
+  return ids.map((id) => ({ id, pts: pts[id] ?? 0 })).sort((a, b) => b.pts - a.pts || tieBreak(w, cat, a.id, b.id));
+}
+
+/**
+ * Desempate da classificação (pedido do Victor, 15/12), em todas as categorias:
+ * 1) vitórias, 2) pódios, 3) ultrapassagens (posições ganhas no ano), 4) maior número de posições
+ * ganhas numa única corrida, 5) melhor volta do ano, 6) posição no ranking geral (pontos de carreira).
+ */
+export function tieBreak(w: CareerWorld, cat: RacingCategory, a: string, b: string): number {
+  const st = w.stats ?? emptyStats();
+  const rec = (id: string) => w.rec?.[id];
+  const bestGain = (id: string) => st.bestGain?.[id] ?? (rec(id)?.bestGain?.year === w.year && rec(id)?.bestGain?.cat === cat ? rec(id)!.bestGain!.n : 0);
+  const bestLap = (id: string) => st.bestLap?.[id] ?? (rec(id)?.bestLap?.year === w.year && rec(id)?.bestLap?.cat === cat ? rec(id)!.bestLap!.t : Infinity);
+  const n = (m: Record<string, number> | undefined, id: string) => m?.[id] ?? 0;
+  return n(st.wins, b) - n(st.wins, a)
+    || n(st.podiums, b) - n(st.podiums, a)
+    || n(st.gained, b) - n(st.gained, a)
+    || bestGain(b) - bestGain(a)
+    || (bestLap(a) === bestLap(b) ? 0 : bestLap(a) < bestLap(b) ? -1 : 1)
+    || n(w.careerPts, b) - n(w.careerPts, a)
+    || (w.drivers.find((d) => d.id === b)?.rating ?? 0) - (w.drivers.find((d) => d.id === a)?.rating ?? 0);
 }
 
 /** Zona de cada posição: sobe, desce ou fica. */

@@ -3,6 +3,7 @@ import type { SessionResult } from '../game/RaceScene';
 import { RIVALS } from './teams';
 import { SCORING_V, posPoints, raceScore, scoreRace, type ScoreItem } from './scoring';
 import { rosterWorld } from './roster';
+import { catStandings } from './world';
 import { markChanged } from './cloud';
 
 /** Uma etapa já corrida, para o histórico do jogador. */
@@ -67,8 +68,8 @@ export function applyRace(c: Championship, order: { id: string; finished: boolea
 }
 
 export function standings(c: Championship): { id: string; pts: number }[] {
-  const w = rosterWorld(); // carreira: só os pilotos da categoria do jogador
-  const base = w ? w.drivers.filter((d) => d.cat === w.playerCat).map((d) => d.id) : RIVALS.map((r) => r.id);
-  const ids = new Set(['player', ...base, ...(w ? [] : Object.keys(c.points))]);
+  const w = rosterWorld(); // carreira: só os pilotos da categoria do jogador, com o desempate oficial
+  if (w) return catStandings(w, w.playerCat, c.points);
+  const ids = new Set(['player', ...RIVALS.map((r) => r.id), ...Object.keys(c.points)]);
   return [...ids].map((id) => ({ id, pts: c.points[id] ?? 0 })).sort((a, b) => b.pts - a.pts);
 }

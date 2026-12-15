@@ -10,7 +10,7 @@ import { TEAMS, type Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
 import { CardsProvider, useOpenCard } from './Cards';
 import type { RaceEvent } from '../career/calendar';
-import { CATS, ROUNDS, brl, catStandings, type CareerWorld, type Offer } from '../career/world';
+import { CATS, ROUNDS, brl, catStandings, liveCareer, type CareerWorld, type Offer } from '../career/world';
 import { Shell } from './Flow';
 import { CAT_COLOR, OfferList, Row, StarsCard, TeamRows } from './Standings';
 
@@ -25,7 +25,8 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const st = world.stats;
   const table = catStandings(world, world.playerCat, playerPoints);
   const myPos = table.findIndex((s) => s.id === 'player') + 1;
-  const cp = world.careerPts ?? {};
+  const live = liveCareer(world, playerPoints);
+  const cp = live.drivers;
   // ranking geral: pontos de carreira somados + os do ano em curso (pesados)
   const all = [...world.drivers.map((d) => d.id), 'player'].map((id) => ({ id, pts: cp[id] ?? 0 })).sort((a, b) => b.pts - a.pts);
   const myRank = all.findIndex((x) => x.id === 'player') + 1;
@@ -83,7 +84,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
               <Row key={s.id} pos={all.indexOf(s) + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />
             ))}</ol></section>
           <section className="st-card"><header><b>EQUIPES · TODOS OS ANOS</b><span>PONTOS DE CARREIRA</span></header>
-            <ol className="st-list">{CATS.flatMap((c) => TEAMS.map((t) => ({ c, slot: t.id, pts: world.teamPts?.[`${c}:${t.id}`] ?? 0 }))).sort((a, b) => b.pts - a.pts).map((x, i) => {
+            <ol className="st-list">{CATS.flatMap((c) => TEAMS.map((t) => ({ c, slot: t.id, pts: live.teams[`${c}:${t.id}`] ?? 0 }))).sort((a, b) => b.pts - a.pts).map((x, i) => {
               const t = catTeam(x.c, x.slot);
               return <TeamAll key={x.c + x.slot} pos={i + 1} t={t} cat={x.c} slot={x.slot} pts={x.pts} me={x.c === world.playerCat && x.slot === world.playerTeam} />;
             })}</ol></section>
