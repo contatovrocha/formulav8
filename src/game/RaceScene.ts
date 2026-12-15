@@ -116,6 +116,8 @@ export interface TowerRow {
 
 export interface SessionResult {
   kind: SessionKind;
+  /** classificação: pneu no carro no fim da sessão (para oferecer na largada) */
+  tyre?: Compound;
   rows: { id: string; time: number | null; gap: number | null; laps: number; best: number | null }[];
 }
 
@@ -1376,7 +1378,7 @@ export class RaceScene {
     if (this.pitReq && !this.pitPilot?.pit && this.phase === 'racing' && ps > PIT.inStart - 420 && ps < PIT.inStart - 30) this.startPlayerPit();
     // sem pedir pelo B: o piloto que joga o carro na faixa de entrada (encostado à esquerda, depois
     // da linha dupla) também entra — o piloto automático do pit assume dali
-    else if (!this.pitReq && !this.pitPilot?.pit && this.phase === 'racing' && this.session.kind === 'race' && !this.player.finishTime
+    else if (!this.pitReq && !this.pitPilot?.pit && this.phase === 'racing' && (this.session.kind === 'race' || this.session.kind === 'quali') && !this.player.finishTime
       && ps > PIT.inStart - 5 && ps < PIT.inStart + 45 && q.lateral > PIT.edge - 0.6 + 0.04 * Math.max(0, ps - PIT.inStart)) {
       this.pitTo = this.pitSuggestion();
       this.say('boxmanual', `Entrou no box. ${this.tyreLabel(this.pitTo)[0].toUpperCase() + this.tyreLabel(this.pitTo).slice(1)} pronto.`, true);
@@ -2211,7 +2213,7 @@ export class RaceScene {
     if (kind === 'quali') {
       const order = this.field.qualiOrder();
       const pole = order[0]?.bestLap ?? null;
-      this.opts.onFinish({ kind, rows: order.map((c) => ({ id: c.id, time: c.bestLap, gap: c.bestLap !== null && pole !== null ? c.bestLap - pole : null, laps: c.laps, best: c.bestLap })) });
+      this.opts.onFinish({ kind, tyre: this.tyres.compound, rows: order.map((c) => ({ id: c.id, time: c.bestLap, gap: c.bestLap !== null && pole !== null ? c.bestLap - pole : null, laps: c.laps, best: c.bestLap })) });
     } else {
       const order = this.field.order();
       const leader = order[0];
@@ -2669,6 +2671,7 @@ export class RaceScene {
   /** Sugestão do engenheiro: o pneu do plano, ou o que aguenta as voltas que faltam. Nada é obrigatório. */
   private pitSuggestion(): Compound {
     if (this.wet) return 'inter';
+    if (this.session.kind === 'quali') return 'soft'; // volta rápida: macio novo
     const lap = this.player.laps + 1;
     const st = this.playerPlan?.stop;
     if (st && this.pitStops === 0 && Math.abs(st.lap - lap) <= 1) return st.to;
@@ -2696,7 +2699,7 @@ export class RaceScene {
 
   /** Tecla B / botão BOX: pede (ou cancela) a parada nesta volta. */
   togglePit(): void {
-    if (this.session.kind !== 'race' || this.phase !== 'racing' || this.pitPilot?.pit) return;
+    if ((this.session.kind !== 'race' && this.session.kind !== 'quali') || this.phase !== 'racing' || this.pitPilot?.pit) return;
     this.pitReq = !this.pitReq;
     if (this.pitReq) { this.pitTo = this.pitSuggestion(); this.say('box', `Box, box. Box nesta volta. Sugestão: ${this.tyreLabel(this.pitTo)}.`, true); }
     else this.say('boxno', 'Entendido, fica na pista.', true);
@@ -3103,7 +3106,7 @@ export class RaceScene {
           label: this.tyres.spec.label, color: this.tyres.spec.color,
           wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
         },
-        pit: this.session.kind === 'race' ? {
+        pit: this.session.kind === 'race' || this.session.kind === 'quali' ? {
           req: this.pitReq, auto: !!this.pitPilot?.pit, to: this.pitTo, options: this.pitOptions(), stops: this.pitStops,
           msg: this.pitMsg && this.simTime < this.pitMsg.until ? this.pitMsg.text : null,
           service: this.pitPilot?.pit?.stopped && !this.pitPilot.pit.served ? Math.max(0, this.pitPilot.pit.service) : null,

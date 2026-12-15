@@ -24,9 +24,9 @@ import { CarModal, CircuitsModal, GridModal, PeopleModal, SeriesModal, SponsorMo
 import { setMusicAllowed } from './MusicPlayer';
 import { RaceView, type IntroCard } from './RaceView';
 import { ResultsScreen2 } from './Results';
-import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, type Mode } from './Flow';
+import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, StartTyreScreen, type Mode } from './Flow';
 
-type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results' | 'tables' | 'season' | 'career';
+type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results' | 'tables' | 'season' | 'career' | 'tyre';
 type Modal = null | 'driver' | 'calendar' | 'settings';
 type Info = null | { k: 'people'; tab: 'drivers' | 'teams' } | { k: 'circuits'; focus: number | null } | { k: 'grid' } | { k: 'sponsor'; id: string } | { k: 'car' } | { k: 'series' } | { k: 'speed' };
 
@@ -195,13 +195,12 @@ export default function App() {
   function startWeekend() {
     setResult(null);
     if (mode === 'champ' && !world) ensureWorld(team);
-    if (champQuali) { setQuali(champQuali); setGrid(champQuali.rows.map((x) => x.id)); setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
+    if (champQuali) { setQuali(champQuali); setGrid(champQuali.rows.map((x) => x.id)); setKind('race'); setStep('tyre'); return; }
     setQuali(null);
     if (mode === 'practice') setKind('practice');
     else if (mode === 'quick') { setKind('race'); setGrid(quickGrid()); }
     else setKind('quali');
-    setRunKey((k) => k + 1);
-    setStep('session');
+    setStep('tyre'); // toda classificação e corrida começa escolhendo o pneu
   }
 
   function onFinish(r: SessionResult) {
@@ -233,7 +232,7 @@ export default function App() {
   }
 
   function afterResults() {
-    if (result?.kind === 'quali') { setKind('race'); setRunKey((k) => k + 1); setStep('session'); return; }
+    if (result?.kind === 'quali') { setKind('race'); setStep('tyre'); return; } // antes: escolher o pneu da largada
     if (mode === 'champ' && result?.kind === 'race' && world) { setStep('tables'); return; }
     setStep('intro');
   }
@@ -279,6 +278,10 @@ export default function App() {
         onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + SEASON.length) % SEASON.length)}
         onNight={mode === 'champ' ? undefined : setQuickNight} />
     );
+  }
+  if (step === 'tyre') {
+    return <StartTyreScreen kind={kind} quali={kind === 'race' ? quali?.tyre ?? null : null} current={setup.tyre} wet={wet} onBack={() => setStep('menu')}
+      onPick={(t) => { setSetup({ ...setup, tyre: t }); setRunKey((k) => k + 1); setStep('session'); }} />;
   }
   if (step === 'session') {
     return (
