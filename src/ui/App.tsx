@@ -58,7 +58,7 @@ export default function App() {
   useEffect(() => { keepStorage(); }, []);
   // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
   useEffect(() => {
-    if (!world || world.scoring === 2) return;
+    if (!world || world.scoring === 3) return;
     const m = rescoreSeason(world, champ);
     setWorld(m.world);
     if (m.champ) { setChamp(m.champ); saveChamp(m.champ); }
@@ -130,7 +130,7 @@ export default function App() {
     if (!world) return;
     const w = acceptOffer(world, o);
     setWorld(w); setTeam(o.team);
-    const c: Championship = { ...(champ ?? { round: 0, points: {} }), team: o.team, round: 0, points: {}, quali: null };
+    const c: Championship = { ...(champ ?? { round: 0, points: {} }), team: o.team, round: 0, points: {}, quali: null, races: [] };
     setChamp(c); saveChamp(c);
     if (driver) { const d = { ...driver, category: w.playerCat }; saveCareer(d); setDriver(d); }
   }
@@ -172,7 +172,7 @@ export default function App() {
   function endSeason(w: CareerWorld, c: Championship) {
     const { world: nw, log } = closeSeason(w, c.points, c.team);
     setWorld(nw);
-    const nc: Championship = { team: c.team, round: 0, points: {}, quali: null, history: [] };
+    const nc: Championship = { team: c.team, round: 0, points: {}, quali: null, history: [], races: [] };
     setChamp(nc); saveChamp(nc);
     if (driver) { const d = { ...driver, category: nw.playerCat }; saveCareer(d); setDriver(d); }
     setSeasonLog(log); setMode('champ'); setStep('season');

@@ -3,15 +3,15 @@ import { applyRace, pointsFor } from '../weekend';
 import { rivalsFor, codeOf, botPace, RIVALS } from '../teams';
 
 describe('fim de semana', () => {
-  it('todos pontuam: 25-20-17… até P22, abandono = 1', () => {
-    expect(pointsFor(1, true)).toBe(25);
-    expect(pointsFor(3, true)).toBe(17);
-    expect(pointsFor(11, true)).toBe(7);
+  it('todos pontuam: 50-32-26… até P22, abandono = 1', () => {
+    expect(pointsFor(1, true)).toBe(50);
+    expect(pointsFor(3, true)).toBe(26);
+    expect(pointsFor(11, true)).toBe(9);
     expect(pointsFor(22, true)).toBe(1);
     expect(pointsFor(1, false)).toBe(1);
     const c = applyRace({ team: 'vantor', round: 0, points: {} }, [{ id: 'player', finished: true }, { id: 'r3', finished: true }]);
-    expect(c.points.player).toBe(25);
-    expect(c.points.r3).toBe(20);
+    expect(c.points.player).toBe(50);
+    expect(c.points.r3).toBe(32);
     expect(c.round).toBe(1);
   });
 

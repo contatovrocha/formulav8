@@ -18,7 +18,7 @@ import type { RacingCategory } from './types';
 import { markChanged } from './cloud';
 import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
-import { POS_PTS, raceScore, scoreRace } from './scoring';
+import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -126,8 +126,8 @@ export interface CareerWorld {
   /** Fichas de pilotos (id) e equipes ('F3:slot'), nunca apagadas. */
   rec?: Record<string, DriverRec>;
   teamRec?: Record<string, TeamRec>;
-  /** 2 = pontuação Formula V8 (todos pontuam + bônus de desempenho); sem o campo, save da tabela antiga */
-  scoring?: 2;
+  /** versão da pontuação: 2 = todos pontuam + bônus, 3 = vitória vale mais que qualquer bônus; sem o campo, tabela antiga */
+  scoring?: 2 | 3;
 }
 
 // ---------------------------------------------------------------------------------- dinheiro e pontos de carreira
@@ -356,7 +356,7 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
     }
     cats[cat] = { cars, points: {}, done: 0, races: [] };
   }
-  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: 2 };
+  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V };
   // assentos: F1 mantém as duplas originais; nas outras, melhores pilotos nos melhores carros (com sorte)
   for (const cat of CATS) if (cat !== 'F1') seat(w, cat, drivers.filter((d) => d.cat === cat), r);
   // a vaga do jogador: um piloto da equipe dele na categoria dele troca de lugar com alguém de fora
@@ -449,40 +449,79 @@ function addPoints(points: Record<string, number>, order: SimRace['order'], grid
   order.forEach((o) => { points[o.id] = (points[o.id] ?? 0) + sc[o.id].total; });
 }
 
+type ChampLike = {
+  round: number; points: Record<string, number>; scoring?: 2 | 3;
+  history?: { round: number; quali: number | null; finish: number | null; pts: number; items?: { k: string }[] }[];
+  races?: { round: number; order: SimRace['order']; grid: string[] | null; fastest: string | null }[];
+};
+
 /**
- * Pontos antigos (só o top 10 pontuava) → pontuação nova, para as etapas já corridas do ano:
- * exata onde o jogo ainda tem a corrida guardada (ordem + grid); onde não tem, estimada pela ordem
- * da tabela (a classificação fica na mesma ordem e todos passam a ter pontos). O jogador é exato
- * pelo histórico dele (largada e chegada de cada etapa).
+ * Recalcula as etapas já corridas do ano na pontuação atual (scoring.ts, v3):
+ * - exato onde o jogo tem a corrida guardada (chegada + largada): categorias simuladas e, daqui
+ *   para frente, a do jogador (Championship.races);
+ * - o jogador é sempre exato pelo histórico dele (largada e chegada de cada etapa);
+ * - o resto é estimado: saves da v2 pelas vitórias, pódios e posições ganhas do ano de cada piloto;
+ *   saves da tabela antiga (só top 10) pela ordem da classificação.
  */
-export function rescoreSeason<C extends { round: number; points: Record<string, number>; history?: { round: number; quali: number | null; finish: number | null; pts: number }[]; scoring?: 2 }>(w0: CareerWorld, c: C | null): { world: CareerWorld; champ: C | null } {
+export function rescoreSeason<C extends ChampLike>(w0: CareerWorld, c: C | null): { world: CareerWorld; champ: C | null } {
   const w = withExtras(structuredClone(w0));
+  const from = w.scoring;
+  const st = w.stats!;
   const rating = (id: string) => w.drivers.find((d) => d.id === id)?.rating ?? 0;
-  const estimate = (old: Record<string, number>, ids: string[], k: number) => {
+  const byOrder = (old: Record<string, number>, ids: string[], k: number) => {
     const out: Record<string, number> = {};
     [...ids].sort((a, b) => (old[b] ?? 0) - (old[a] ?? 0) || rating(b) - rating(a))
       .forEach((id, r) => { out[id] = (POS_PTS[r] ?? 1) * k; });
     return out;
   };
+  // v2 → v3 sem as corridas: vitória 25→50, pódio ~18,5→~29, resto pela média de pontos por etapa;
+  // bônus de posições ganhas encolhem (teto 10→5, remontadas menores) ≈ metade
+  const deltaAt = (v2: number) => {
+    let k = POS_PTS_V2.length - 1;
+    for (let i = 0; i < POS_PTS_V2.length; i++) if (POS_PTS_V2[i] <= v2) { k = i; break; }
+    return POS_PTS[k] - POS_PTS_V2[k];
+  };
+  const fromV2 = (old: Record<string, number>, ids: string[], n: number) => {
+    const out: Record<string, number> = {};
+    for (const id of ids) {
+      const T = old[id] ?? 0, W = Math.min(n, st.wins[id] ?? 0), P = Math.min(n, Math.max(W, st.podiums[id] ?? 0)), G = st.gained[id] ?? 0;
+      const other = n - P;
+      const perOther = other > 0 ? Math.max(0, (T - G - W * 25 - (P - W) * 18.5) / other) : 0;
+      const delta = W * 25 + (P - W) * 10.5 + other * deltaAt(perOther) - G * 0.5;
+      out[id] = Math.max(n, Math.round(T + delta));
+    }
+    return out;
+  };
+  const convert = (old: Record<string, number>, ids: string[], n: number) => (from === 2 ? fromV2(old, ids, n) : byOrder(old, ids, n));
+  const exact = (races: { order: SimRace['order']; grid?: string[] | null; fastest?: string | null }[]) => {
+    const pts: Record<string, number> = {};
+    for (const r of races) {
+      const sc = scoreRace(r.order, r.grid ?? null, r.fastest ?? null);
+      r.order.forEach((o) => { pts[o.id] = (pts[o.id] ?? 0) + sc[o.id].total; });
+    }
+    return pts;
+  };
   for (const cat of CATS) {
-    const st = w.cats[cat];
-    if (cat === w.playerCat || st.done === 0) continue;
+    const cs = w.cats[cat];
+    if (cat === w.playerCat || cs.done === 0) continue;
     const ids = catDrivers(w, cat).map((d) => d.id);
-    if (st.races.length === st.done && st.races.every((r) => r.grid)) {
-      const pts: Record<string, number> = {};
-      for (const r of st.races) addPoints(pts, r.order, r.grid);
-      st.points = pts;
-    } else st.points = estimate(st.points, ids, st.done);
+    cs.points = cs.races.length === cs.done && cs.races.every((r) => r.grid) ? exact(cs.races) : convert(cs.points, ids, cs.done);
   }
   let champ = c;
-  if (c && c.scoring !== 2 && c.round > 0) {
+  if (c && c.scoring !== SCORING_V && c.round > 0) {
     const ids = [...catDrivers(w, w.playerCat).map((d) => d.id), 'player'];
-    const points = estimate(c.points, ids, c.round);
-    const history = (c.history ?? []).map((h) => ({ ...h, pts: h.finish ? raceScore(h.finish, true, h.quali).total : raceScore(22, false, h.quali).total }));
-    if (history.length) points.player = history.reduce((s, h) => s + h.pts, 0);
-    champ = { ...c, points, history, scoring: 2 };
-  } else if (c) champ = { ...c, scoring: 2 };
-  w.scoring = 2;
+    const races = c.races ?? [];
+    const full = races.length >= c.round && races.every((r) => r.grid);
+    const points = full ? exact(races) : convert(c.points, ids, c.round);
+    const history = (c.history ?? []).map((h) => {
+      const fast = !!h.items?.some((i) => i.k === 'fastest');
+      const sc = h.finish ? raceScore(h.finish, true, h.quali, fast) : raceScore(22, false, h.quali);
+      return { ...h, pts: sc.total, items: sc.items };
+    });
+    if (history.length && !full) points.player = history.reduce((s, h) => s + h.pts, 0);
+    champ = { ...c, points, history, scoring: SCORING_V };
+  } else if (c) champ = { ...c, scoring: SCORING_V };
+  w.scoring = SCORING_V;
   return { world: w, champ };
 }
 

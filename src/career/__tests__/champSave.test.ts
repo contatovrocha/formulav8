@@ -9,8 +9,8 @@ describe('campeonato salvo', () => {
     };
     const n = applyRace(c, [{ id: 'player', finished: true }, { id: 'a', finished: true }]);
     expect(n.round).toBe(3);
-    expect(n.points.player).toBe(30 + 25 + 1); // vitória largando P2: +1 posição ganha
+    expect(n.points.player).toBe(30 + 50 + 1); // vitória largando P2: +1 posição ganha
     expect(n.quali).toBeNull();
-    expect(n.history?.map(({ items: _i, ...h }) => h)).toEqual([{ round: 2, quali: 2, finish: 1, pts: 26 }]);
+    expect(n.history?.map(({ items: _i, ...h }) => h)).toEqual([{ round: 2, quali: 2, finish: 1, pts: 51 }]);
   });
 });

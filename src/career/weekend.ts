@@ -1,7 +1,7 @@
 import { DEFAULT_SETUP, type CarSetup } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { RIVALS } from './teams';
-import { posPoints, raceScore, scoreRace, type ScoreItem } from './scoring';
+import { SCORING_V, posPoints, raceScore, scoreRace, type ScoreItem } from './scoring';
 import { rosterWorld } from './roster';
 import { markChanged } from './cloud';
 
@@ -17,8 +17,10 @@ export interface Championship {
   quali?: { round: number; result: SessionResult } | null;
   history?: RoundRecord[];
   updated?: number;
-  /** 2 = pontuação Formula V8 (ver scoring.ts) */
-  scoring?: 2;
+  /** versão da pontuação (ver scoring.ts): 2 = todos pontuam, 3 = vitória vale mais que qualquer bônus */
+  scoring?: 2 | 3;
+  /** Corridas do ano (chegada, largada, volta mais rápida): permitem recalcular os pontos exatos. */
+  races?: { round: number; order: { id: string; finished: boolean }[]; grid: string[] | null; fastest: string | null }[];
 }
 
 const CHAMP_KEY = 'formula-career-champ-v1';
@@ -60,7 +62,8 @@ export function applyRace(c: Championship, order: { id: string; finished: boolea
   const q = qGrid ? qGrid.indexOf('player') : -1;
   const mine = me >= 0 ? sc.player : raceScore(22, false, null);
   const rec: RoundRecord = { round: c.round, quali: q >= 0 ? q + 1 : null, finish: me >= 0 && order[me].finished ? me + 1 : null, pts: mine.total, items: mine.items };
-  return { ...c, round: c.round + 1, points, quali: null, scoring: 2, history: [...(c.history ?? []).filter((h) => h.round !== c.round), rec] };
+  const races = [...(c.races ?? []).filter((r) => r.round !== c.round), { round: c.round, order: order.map((o) => ({ id: o.id, finished: o.finished })), grid: qGrid, fastest: fastestId ?? null }];
+  return { ...c, round: c.round + 1, points, quali: null, scoring: SCORING_V, races, history: [...(c.history ?? []).filter((h) => h.round !== c.round), rec] };
 }
 
 export function standings(c: Championship): { id: string; pts: number }[] {
