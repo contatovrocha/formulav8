@@ -12,15 +12,21 @@ import { CardsProvider, useOpenCard } from './Cards';
 import type { RaceEvent } from '../career/calendar';
 import { CAREER_AWARD, CAREER_PERF, CATS, ROUNDS, brl, catStandings, liveCareer, type CareerWorld, type Offer } from '../career/world';
 import { Shell } from './Flow';
-import { CAT_COLOR, OfferList, Row, StarsCard, TeamRows } from './Standings';
+import { CAT_COLOR, Row, StarsCard, TeamRows } from './Standings';
+import { ArchivedSeason, MarketPanel, NewsList, OffersBoard, YouMarket } from './Market';
+import { hasMarket, market } from '../career/market';
 
-type Tab = 'eu' | 'temporada' | 'geral' | 'historico' | 'calendario';
+type Tab = 'eu' | 'propostas' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
 export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay }: {
   world: CareerWorld; playerPoints: Record<string, number>; driver: DriverProfile | null; playerTeam: Team; season: RaceEvent[]; round: number;
   canSign: boolean; onAccept: (o: Offer) => void; onBack: () => void; onPlay: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>('eu');
+  const offersOpen = canSign && (world.offers?.length ?? 0) > 0;
+  const must = hasMarket(world) && !!market(world).mustChoose && offersOpen;
+  const [tab, setTab] = useState<Tab>(offersOpen ? 'propostas' : 'eu');
+  const [gate, setGate] = useState(false);
+  const [year, setYear] = useState<number>(world.year);
   const [cat, setCat] = useState<RacingCategory>(world.playerCat);
   const st = world.stats;
   const table = catStandings(world, world.playerCat, playerPoints);
@@ -33,12 +39,30 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const hist = world.history ?? [];
   const titles = hist.filter((h) => h.pos === 1).length;
   const raced = [...new Set([...hist.map((h) => h.cat), world.playerCat])];
-  const tabs: [Tab, string][] = [['eu', 'VOCÊ'], ['temporada', `TEMPORADA ${world.year}`], ['geral', 'RANKING GERAL'], ['historico', 'HISTÓRICO'], ['calendario', 'CALENDÁRIO']];
+  const tabs: [Tab, string][] = [['eu', 'VOCÊ'], ['propostas', `PROPOSTAS${offersOpen ? ` (${world.offers!.length})` : ''}`], ['mercado', 'MERCADO'], ['temporada', 'TEMPORADA'], ['geral', 'RANKING GERAL'], ['historico', 'HISTÓRICO'], ['calendario', 'CALENDÁRIO']];
+  const archive = hasMarket(world) ? market(world).seasons : [];
+  const years = [...new Set([world.year, ...archive.map((s) => s.year), ...world.log.map((l) => l.year)])].sort((a, b) => b - a);
+  const arch = archive.find((s) => s.year === year);
+  const oldLog = world.log.find((l) => l.year === year);
+  // CORRER na 1ª etapa com propostas abertas: confirma antes (ou obriga a escolher, se não renovaram)
+  const play = () => { if (offersOpen && !gate) { setGate(true); return; } onPlay(); };
   return (
     <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title="CARREIRA" onBack={onBack} className="standings hub"
-      action={<><button className="btn-red btn-next" onClick={onPlay}>CORRER</button><button className="btn-ghost" onClick={onBack}>MENU</button></>}>
-      <nav className="hub-tabs">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
+      action={<><button className="btn-red btn-next" onClick={play}>CORRER</button><button className="btn-ghost" onClick={onBack}>MENU</button></>}>
+      <nav className="hub-tabs">{tabs.map(([k, l]) => <button key={k} className={`${tab === k ? 'on' : ''} ${k === 'propostas' && offersOpen ? 'hot' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</nav>
+      {gate && (
+        <div className="mk-gate" role="dialog" aria-modal="true" aria-labelledby="mk-gate-t">
+          <div>
+            <h3 id="mk-gate-t">{must ? 'Escolha uma equipe antes de correr' : 'Você tem propostas abertas'}</h3>
+            <p>{must ? 'A sua equipe não renovou com você. Aceite uma das propostas para disputar a temporada.' : `Elas valem só até a 1ª etapa. Depois de correr, você fica na ${catTeam(world.playerCat, world.playerTeam).name} até o fim do ano.`}</p>
+            <div className="mk-gate-a">
+              <button className="btn-red" autoFocus onClick={() => { setGate(false); setTab('propostas'); }}>VER PROPOSTAS</button>
+              {!must && <button className="btn-ghost" onClick={() => { setGate(false); onPlay(); }}>CORRER ASSIM MESMO</button>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === 'eu' && (
         <>
@@ -53,27 +77,37 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
             <div><Medal size={18} /><small>VITÓRIAS · PÓDIOS</small><b>{st?.wins.player ?? 0} · {st?.podiums.player ?? 0}</b><span>no ano</span></div>
             <div><small>POSIÇÕES GANHAS</small><b>{st?.gained.player ?? 0}</b><span>largada → chegada, no ano</span></div>
           </div>
-          {(world.offers?.length ?? 0) > 0 && (
-            <section className="st-card se-inv">
-              <header><b>CONVITES ABERTOS</b><span>{canSign ? 'VALEM ATÉ A 1ª CORRIDA DO ANO' : 'EXPIRADOS'}</span></header>
-              {canSign ? <OfferList offers={world.offers!} onAccept={onAccept} /> : <p className="st-rule">A temporada já começou.</p>}
-            </section>
-          )}
+          <YouMarket world={world} />
+          {offersOpen && <p className="st-rule mk-hint">Você tem {world.offers!.length} {world.offers!.length === 1 ? 'proposta aberta' : 'propostas abertas'} até a 1ª etapa. <button className="mk-link" onClick={() => setTab('propostas')}>Ver propostas ›</button></p>}
+          {hasMarket(world) && <section className="st-card"><header><b>ÚLTIMAS NOTÍCIAS</b><span>DIRETORIAS E TORCIDAS</span></header><NewsList items={[...market(world).news].reverse().slice(0, 6)} /></section>}
           <p className="st-rule">Como funciona: cada corrida paga um prêmio (F4 até {brl(350_000)}, F1 até {brl(9_200_000)}). No fim do ano há prêmio para o campeão, para quem mais ganhou posições e para a equipe com mais pódios. Ranking geral (pontos de carreira, conta a cada corrida) = pontos das temporadas + desempenho + troféus (tabela na aba Ranking geral) + bônus por subir (F3 +50, F2 +100, F1 +200). Quem vai bem recebe convites de equipes no fim do ano, e o campeão pode pular uma categoria.</p>
         </>
       )}
 
+      {tab === 'propostas' && <OffersBoard world={world} canSign={canSign} onAccept={onAccept} driver={driver} playerTeam={playerTeam} />}
+
+      {tab === 'mercado' && <MarketPanel world={world} playerPoints={playerPoints} driver={driver} playerTeam={playerTeam} />}
+
       {tab === 'temporada' && (
         <>
+          <div className="mk-season">
+            <label htmlFor="mk-season-y">TEMPORADA</label>
+            <select id="mk-season-y" value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((y) => <option key={y} value={y}>{y}{y === world.year ? ' · em andamento' : ''}</option>)}</select>
+          </div>
           <nav className="st-tabs">
             {CATS.map((c) => <button key={c} className={c === cat ? 'on' : ''} style={{ ['--cc' as string]: CAT_COLOR[c] }} onClick={() => setCat(c)}><b>{c}</b><small>{c === world.playerCat ? 'VOCÊ' : 'SIMULADA'} · {world.cats[c].done}/{ROUNDS[c]}</small></button>)}
           </nav>
+          {year !== world.year ? (arch ? <ArchivedSeason s={arch} cat={cat} driver={driver} playerTeam={playerTeam} /> : (
+            <section className="st-card"><header><b>TEMPORADA {year}</b><span>RESUMO</span></header>
+              <p className="st-rule">Esta temporada é de antes do arquivo completo: ficaram guardados os campeões{oldLog?.teamChamp ? ' e as equipes campeãs' : ''}. Do fim de 2027 em diante, cada ano guarda pilotos, equipes, ranking geral e quem subiu e caiu.</p>
+              <ol className="st-list">{CATS.map((c) => <li key={c} className="st-row hub-crow"><span className="st-pos" style={{ color: CAT_COLOR[c] }}>{c}</span><small>Campeão: {oldLog?.champions[c] ?? '—'} · Equipe: {oldLog?.teamChamp?.[c] ?? '—'}</small></li>)}</ol>
+            </section>)) : (
           <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
             <section className="st-card"><header><b>PILOTOS</b><span>{cat}</span></header>
               <ol className="st-list">{catStandings(world, cat, playerPoints).map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} driver={driver} playerTeam={playerTeam} />)}</ol></section>
             <section className="st-card"><header><b>EQUIPES</b><span>{cat}</span></header><TeamRows world={world} cat={cat} playerPoints={playerPoints} /></section>
             <StarsCard world={world} cat={cat} driver={driver} playerTeam={playerTeam} />
-          </div>
+          </div>)}
         </>
       )}
 

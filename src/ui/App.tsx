@@ -13,7 +13,8 @@ import { acceptOffer, recordPlayerRace, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
 import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
-import { catTeam } from '../career/catTeams';
+import { catTeam, setBrandMap } from '../career/catTeams';
+import { ensureMarket, hasMarket } from '../career/market';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
@@ -84,6 +85,7 @@ export default function App() {
     const pv = new URLSearchParams(location.search).get('previa');
     if (pv === 'tabelas' || pv === 'temporada' || pv === 'carreira') { // carreira de mentira, só na memória (não grava)
       let w = createWorld('fc', 'F4', 2027);
+      ensureMarket(w);
       const pts: Record<string, number> = {};
       for (let k = 1; k <= 3; k++) w = advanceOthers(w, k).world;
       catDrivers(w, 'F4').forEach((d, i) => { pts[d.id] = Math.max(0, 70 - i * 4); }); pts.player = 58;
@@ -126,6 +128,14 @@ export default function App() {
   const event = mode === 'champ' ? champSeason[nextRound] : SEASON[quickEvent];
   // telas do campeonato usam os pilotos da carreira (equipe e categoria atuais); os outros modos, o grid fixo
   setRosterWorld(mode === 'champ' || step === 'modes' || step === 'career' ? world : null);
+  // marcas que subiram/caíram ocupam vagas de outra categoria: nomes, cores e logos seguem a marca
+  setBrandMap(world?.market?.brands);
+  // mercado (fãs, diretoria, torcida): carreiras antigas ganham o mercado deduzido da temporada atual, uma vez
+  useEffect(() => {
+    if (!world || hasMarket(world)) return;
+    const w = structuredClone(world);
+    if (ensureMarket(w, champ?.points)) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
+  }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Aceitar convite: só antes da 1ª corrida do ano (a equipe e a categoria mudam já). */
   const canSign = !!world && (world.offers?.length ?? 0) > 0 && (!champ || (champ.round === 0 && !champ.quali));
@@ -175,8 +185,8 @@ export default function App() {
   function endSeason(w: CareerWorld, c: Championship) {
     const { world: nw, log } = closeSeason(w, c.points, c.team);
     setWorld(nw);
-    const nc: Championship = { team: c.team, round: 0, points: {}, quali: null, history: [], races: [] };
-    setChamp(nc); saveChamp(nc);
+    const nc: Championship = { team: nw.playerTeam, round: 0, points: {}, quali: null, history: [], races: [] };
+    setChamp(nc); saveChamp(nc); setTeam(nw.playerTeam); // a equipe pode ter subido/caído (vaga nova)
     if (driver) { const d = { ...driver, category: nw.playerCat }; saveCareer(d); setDriver(d); }
     setSeasonLog(log); setMode('champ'); setStep('season');
   }

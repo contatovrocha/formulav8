@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
-import { CATS, ROUNDS, SWAP, brl, catStandings, seasonStars, starOf, teamStandings, zoneOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
+import { CATS, ROUNDS, brl, catStandings, seasonStars, starOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
 import { catTeam } from '../career/catTeams';
 import { Flag } from './media';
 import { Shell } from './Flow';
@@ -15,14 +15,24 @@ import { who } from './Results';
 import { CardsProvider, awardName, trophyUrl, useOpenCard } from './Cards';
 import type { AwardKind } from '../career/world';
 import { SCORING_RULES, bonusTag, scoreRace } from '../career/scoring';
+import { TEAM_SWAP, hasMarket, latestNews, planTeamMoves, teamTable } from '../career/market';
+import { NewsList } from './Market';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
+/** Sobe e desce por EQUIPE (média dos 2 carros, os dois até o 11º). Setas nos pilotos = a equipe deles. */
 const RULE: Record<RacingCategory, string> = {
-  F4: `${SWAP.F4} primeiros sobem para a F3`,
-  F3: `${SWAP.F3} primeiros sobem · ${SWAP.F4} últimos descem`,
-  F2: `${SWAP.F2} primeiros sobem · ${SWAP.F3} últimos descem`,
-  F1: `${SWAP.F2} últimos descem para a F2`,
+  F4: `Sobem ${TEAM_SWAP.F4} equipes para a F3 (média dos 2 carros, os dois até o 11º)`,
+  F3: `Sobem ${TEAM_SWAP.F3} equipes · descem as ${TEAM_SWAP.F4} piores médias`,
+  F2: `Sobe ${TEAM_SWAP.F2} equipe · descem as ${TEAM_SWAP.F3} piores médias`,
+  F1: `Desce a ${TEAM_SWAP.F2} pior média de equipe para a F2`,
 };
+/** Zona de cada vaga de equipe agora ("se acabasse hoje"). */
+export function teamZones(w: CareerWorld, cat: RacingCategory, playerPoints?: Record<string, number>): Record<string, 'up' | 'down'> {
+  const z: Record<string, 'up' | 'down'> = {};
+  for (const mv of planTeamMoves(w, playerPoints)) { if (mv.lo === cat) z[mv.up] = 'up'; if (mv.hi === cat) z[mv.down] = 'down'; }
+  return z;
+}
+const slotOf = (w: CareerWorld, id: string) => (id === 'player' ? w.playerTeam : w.drivers.find((d) => d.id === id)?.team ?? '');
 
 export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | string; id: string; right: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team }) {
   const w = who(id, driver, playerTeam);
@@ -43,17 +53,21 @@ export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number 
 
 export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat: RacingCategory; playerPoints?: Record<string, number> }) {
   const open = useOpenCard();
+  const pp = cat === world.playerCat ? playerPoints : undefined;
+  const zones = teamZones(world, cat, playerPoints);
   return (
     <ol className="st-list">
-      {teamStandings(world, cat, playerPoints).map((t, i) => {
-        const tm = catTeam(cat, t.id);
+      {teamTable(world, cat, pp).map((t, i) => {
+        const tm = catTeam(cat, t.slot);
+        const z = zones[t.slot];
         return (
-          <li key={t.id} className={`st-row st-trow click ${cat === world.playerCat && t.id === world.playerTeam ? 'me' : ''}`} onClick={() => open?.({ k: 'team', cat, slot: t.id })}>
+          <li key={t.slot} className={`st-row st-trow click ${z ?? ''} ${cat === world.playerCat && t.slot === world.playerTeam ? 'me' : ''}`} onClick={() => open?.({ k: 'team', cat, slot: t.slot })}>
             <span className="st-pos">{i + 1}</span>
             <i className="st-team" style={{ background: tm.color, boxShadow: `inset 0 0 0 2px ${tm.accent}` }} />
             <b>{tm.name}</b>
-            <small>{t.podiums} {t.podiums === 1 ? 'pódio' : 'pódios'}</small>
-            <em>{t.pts}</em>
+            <small>soma {t.sum} · {t.podiums} {t.podiums === 1 ? 'pódio' : 'pódios'}{t.ok ? '' : ' · fora do top 11'}</small>
+            <em title="média dos 2 pilotos">{String(t.avg).replace('.', ',')}</em>
+            {z === 'up' ? <ArrowUp size={13} className="st-z" /> : z === 'down' ? <ArrowDown size={13} className="st-z" /> : <span />}
           </li>
         );
       })}
@@ -105,6 +119,12 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           );
         })}
       </nav>
+      {hasMarket(world) && latestNews(world).length > 0 && (
+        <section className="st-card mk-headlines">
+          <header><b>DESTAQUES DA RODADA</b><span>NOTÍCIAS · DIRETORIAS E TORCIDAS</span></header>
+          <NewsList items={latestNews(world).slice(0, 8)} />
+        </section>
+      )}
       <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
         <section className="st-card">
           <header><b>CORRIDA</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
@@ -118,11 +138,11 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
         </section>
         <section className="st-card">
           <header><b>CAMPEONATO</b><span className="seg-mini"><button className={!teams ? 'on' : ''} onClick={() => setTeams(false)}>PILOTOS</button><button className={teams ? 'on' : ''} onClick={() => setTeams(true)}>EQUIPES</button></span></header>
-          <p className="st-rule">{teams ? `Equipes: soma dos pontos dos 2 pilotos · ${done}/${ROUNDS[cat]} etapas` : RULE[cat]}</p>
+          <p className="st-rule">{teams ? `Equipes pela média (pontos dos 2 pilotos ÷ 2) · ${done}/${ROUNDS[cat]} etapas · ${RULE[cat]}` : `${RULE[cat]} · setas = zona da equipe do piloto`}</p>
           <details className="st-scoring"><summary>COMO PONTUA</summary><ul>{SCORING_RULES.map((r) => <li key={r}>{r}</li>)}</ul></details>
           {teams ? <TeamRows world={world} cat={cat} playerPoints={playerPoints} /> : (
             <ol className="st-list">
-              {table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={zoneOf(cat, i + 1, table.length)} driver={driver} playerTeam={playerTeam} />)}
+              {(() => { const z = teamZones(world, cat, playerPoints); return table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={z[slotOf(world, s.id)] ?? null} driver={driver} playerTeam={playerTeam} />); })()}
             </ol>
           )}
         </section>
@@ -143,10 +163,10 @@ export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAcc
       {offers.map((o) => {
         const t = catTeam(o.cat, o.team);
         return (
-          <li key={o.cat + o.team} style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[o.cat] }}>
+          <li key={o.cat + o.team + (o.own ? 'own' : '')} style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[o.cat] }}>
             <span className="se-ocat">{o.cat}</span>
-            <div><b>{t.name}</b><small>{o.why} · luvas {brl(o.salary)}</small></div>
-            <button className="btn-red" onClick={() => onAccept(o)}>ACEITAR</button>
+            <div><b>{o.own ? `Quer continuar na ${t.name}?` : t.name}</b><small>{o.label && !o.own ? `${o.label} · ` : ''}{o.why} · luvas {brl(o.salary)}{o.perRace ? ` · ${brl(o.perRace)}/etapa` : ''}{o.requested ? ' · a torcida pediu você' : ''}</small></div>
+            <button className="btn-red" onClick={() => onAccept(o)}>{o.own ? 'RENOVAR' : 'ACEITAR'}</button>
           </li>
         );
       })}
@@ -202,18 +222,28 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
       <div className="se-moves">
         {(['F4', 'F3', 'F2'] as const).map((lo) => {
           const hi = CATS[CATS.indexOf(lo) + 1];
-          const ups = log.moves.filter((m) => m.from === lo && m.to === hi), downs = log.moves.filter((m) => m.from === hi && m.to === lo && !m.via);
+          const ups = log.moves.filter((m) => m.from === lo && m.to === hi && !m.via), downs = log.moves.filter((m) => m.from === hi && m.to === lo && !m.via);
+          const tUp = (log.teamMoves ?? []).filter((m) => m.from === lo && m.to === hi), tDown = (log.teamMoves ?? []).filter((m) => m.from === hi && m.to === lo);
           return (
             <section key={lo} className="st-card">
-              <header><b>{lo} ⇄ {hi}</b><span>SOBEM {SWAP[lo]} · DESCEM {SWAP[lo]}</span></header>
+              <header><b>{lo} ⇄ {hi}</b><span>EQUIPES: SOBEM {TEAM_SWAP[lo]} · DESCEM {TEAM_SWAP[lo]}</span></header>
               <ul>
-                {ups.map((m) => <li key={m.id} className={`up ${m.id === 'player' ? 'me' : ''}`}><ArrowUp size={13} /> {m.name}</li>)}
-                {downs.map((m) => <li key={m.id} className={`down ${m.id === 'player' ? 'me' : ''}`}><ArrowDown size={13} /> {m.name}</li>)}
+                {tUp.map((m) => <li key={m.team} className="up"><ArrowUp size={13} /> <b>{m.team}</b>{m.filled ? ' (vaga herdada)' : ''}</li>)}
+                {tDown.map((m) => <li key={m.team} className="down"><ArrowDown size={13} /> <b>{m.team}</b></li>)}
+                {(tUp.length ? [] : ups).map((m) => <li key={m.id} className={`up ${m.id === 'player' ? 'me' : ''}`}><ArrowUp size={13} /> {m.name}</li>)}
+                {(tDown.length ? [] : downs).map((m) => <li key={m.id} className={`down ${m.id === 'player' ? 'me' : ''}`}><ArrowDown size={13} /> {m.name}</li>)}
               </ul>
+              {tUp.length > 0 && <p className="st-rule">Pilotos: {[...ups, ...downs].map((m) => m.name).join(', ')}.</p>}
             </section>
           );
         })}
       </div>
+      {log.news && log.news.length > 0 && (
+        <section className="st-card mk-headlines">
+          <header><b>MERCADO · FIM DE {log.year}</b><span>NOTÍCIAS</span></header>
+          <ul className="mk-news">{log.news.slice(0, 14).map((t, i) => <li key={i}><p>{t}</p></li>)}</ul>
+        </section>
+      )}
       {log.moves.some((m) => m.via) && <p className="st-rule">Convites: {log.moves.filter((m) => m.via).map((m) => `${m.name} (${m.from} → ${m.to})`).join(', ')}.</p>}
       {log.retired.length > 0 && <p className="st-rule">Aposentados: {log.retired.join(', ')}. Entram estreantes no lugar.</p>}
     </Shell>

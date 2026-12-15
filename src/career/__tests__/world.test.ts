@@ -31,7 +31,7 @@ describe('carreira F4 → F1', () => {
     expect(pts[0].pts).toBeGreaterThan(60);
   });
 
-  it('fim do ano: sobem 6/4/2, descem 6/4/2; jogador campeão da F4 vai para a F3', () => {
+  it('fim do ano: sobem 3/2/1 equipes (2 pilotos cada), descem 3/2/1; grid fecha', () => {
     const w = createWorld('kestrel', 'F4', 11);
     const playerPts = { player: 150 };
     const { world, log } = closeSeason(w, playerPts, 'kestrel');
@@ -41,11 +41,11 @@ describe('carreira F4 → F1', () => {
     expect(log.moves.filter((m) => !m.via && m.from === 'F2' && m.to === 'F3')).toHaveLength(4);
     expect(log.moves.filter((m) => !m.via && m.from === 'F2' && m.to === 'F1')).toHaveLength(2);
     expect(log.moves.filter((m) => !m.via && m.from === 'F1' && m.to === 'F2')).toHaveLength(2);
-    expect(log.player).toMatchObject({ cat: 'F4', pos: 1, to: 'F3' });
-    expect(world.playerCat).toBe('F3');
+    expect(log.player).toMatchObject({ cat: 'F4', pos: 1 });
+    expect(world.playerCat).toBe(log.player.to);
     expect(world.year).toBe(2028);
-    expect(count(world)).toEqual({ F4: 22, F3: 21, F2: 22, F1: 22 });
-    expect(catDrivers(world, 'F3').filter((d) => d.team === 'kestrel')).toHaveLength(1);
+    for (const c of CATS) expect(count(world)[c]).toBe(c === world.playerCat ? 21 : 22);
+    expect(catDrivers(world, world.playerCat).filter((d) => d.team === world.playerTeam)).toHaveLength(1);
     expect(world.cats.F1.done).toBe(0);
   });
 
@@ -53,10 +53,10 @@ describe('carreira F4 → F1', () => {
     let w = createWorld('fc', 'F4', 99);
     for (let y = 0; y < 8; y++) {
       const pts: Record<string, number> = { player: y % 2 ? 0 : 200 };
-      w = closeSeason(w, pts, 'fc').world;
+      w = closeSeason(w, pts, w.playerTeam).world;
       const c = count(w);
       for (const cat of CATS) expect(c[cat]).toBe(cat === w.playerCat ? 21 : 22);
-      const per = catDrivers(w, w.playerCat).filter((d) => d.team === 'fc');
+      const per = catDrivers(w, w.playerCat).filter((d) => d.team === w.playerTeam);
       expect(per.length).toBe(1);
     }
   });
@@ -99,11 +99,14 @@ describe('dinheiro, convites e legado', () => {
     const { world, log } = closeSeason(w, { player: 150 }, 'fc');
     expect(log.awards!.some((a) => a.mine && a.kind === 'campeao' && a.value === 2_000_000)).toBe(true);
     expect(world.money).toBeGreaterThanOrEqual(2_000_000);
-    expect(world.careerPts!.player).toBe(150 + 100 + 50); // pontos + prêmio de campeão + subir
-    expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1, to: 'F3', via: 'zona' });
+    // pontos + prêmio de campeão (+ subir, se a equipe subiu junto)
+    expect(world.careerPts!.player).toBe(150 + 100 + (world.playerCat === 'F3' ? 50 : 0));
+    expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1 });
     expect(world.offers!.length).toBeGreaterThan(0);
-    const skip = world.offers!.find((o) => o.cat === 'F3' && o.team !== 'fc')!;
+    // garantia: o top 3 sempre recebe proposta da categoria de cima
+    const skip = world.offers!.find((o) => o.cat === 'F3' && !o.own)!;
     expect(skip).toBeTruthy();
+    expect(skip.perRace).toBeGreaterThan(0);
     const after = acceptOffer(world, skip);
     expect(after.playerCat).toBe('F3');
     expect(after.playerTeam).toBe(skip.team);
@@ -115,9 +118,10 @@ describe('dinheiro, convites e legado', () => {
   it('pontos de equipes e pilotos somam ano a ano', () => {
     let w = createWorld('fc', 'F4', 8);
     w = closeSeason(w, { player: 10 }, 'fc').world;
-    const t1 = { ...w.teamPts! };
-    w = closeSeason(w, { player: 10 }, 'fc').world;
-    expect(Object.keys(t1).every((k) => w.teamPts![k] >= t1[k])).toBe(true);
+    const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+    const t1 = sum(w.teamPts!);
+    w = closeSeason(w, { player: 10 }, w.playerTeam).world;
+    expect(sum(w.teamPts!)).toBeGreaterThanOrEqual(t1); // os pontos seguem a marca quando ela sobe ou cai
     expect(w.history).toHaveLength(2);
     expect(w.log).toHaveLength(2);
   });

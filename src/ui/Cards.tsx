@@ -4,6 +4,7 @@
  * posições numa corrida, melhor volta e onde, títulos e prêmios individuais.
  */
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { RENEWAL_LABEL, driverFans, fmtFans, hasMarket, isIdol, prestige, relOf, renewal, teamFans } from '../career/market';
 import { X, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
@@ -83,6 +84,12 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
         <Stat l="MELHOR VOLTA" v={rc?.bestLap ? formatLap(rc.bestLap.t) : '—'} s={rc?.bestLap ? `${rc.bestLap.where} · ${rc.bestLap.cat} ${rc.bestLap.year}` : 'só em corridas na pista'} />
         <Stat l="PONTOS DE CARREIRA" v={liveCareer(world, loadChamp()?.points).drivers[id] ?? 0} />
         <Stat l="CATEGORIAS" v={(rc?.cats.length ? CATS.filter((c) => rc.cats.includes(c)) : [cat]).join(' · ')} />
+        {hasMarket(world) && (() => { const r = relOf(world, id); return <>
+          <Stat l="FÃS" v={fmtFans(driverFans(world, id))} s="30% seguem o piloto quando ele troca de equipe" />
+          <Stat l="DIRETORIA" v={`${Math.round(r.dir)}%`} s="lenta: a temporada inteira" />
+          <Stat l="TORCIDA" v={`${Math.round(r.tor)}%`} s={isIdol(r) ? 'ÍDOLO DA EQUIPE' : 'rápida e emocional'} />
+          <Stat l="RENOVAÇÃO" v={RENEWAL_LABEL[renewal(r)]} s="70% diretoria + 30% torcida" />
+        </>; })()}
       </div>
       {won.length > 0 && (
         <section className="fc-awards fc-tro">
@@ -141,6 +148,7 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
         <Stat l="CONSTRUTORES" v={tr?.constructors.length ?? 0} s={tr?.constructors.length ? tr.constructors.join(', ') : 'títulos'} />
         <Stat l="TÍTULOS DE PILOTO" v={tr?.driverTitles.length ?? 0} s={tr?.driverTitles.map((x) => `${x.who} ${x.year}`).join(' · ') || undefined} />
         <Stat l="PONTOS DE CARREIRA" v={liveCareer(world, loadChamp()?.points).teams[`${cat}:${slot}`] ?? 0} />
+        {hasMarket(world) && <><Stat l="PRESTÍGIO" v={'★'.repeat(prestige(world, cat, slot))} s="fãs + títulos de construtores" /><Stat l="FÃS" v={fmtFans(teamFans(world, cat, slot))} s="a torcida viaja com a marca entre categorias" /></>}
       </div>
       <section className="fc-awards">
         <h3>PILOTOS ATUAIS</h3>
