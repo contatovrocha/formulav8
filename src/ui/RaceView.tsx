@@ -237,7 +237,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
             </div>
           )}
           {tel.pit && tel.phase === 'racing' && !tel.pit.auto && (
-            <button className={`pit-btn${tel.pit.req ? ' on' : ''}`} title="Pedir pit stop nesta volta (tecla B)" onClick={() => raceRef.current?.togglePit()}>
+            <button className={`pit-btn${tel.pit.req ? ' on' : ''}`} title="Pedir pit stop nesta volta (tecla B; N cancela)" onClick={() => raceRef.current?.togglePit()}>
               {tel.pit.req ? 'BOX ✓' : 'BOX'}{tel.pit.stops > 0 && <small>{tel.pit.stops}×</small>}
             </button>
           )}
@@ -246,6 +246,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       {tel?.pit && (tel.pit.req || tel.pit.stage === 'in') && !inIntro && (
         <div className="pit-panel">
           <b>{tel.pit.req ? 'BOX NESTA VOLTA' : 'PNEU NO BOX'}</b>
+          {tel.pit.req && <button className="pit-tyre" onClick={() => raceRef.current?.cancelPit()}>CANCELAR{!touch && <kbd>N</kbd>}</button>}
           <div className="pit-tyres">
             {tel.pit.options.map((c, i) => (
               <button key={c} className={`pit-tyre ${c}${tel.pit!.to === c ? ' sel' : ''}`} onClick={() => raceRef.current?.choosePitTyre(c)}>

@@ -468,6 +468,7 @@ export class RaceScene {
       if (key === 'c') opts.onToggleCamera();
       if (key === 'm') this.cycleFuelMode();
       if (key === 'b') this.togglePit();
+      if (key === 'n') this.cancelPit();
       if (this.pitReq && (key === '1' || key === '2' || key === '3' || key === '4')) { const o = this.pitOptions()[+key - 1]; if (o) this.choosePitTyre(o); }
       if (key === 'r' && !this.paused && this.phase === 'racing') this.resetCar();
       if (key === 'escape' || key === 'p') opts.onPause();
@@ -2697,12 +2698,22 @@ export class RaceScene {
     }
   }
 
-  /** Tecla B / botão BOX: pede (ou cancela) a parada nesta volta. */
+  /**
+   * Tecla B / botão BOX: pede a parada nesta volta. Apertar B de novo NÃO cancela (só confirma);
+   * para cancelar é a tecla N ou o botão CANCELAR do painel do box.
+   */
   togglePit(): void {
     if ((this.session.kind !== 'race' && this.session.kind !== 'quali') || this.phase !== 'racing' || this.pitPilot?.pit) return;
-    this.pitReq = !this.pitReq;
-    if (this.pitReq) { this.pitTo = this.pitSuggestion(); this.say('box', `Box, box. Box nesta volta. Sugestão: ${this.tyreLabel(this.pitTo)}.`, true); }
-    else this.say('boxno', 'Entendido, fica na pista.', true);
+    if (this.pitReq) { this.say('boxok', 'Box confirmado, estamos esperando.', true, 3); return; }
+    this.pitReq = true;
+    this.pitTo = this.pitSuggestion(); this.say('box', `Box, box. Box nesta volta. Sugestão: ${this.tyreLabel(this.pitTo)}. N cancela.`, true, 1);
+  }
+
+  /** Tecla N / botão CANCELAR: desiste da parada pedida (antes de entrar no pit lane). */
+  cancelPit(): void {
+    if (!this.pitReq || this.pitPilot?.pit) return;
+    this.pitReq = false;
+    this.say('boxno', 'Entendido, box cancelado. Fica na pista.', true, 1);
   }
 
   choosePitTyre(c: Compound): void { if (this.pitReq || this.pitPilot?.pit) this.pitTo = c; }
