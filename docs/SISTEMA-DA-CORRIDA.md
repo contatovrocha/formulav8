@@ -145,6 +145,12 @@ No teclado do PC o volante é "inteligente": nas curvas ele vai sozinho até o g
 - **Reta sem balanço:** com o volante solto, o giro que sobra da curva é amortecido em \~0,2 s.
 - **Linha invisível da borda:** ver Carro.
 
+### Auxílio de frenagem (Ajustes, ligado por padrão)
+
+Olha a pista à frente e, se o carro não vai conseguir frear a tempo, tira o pé e freia sozinho; o pé do piloto sempre pode frear mais. Desde 16/12, **na linha de corrida ele usa o mesmo limite e o mesmo ponto de freada dos rivais** (curva pela linha a 102% da fórmula, freada a 88% da desaceleração máxima): um piloto que freia certo perde menos de 0,5% da volta com ele ligado (antes perdia até 5,5%). Fora da linha (meio da pista) a curva é mais fechada e ele freia antes, com folga (95% da curva, 72% da freada). Código: `simulation/brakeAssist.ts` (`followLine` mede há quanto tempo o carro segue a linha).
+
+Rivais e jogador usam o mesmo carro (FormulaVehicle, mesmos pneus e freio). Medido em 16/12 nos 6 circuitos: o rival mais rápido chega a 6,8 g de lado e 7,5 g de freada; o carro do jogador aguenta o mesmo. A diferença nas curvas vem da trajetória (os rivais usam a pista toda: fora–dentro–fora) e da equipe/piloto.
+
 ## Rivais
 
 Os 21 rivais têm o mesmo carro físico do jogador, com pneus, combustível e dano. Cada um é dirigido por um piloto virtual que só mexe no volante, no acelerador e no freio. Nada empurra o carro para a linha: quem chega rápido demais escorrega, e quem leva um toque roda ou sai da pista.
