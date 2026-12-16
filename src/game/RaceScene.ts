@@ -11,6 +11,7 @@ import { makeFigure } from './Figure';
 import { makeDriver, peopleReady } from './people';
 import { humansReady } from './humans';
 import { buildGarages, PitBox } from './pitBoxes';
+import { rollPitStop, crewFrom, type PitStopPlan } from '../simulation/pitCrew';
 import { TEAMS } from '../career/teams';
 import { GridCrew, GRID_INTRO_TIME } from './gridCrew';
 import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
@@ -80,6 +81,8 @@ export interface Opponent {
   difficulty?: number;
   /** equipe (índice em TEAMS): baia no pit lane e tempo médio de pit stop */
   team?: number;
+  /** média de pit stop da equipe (s), com a fase da temporada na carreira */
+  pitAvg?: number;
   /** idade e força do piloto (carreira): temperam o estilo dele (simulation/ai/persona.ts) */
   age?: number;
   rating?: number;
@@ -119,6 +122,8 @@ export interface SessionResult {
   /** classificação: pneu no carro no fim da sessão (para oferecer na largada) */
   tyre?: Compound;
   rows: { id: string; time: number | null; gap: number | null; laps: number; best: number | null }[];
+  /** corrida: todas as paradas (equipe = índice em TEAMS, tempo de pneus, erros) */
+  stops?: { team: number; who: string; tyres: number; total: number; issues: string[] }[];
 }
 
 export interface Telemetry {
@@ -193,6 +198,7 @@ const SPARE_CAR_TIME = 24;
 
 /** Perfil de estratégia do rival: para cedo (undercut), no meio (padrão) ou estica (overcut). */
 type PitProfile = 'undercut' | 'standard' | 'overcut';
+const NO_WHEELS_OFF = [false, false, false, false] as const;
 export type PitState = 'ON_TRACK' | 'PIT_AUTO_ENTRY' | 'PIT_BOX_SERVICE' | 'PIT_AUTO_EXIT_WIDE' | 'PIT_MERGE_HANDOFF';
 
 interface BotView { tyres: TyreSkin[]; compound: Compound; car: FieldCar; group: THREE.Group; dispose: () => void; label: THREE.Sprite; color: string; look: CarLook; code: string; prevLat: number; pDist: number; pLat: number; latVel: number; shadow: boolean; knock: number; yaw: number; yawV: number; dmg: CarDamage; looks: BakedDamageLook[]; basePace: number; airY: number; airVy: number; ai: AIDriver | null; aAlong: number; team: number; pitTime: number; plan: { lap: number; to: Compound }[]; pitTo: Compound | null; pitCheck: number; servicing: boolean; stops: number; profile: PitProfile; lastU: number; stintLap: number; why: string }
@@ -335,10 +341,19 @@ export class RaceScene {
   // ---- pit stop do jogador (pitLane.ts): pedido (tecla B / botão), piloto automático no pit lane,
   // serviço na baia e devolução do controle no fim da blend line
   private pitReq = false;
+  /** testes (?debug): piloto virtual no carro do jogador */
+  debugAutoDrive = false;
+  private debugDriver: AIDriver | null = null;
   private pitTo: Compound | null = null;
   private pitPilot: AIDriver | null = null;
   private pitServicing = false;
   private pitStops = 0;
+  /** roteiro da parada do jogador em andamento (pitCrew.ts) e quando o carro parou (simTime) */
+  private pitPlan: PitStopPlan | null = null;
+  private pitT0 = 0;
+  private pitIssueSaid = 0;
+  /** todas as paradas da corrida (jogador e rivais): tempo de pneus por equipe, para a carreira */
+  readonly stopLog: { team: number; who: string; tyres: number; total: number; issues: string[] }[] = [];
   private pitMsg: { text: string; until: number } | null = null;
   private handoffWarned = false;
   /** classificação: saída da garagem já começou */
@@ -1194,7 +1209,7 @@ export class RaceScene {
       // plano da equipe; durante a corrida o piloto antecipa se o pneu acabar antes (botPitDecision)
       const plan: { lap: number; to: Compound }[] = tp?.stop ? [{ lap: tp.stop.lap, to: tp.stop.to }] : [];
       const pitProf: PitProfile = !tp ? 'standard' : !tp.stop ? 'overcut' : tp.stop.lap <= 2 ? 'undercut' : tp.stop.lap >= 4 ? 'overcut' : 'standard';
-      const pitTime = 2.55 + 0.85 * Math.min(1, (op.teamGap ?? 2) / 4.1); // médias de 2026: 2,55 s (melhor) a 3,4 s
+      const pitTime = op.pitAvg ?? 2.4 + 0.9 * Math.min(1, (op.teamGap ?? 2) / 4.1); // média da equipe (carreira: com a fase da temporada)
       this.bots.push({ tyres: near ? [far.tyres, near.tyres] : [far.tyres], compound, car, group: baked.group, dispose: baked.dispose, label, color: op.look.color, look: op.look, code: op.code, prevLat: lateral, pDist: dist, pLat: lateral, latVel: 0, shadow: !lite, knock: 0, yaw: 0, yawV: 0, dmg: new CarDamage(), looks, basePace: op.pace, airY: 0, airVy: 0, ai, aAlong: ai.along, team, pitTime, plan, pitTo: null, pitCheck: -1, servicing: false, stops: 0, profile: pitProf, lastU: 0, stintLap: 0, why: '' });
     });
   }
@@ -1396,6 +1411,13 @@ export class RaceScene {
       this.pitMsg = { text: 'SAINDO DOS BOXES · PILOTO AUTOMÁTICO', until: Infinity };
     }
     const pilot = this.pitPilot?.pit ? this.pitPilot : null;
+    // só para testes (?debug): um piloto virtual guia o carro do jogador
+    if (this.debugAutoDrive && !pilot && this.phase === 'racing') {
+      if (!this.debugDriver) { const spec = teamCar(0); this.debugDriver = new AIDriver(this.path, carProfile(this.lineCurv, this.step, spec, this.wet), spec, { margin: 0.95, spread: 0 }, Math.random); }
+      const n = this.n; const pi = (q.index - this.track.startIndex + n) % n;
+      const along = ((this.along - this.track.samples[this.track.startIndex].dist) % this.track.length + this.track.length) % this.track.length;
+      input = this.debugDriver.driveFor({ ...this.state }, pi, along, q.lateral, dt);
+    }
     // perto da borda o volante não joga o carro para fora (linha invisível, ver trackGuard)
     if (!pilot && this.phase !== 'finished') {
       const over = this.edgeOver(q.index);
@@ -1675,16 +1697,18 @@ export class RaceScene {
     if (!pit.stopped || pit.served) return;
     if (!b.servicing) {
       b.servicing = true;
-      let t = b.pitTime + (Math.random() - 0.5) * 0.4;
-      if (Math.random() < 0.06) t += 2 + Math.random() * 3; // porca presa
       const rep = b.dmg.repairInPit();
-      t += rep.seconds;
+      const nose = rep.parts.includes('nose');
+      // roteiro real da parada (pitCrew.ts): média da equipe na fase atual, erros e troca de bico
+      const plan = rollPitStop(crewFrom(b.pitTime), { nose, susp: Math.max(0, rep.seconds - (nose ? 5.5 : 0)) });
+      const t = plan.total;
+      this.logStop(b.team, b.code, plan);
       if (rep.parts.length) { b.looks.forEach((l) => { l.reset(); l.apply(b.dmg); }); ai.dmg = { grip: 1, down: 1, drag: 1, steer: 1, pull: 0, extraDrag: 0, retired: false }; }
       const to = b.pitTo ?? b.compound;
       ai.tyres?.refit(to); b.tyres.forEach((k) => k.setCompound(to)); b.compound = to;
       pit.service = t;
       if (light) { light.red.emissiveIntensity = 3; light.green.emissiveIntensity = 0; }
-      this.pitBoxes[b.team % PIT.teams]?.begin(to, rep.parts.includes('nose'), t, b, this.tmpV.set(ai.state.x, 0, ai.state.z));
+      this.pitBoxes[b.team % PIT.teams]?.begin(to, plan, b, this.tmpV.set(ai.state.x, 0, ai.state.z));
     }
     pit.service -= dt;
     const box = this.pitBoxes[b.team % PIT.teams];
@@ -2224,7 +2248,7 @@ export class RaceScene {
       const order = this.field.order();
       const leader = order[0];
       this.opts.onFinish({
-        kind, rows: order.map((c) => ({
+        kind, stops: this.stopLog.slice(), rows: order.map((c) => ({
           id: c.id, time: c.finishTime, gap: c.finishTime !== null ? this.field.gapToLeader(c, leader) : null, laps: c.laps,
           best: c.isPlayer ? this.timer.bestLap : c.bestLap,
         })),
@@ -2581,7 +2605,7 @@ export class RaceScene {
     for (const t of b.tyres) { t.spin(0, this.paused ? 0 : (bv / 0.357) * frameDt); t.setState(0, bDefl, bWear, 0, 0); }
     const pb = this.pitBoxes[b.team % PIT.teams];
     const lifted = pb?.owner === b ? pb.lift : 0;
-    for (const t of b.tyres) t.setHidden(pb?.owner === b && pb.wheelOff);
+    for (const t of b.tyres) t.setHiddenWheels(pb?.owner === b ? pb.wheelsOff : NO_WHEELS_OFF);
     b.group.position.set(x, be.y - bDefl + b.airY + lifted, z);
     // arfagem na freada/aceleração e rolagem na curva (transferência de carga), pequenas como num fórmula
     const ax = (ai.tel.throttle - ai.tel.brake * 3) * 0.004;
@@ -2703,6 +2727,10 @@ export class RaceScene {
     }
   }
 
+  private logStop(team: number, who: string, plan: PitStopPlan): void {
+    this.stopLog.push({ team: team % PIT.teams, who, tyres: +plan.tyres.toFixed(2), total: +plan.total.toFixed(2), issues: plan.issues.map((i) => i.kind) });
+  }
+
   /**
    * Tecla B / botão BOX: pede a parada nesta volta. Apertar B de novo NÃO cancela (só confirma);
    * para cancelar é a tecla N ou o botão CANCELAR do painel do box.
@@ -2758,8 +2786,7 @@ export class RaceScene {
       this.state = { ...this.state, speed: 0, vy: 0, yawRate: 0, gear: 1 }; // parado no macaco, em primeira
       if (!this.pitServicing) {
         this.pitServicing = true;
-        let t = (this.session.playerPitTime ?? 2.9) + (Math.random() - 0.5) * 0.3;
-        if (Math.random() < 0.05) { t += 2 + Math.random() * 3; this.say('slowstop', 'Porca presa na traseira, segura!', true); }
+        let t = 0;
         if (this.damage.axleBroken) {
           // eixo quebrado não se conserta: o carro fica na garagem e o piloto pula no reserva
           t += SPARE_CAR_TIME;
@@ -2770,23 +2797,38 @@ export class RaceScene {
           this.pitMsg = { text: 'TROCA PARA O CARRO RESERVA', until: Infinity };
         }
         const rep = this.damage.repairInPit();
-        if (rep.parts.length) { t += rep.seconds; this.car.setDamage(null); this.refreshDamage(null); this.say('repair', rep.parts.includes('nose') ? 'Trocando o bico.' : 'Reforçando a suspensão.', true); }
+        const nose = rep.parts.includes('nose');
+        if (rep.parts.length) { this.car.setDamage(null); this.refreshDamage(null); this.say('repair', nose ? 'Trocando o bico.' : 'Reforçando a suspensão.', true); }
+        // roteiro real da parada (pitCrew.ts): média da equipe na fase atual, erros e troca de bico
+        const plan = rollPitStop(crewFrom(this.session.playerPitTime ?? 2.9), { nose, susp: Math.max(0, rep.seconds - (nose ? 5.5 : 0)) });
+        t += plan.total; this.pitPlan = plan; this.pitIssueSaid = 0;
+        this.logStop(this.session.playerTeam ?? 0, 'player', plan);
         const to = this.pitTo ?? this.pitSuggestion();
         this.tyres.refit(to); this.car.tyreSkin.setCompound(to); this.usedCompounds.add(to); this.playerStintLap = this.player.laps + 1;
         pit.service = t;
         this.pitMsg = { text: `${t > SPARE_CAR_TIME ? 'CARRO RESERVA · ' : 'PIT STOP · '}${this.tyreLabel(to).toUpperCase()}`, until: Infinity };
         if (light) { light.red.emissiveIntensity = 3; light.green.emissiveIntensity = 0; }
-        this.pitBoxes[(this.session.playerTeam ?? 0) % PIT.teams]?.begin(to, rep.parts.includes('nose'), t, 'player', this.tmpV.set(this.state.x, 0, this.state.z));
+        this.pitBoxes[(this.session.playerTeam ?? 0) % PIT.teams]?.begin(to, plan, 'player', this.tmpV.set(this.state.x, 0, this.state.z));
+        this.pitT0 = this.simTime + (t - plan.total);
       }
       pit.service -= dt;
       const box = this.pitBoxes[(this.session.playerTeam ?? 0) % PIT.teams];
-      if (box?.owner === 'player') box.progress(Math.max(0, pit.service));
+      if (box?.owner === 'player') box.progress(Math.min(this.pitPlan?.total ?? 0, Math.max(0, pit.service)));
+      // o engenheiro avisa o problema na hora em que acontece (roda presa, pistola, porca, macaco)
+      const P = this.pitPlan; const el = this.simTime - this.pitT0;
+      if (P && this.pitIssueSaid < P.issues.length) {
+        const iss = P.issues[this.pitIssueSaid];
+        const w = P.wheels[Math.max(0, iss.wheel)];
+        const when = iss.kind === 'nose' || iss.kind === 'susp' ? 0.3 : iss.kind === 'jack' ? P.rearUp - iss.extra : iss.kind === 'crossthread' ? w.nutOn - iss.extra + 0.4 : w.on - 0.2;
+        if (el >= Math.min(when, P.total - 0.5)) { this.pitIssueSaid++; if (iss.kind !== 'nose' && iss.kind !== 'susp') this.say('pitissue' + this.pitIssueSaid, iss.text + '!', true); }
+      }
       if (pit.service <= 0) {
         if (box?.owner === 'player') box.release();
         pit.served = true; this.pitServicing = false; this.pitStops++;
+        if (this.pitPlan) this.pitMsg = { text: `PARADO ${this.pitPlan.total.toFixed(1).replace('.', ',')} s · PNEUS ${this.pitPlan.tyres.toFixed(2).replace('.', ',')} s`, until: this.simTime + 3 };
         if (light) { light.red.emissiveIntensity = 0; light.green.emissiveIntensity = 3; setTimeout(() => { light.green.emissiveIntensity = 0; }, 2500); }
-        this.say('go', 'Vai, vai, vai! Cuidado com o pneu frio.', true);
-        this.pitMsg = { text: 'PILOTO AUTOMÁTICO DO PIT ATIVO', until: Infinity };
+        const tt = this.pitPlan?.tyres ?? 0;
+        this.say('go', tt && tt < (this.session.playerPitTime ?? 2.9) - 0.1 ? `Vai, vai, vai! ${tt.toFixed(1).replace('.', ',')} segundos, parada top!` : 'Vai, vai, vai! Cuidado com o pneu frio.', true);
       }
     }
     // saída aberta (PIT_AUTO_EXIT_WIDE) → blend line (PIT_MERGE_HANDOFF: aviso) → controle devolvido
@@ -2914,7 +2956,7 @@ export class RaceScene {
     const vcomp = THREE.MathUtils.clamp(this.vComp, -0.7, 1.6) * 0.0075;
     const myBox = this.pitBoxes[(this.session.playerTeam ?? 0) % PIT.teams];
     const mine = myBox?.owner === 'player';
-    this.car.tyreSkin.setHidden(mine && myBox.wheelOff);
+    this.car.tyreSkin.setHiddenWheels(mine ? myBox.wheelsOff : NO_WHEELS_OFF);
     this.car.group.position.set(rx, elv.y + Math.max(0, this.heave) - defl - squat - vcomp + this.airY + (mine ? myBox.lift : 0), rz);
     // deriva: em curva o carro anda com o bico um pouco para dentro (ângulo de deriva dos pneus)
     const slipTarget = 0; // a deriva real (vy) já vem da física; o giro visual extra fazia o carro parecer derrapar

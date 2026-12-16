@@ -38,6 +38,7 @@ Antes de toda classificação e corrida aparece a tela de escolha de pneu. Na co
 | Rivais: piloto virtual e estilo | `src/simulation/ai/driver.ts`, `ai/persona.ts`, `ai/racingLine.ts` |
 | Batidas e dano | `src/simulation/contact.ts`, `damage.ts` |
 | Combustível, pit lane e estratégia | `src/simulation/fuel.ts`, `pitLane.ts`, `strategy.ts` |
+| Pit stop (tempo por equipe, erros, coreografia) | `src/simulation/pitCrew.ts`, `src/game/pitBoxes.ts`, clipes em `tools/blender/humans/clips.py` |
 | Controles | `src/game/InputController.ts` |
 | Corrida inteira (junta tudo) | `src/game/RaceScene.ts` |
 | Carreira, pontos e categorias simuladas | `src/career/world.ts`, `scoring.ts` |
@@ -205,9 +206,19 @@ Cada carro tem peças com vida própria: asa dianteira esquerda e direita, bico,
 
 **Temperatura do motor.** Andar no vácuo ou em ataque esquenta a unidade de potência. Aviso a 124 °C; acima de 128 °C corta 7% da potência até esfriar.
 
-**Pit lane.** Faixa azul de entrada manual, limitador de 80 km/h de 170 m antes a 190 m depois da baia, placa PIT OPEN, borracha no chão. Garagens construídas com mecânicos, macacos dianteiro e traseiro, pistolas e pneus com cobertor. A parada segue os estados: na pista → entrada automática → serviço na baia (carro sobe 0,14 m, rodas saem e voltam) → saída aberta → devolve o controle com bipe. Câmera baixa durante a parada. A classificação começa dentro da garagem e sai pelo pit lane.
+**Pit lane.** Faixa azul de entrada manual, limitador de 80 km/h de 170 m antes a 190 m depois da baia, placa PIT OPEN, borracha no chão. Garagens construídas com mecânicos, macacos dianteiro e traseiro, pistolas e pneus com cobertor. A parada segue os estados: na pista → entrada automática → serviço na baia → saída aberta → devolve o controle com bipe. Câmera baixa durante a parada. A classificação começa dentro da garagem e sai pelo pit lane.
 
-**Custo da parada.** Cerca de 22 s perdidos em relação a passar direto. Desgaste de peças aparece no painel (OLED/HUD).
+**Pit stop real (parado 2 a 3,5 s).** Cada parada é sorteada em `src/simulation/pitCrew.ts` (`rollPitStop`) com a ordem real: o carro para em cima do macaco dianteiro, a frente sobe (~0,1 s), o macaco traseiro entra e sobe (~0,25 s), as 4 pistolas soltam a porca, quem tira puxa o pneu velho, quem põe encaixa o novo, a pistola aperta, o mecânico levanta o braço (roda pronta); com as 4 prontas os macacos descem e acende a luz verde. Cada mecânico tem um clipe do Blender (`tools/blender/humans/clips.py`: `mech_gun`, `mech_tyre_off`, `mech_tyre_on`, `mech_jack`, `mech_stab`, `mech_signal`) tocado preso ao cronômetro da parada (`Human.scrub`), então o movimento sempre bate com o tempo real; o pneu velho sai nas mãos de quem tira e o novo vem nas mãos de quem põe; cada roda some do carro só enquanto está fora.
+
+- **Duração por equipe:** média pela força do carro (2,35 s a melhor, ~3,3 s a pior) + a fase da temporada. Cada dia varia um pouco (equipe afiada varia menos).
+- **Erros reais:** roda presa no cubo (+0,4 a 2,8 s, o mais comum), pistola falhando e trocada pela reserva (+1 a 2,6 s), porca espanada (+3 a 8 s, raro), macaco traseiro escorregando (+0,4 a 1 s). Equipe em má fase erra até ~3× mais. O engenheiro avisa na hora ("Roda traseira esquerda presa!").
+- **Troca de bico/asa dianteira:** +5 a 8 s (bico velho sai pela frente, o novo vem da garagem). Suspensão: +8 s. Eixo quebrado: carro reserva (24 s).
+- **Ao sair:** o painel mostra "PARADO x s · PNEUS y s".
+- **Combustível:** não tem reabastecimento (regra da F1 desde 2010).
+
+**Temporada (carreira).** Cada equipe tem a sua fase de pit stop (`CareerWorld.pitCrew`): depois de cada etapa a fase anda (volta devagar para a média da equipe, com sorte); parada com erro abala, parada abaixo da média dá confiança. Ano novo zera as paradas e guarda metade da fase. Todas as paradas contam: as da corrida jogada (jogador e rivais na pista) e as sorteadas nas categorias simuladas (1 a 2 por carro). O troféu **Pit Stop Mais Rápido** vai para a menor média do ano dessas paradas (só tempo de pneus, como na F1). A mesma média é desempate na tabela de equipes.
+
+**Custo da parada.** O carro fica parado só 2 a 3,5 s; o resto (cerca de 18 a 20 s) é atravessar o pit lane a 80 km/h, como na F1 real (perda total ~20 a 24 s). Desgaste de peças aparece no painel (OLED/HUD).
 
 **Estratégia.** Parada não é obrigatória. Antes de toda sessão o jogador escolhe o pneu (tela de pneus; na corrida já vem marcado o pneu do fim da classificação). Cada equipe rival escolhe na largada o pneu e a volta da parada (2, 3, 4 ou nenhuma) pela posição no grid e pelo seu perfil (undercut, padrão ou overcut); o piloto antecipa se o pneu vai passar de 86% de desgaste. O engenheiro anuncia o plano no grid e avisa na volta da parada ou quando o pneu cai. Tecla B (ou botão BOX) pede o box, também na classificação; apertar B de novo não cancela. Para desistir: tecla N ou botão CANCELAR.
 

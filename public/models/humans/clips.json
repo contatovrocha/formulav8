@@ -43,6 +43,30 @@
   "duration": 2.0,
   "loop": true
  },
+ "mech_gun": {
+  "duration": 2.0,
+  "loop": false
+ },
+ "mech_tyre_off": {
+  "duration": 2.2,
+  "loop": false
+ },
+ "mech_tyre_on": {
+  "duration": 2.0,
+  "loop": false
+ },
+ "mech_jack": {
+  "duration": 2.4,
+  "loop": false
+ },
+ "mech_stab": {
+  "duration": 4.0,
+  "loop": true
+ },
+ "mech_signal": {
+  "duration": 2.0,
+  "loop": false
+ },
  "idle": {
   "duration": 8.0,
   "loop": true
