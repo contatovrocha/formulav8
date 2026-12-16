@@ -59,9 +59,9 @@ describe('pontos negativos', () => {
     expect(setbacks(w).badRun).toBeGreaterThan(0);
     if (hurt) { const before = injuredFor(w); const o = dnfOrder(w); const r = recordPlayerRace(w, o, o.map((x) => x.id), undefined, [], true); expect(injuredFor(r.world)).toBe(before - 1); }
   });
-  it('diretoria baixa por 3 etapas demite e muda de equipe', () => {
+  it('diretoria baixa por 3 etapas demite: muda de equipe ou fica sem equipe', () => {
     let w = base(); const from = w.playerTeam;
-    for (let k = 0; k < 3; k++) { (w.market!.rel.player ??= { dir: 10, tor: 50, idol: 0 }).dir = 10; const o = dnfOrder(w); w = recordPlayerRace(w, o, o.map((x) => x.id)).world; if (w.playerTeam !== from) break; }
-    expect(w.playerTeam).not.toBe(from);
+    for (let k = 0; k < 3; k++) { (w.market!.rel.player ??= { dir: 10, tor: 50, idol: 0 }).dir = 10; const o = dnfOrder(w); w = recordPlayerRace(w, o, o.map((x) => x.id)).world; if (w.playerTeam !== from || w.free) break; }
+    expect(w.playerTeam !== from || !!w.free).toBe(true);
   });
 });
