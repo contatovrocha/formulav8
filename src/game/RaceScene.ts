@@ -19,7 +19,8 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { personaFor } from '../simulation/ai/persona';
 import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
 import { edgeSteer, facingTrack, straightCalm, trackGuard } from '../simulation/trackGuard';
-import { brakeZones, cornerSpeed, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
+import { brakeAssist } from '../simulation/brakeAssist';
+import { brakeZones, cornerSpeed, racingLine, speedProfile, DEFAULT_LINE, type LineParams } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
 import { loadCockpit, loadPhotoCockpit } from './cockpit';
@@ -100,6 +101,8 @@ export interface SessionConfig {
   opponents: Opponent[];
   setup: CarSetup;
   brakeArrows: boolean;
+  /** auxílio de frenagem (Ajustes): freia sozinho antes da curva quando o carro chega rápido demais */
+  brakeAssist?: boolean;
   playerCode: string;
   /** equipe do jogador (índice em TEAMS) e seu tempo médio de troca de pneus (s) */
   playerTeam?: number;
@@ -159,6 +162,8 @@ export interface Telemetry {
   radio: string | null;  // mensagem do engenheiro (legenda)
   slipstream: number;    // 0..1 no vácuo do carro da frente
   aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
+  /** auxílio de frenagem agindo agora (freando ou tirando o pé) */
+  assist?: boolean;
   /** pneus: composto e, por roda (FL, FR, RL, RR), °C, desgaste 0..1, quão longe da janela (−1 frio … +1 quente) e travada/patinando */
   tyres: { label: string; color: string; wheels: { t: number; wear: number; win: number; slide: boolean }[] };
   /** combustível (só na corrida): fração do tanque, modo de mistura, previsão no fim (fração; <0 não termina) e limp mode */
@@ -220,6 +225,8 @@ export class RaceScene {
   /** pista para a física dos rivais (linha de curvatura mínima) e perfis por carro */
   private readonly path: PathData;
   private readonly lineCurv: number[];
+  /** aderência e pressão do carro do jogador (acerto dele) para o auxílio de frenagem */
+  private readonly assistLine: LineParams;
   private readonly profiles = new Map<string, number[]>();
   private readonly player: FieldCar;
   private readonly bots: BotView[] = [];
@@ -322,6 +329,8 @@ export class RaceScene {
   private assistOff = 0;
   /** linha invisível da borda agindo agora (0..1), para conferência */
   guardOn = 0;
+  /** auxílio de frenagem agindo (0..1, para o HUD) */
+  assistOn = 0;
   private kerbGripPhase = 0;
   private contactCool = 0;
   /** Suspensão (mola + amortecedor) da carroceria: altura e rolagem extras vindas da zebra/batidas. */
@@ -460,6 +469,7 @@ export class RaceScene {
       this.track.startIndex, this.track.length, line, { halfWidth: HALF_WIDTH, kerbWidth: KERB_WIDTH, gravelFrom: GRAVEL_FROM, gravelTo: GRAVEL_TO });
     this.path.line = optimalLine(this.path);
     this.lineCurv = lineCurvature(this.path);
+    { const pc = setupCoefficients(this.session.setup ?? DEFAULT_SETUP); this.assistLine = { ...DEFAULT_LINE, mu: pc.mu, downforceK: pc.downforceK }; }
 
     this.car = new CarModel(opts.look, { tyre: (this.session.setup ?? DEFAULT_SETUP).tyre, perWheel: true });
     this.mirrors = new RearMirrors(this.car, mobile);
@@ -1429,6 +1439,19 @@ export class RaceScene {
       const n = this.n; const pi = (q.index - this.track.startIndex + n) % n;
       const along = ((this.along - this.track.samples[this.track.startIndex].dist) % this.track.length + this.track.length) % this.track.length;
       input = pilot.driveFor({ ...this.state }, pi, along, q.lateral, dt);
+    }
+    // auxílio de frenagem (Ajustes, simulation/brakeAssist.ts): chegando rápido demais na curva, tira o
+    // pé e freia sozinho o mínimo que precisa; o pé do piloto sempre pode frear mais
+    this.assistOn = 0;
+    if (!pilot && this.session.brakeAssist !== false && this.phase === 'racing' && !this.debugAutoDrive && this.assistOff <= 0
+      && this.airY <= 0.04 && this.facingTrack(this.state, q.sample.tan)) {
+      const n = this.n; const pi = (q.index - this.track.startIndex + n) % n;
+      const grip = (this.wet ? EVO26.surfaces.wetFactor : 1) * this.thermal.grip * this.damage.gripMul * this.damage.rearGripMul;
+      const a = brakeAssist(this.path.curv, this.path.step, pi, 0, Math.abs(this.state.speed), this.assistLine, grip, this.gravity);
+      if (a.brake > input.brake + 0.02 || a.throttleCap < input.throttle - 0.02) {
+        this.assistOn = Math.max(a.brake, a.throttleCap < input.throttle ? 0.3 : 0);
+        input = { ...input, brake: Math.max(input.brake, a.brake), throttle: Math.min(input.throttle, a.throttleCap) };
+      }
     }
     // freio tem prioridade sobre o acelerador (corte de torque): som, combustível e HUD seguem o mesmo
     if (input.brake > 0.05 && input.throttle > 0) input = { ...input, throttle: 0 };
@@ -3168,6 +3191,7 @@ export class RaceScene {
         radio: this.simTime < this.radioUntil ? this.radioText : null,
         slipstream: this.slip,
         aero: this.aeroOpen,
+        assist: this.assistOn > 0.05,
         tyres: {
           label: this.tyres.spec.label, color: this.tyres.spec.color,
           wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
