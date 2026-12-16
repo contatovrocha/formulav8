@@ -259,6 +259,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       )}
       {tel?.pit?.msg && !inIntro && <div className={`pit-msg${tel.pit.msg.startsWith('CONTROLE ATIVO') ? ' go' : tel.pit.msg.startsWith('PREPARE') ? ' warn' : ''}`}>{tel.pit.msg}{tel.pit.service !== null && <em>{tel.pit.service.toFixed(1)} s</em>}</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
+      {tel?.assist && !inIntro && <div className="assist-tag">AUXÍLIO DE FREIO</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
       {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}

@@ -339,7 +339,7 @@ export default function App() {
 
   const session: SessionConfig = {
     kind, layout: event.layout, night, wet, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
-    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'), playerTeam: TEAMS.findIndex((x) => x.id === teamObj.id), playerPitTime: mode === 'champ' && world ? teamPitAvg(world, world.playerCat, world.playerTeam) : 2.4 + 0.9 * Math.min(1, teamObj.gap / 4.1),
+    setup, brakeArrows: settings.brakeArrows, brakeAssist: settings.brakeAssist, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'), playerTeam: TEAMS.findIndex((x) => x.id === teamObj.id), playerPitTime: mode === 'champ' && world ? teamPitAvg(world, world.playerCat, world.playerTeam) : 2.4 + 0.9 * Math.min(1, teamObj.gap / 4.1),
   };
 
   const introCard: IntroCard | null = kind === 'race' ? {

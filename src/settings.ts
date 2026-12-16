@@ -8,6 +8,7 @@ export interface Settings {
   volume: number; // 0..1
   difficulty: Difficulty;
   brakeArrows: boolean;
+  brakeAssist: boolean; // auxílio de frenagem: freia sozinho antes da curva quando chega rápido demais
   vibration: boolean; // vibração do celular em zebra e batidas
   gravity: number;    // m/s² (Terra 9,81; muda a carga nos pneus, a aderência e as subidas)
 }
@@ -29,7 +30,7 @@ function detectQuality(): Quality {
 const QUALITY_VERSION = 2; // sobe quando a detecção muda: refaz a escolha salva
 
 export function loadSettings(): Settings {
-  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true, vibration: true, gravity: 9.81 };
+  const base: Settings = { quality: detectQuality(), sound: true, volume: 1, difficulty: 'medio', brakeArrows: true, brakeAssist: true, vibration: true, gravity: 9.81 };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
