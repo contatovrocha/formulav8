@@ -9,8 +9,9 @@
  */
 import * as THREE from 'three';
 import { PIT, boxS } from '../simulation/pitLane';
+import type { PitStopPlan } from '../simulation/pitCrew';
 import { mergeStaticByMaterial } from './drawCalls';
-import { makeHuman, humansReady, seedOf, type Human, type HumanClip } from './humans';
+import { makeHuman, humansReady, seedOf, type Human } from './humans';
 import { GARAGE_DEPTH, GARAGE_HEIGHT } from './Track';
 
 export interface PitTeam { name: string; color: string; accent: string }
@@ -155,8 +156,29 @@ function tyreProp(rubber: THREE.Material, band: THREE.Material, blanket: THREE.M
 const BAND: Record<string, number> = { soft: 0xe8222a, mid: 0xf3c613, hard: 0xf2f2ee, inter: 0x1fae55, wet: 0x1f6fe0 };
 
 /**
- * Uma baia: equipe (humanos), macacos, pistolas e pneus. `service(t, T)` anima a parada (t de 0 a T);
- * `lift` é quanto o carro está levantado pelos macacos.
+ * Mapa linear por trechos: `t` (cronômetro da parada) → tempo do clipe. `at` e `clip` têm os mesmos
+ * marcos (ver os comentários de cada clipe em tools/blender/humans/clips.py).
+ */
+function track(t: number, at: number[], clip: number[]): number {
+  if (t <= at[0]) return clip[0];
+  for (let i = 1; i < at.length; i++) {
+    if (t <= at[i]) { const u = (t - at[i - 1]) / Math.max(1e-4, at[i] - at[i - 1]); return clip[i - 1] + (clip[i] - clip[i - 1]) * u; }
+  }
+  return clip[clip.length - 1];
+}
+/** marcos dos clipes (s do clipe) */
+const GUN = [0, 0.30, 0.50, 0.62, 0.90, 1.00, 1.25, 1.40, 2.0];
+const OFF = [0, 0.30, 0.70, 1.20, 1.60, 2.2];
+const ON = [0, 0.30, 0.60, 0.80, 1.20, 2.0];
+const JACK = [0, 0.25, 1.40, 1.55, 1.95, 2.4];
+const SIGNAL = [0, 1.30, 1.60, 2.0];
+
+/**
+ * Uma baia: equipe (humanos), macacos, pistolas e pneus. A parada segue o roteiro sorteado em
+ * pitCrew.ts (rollPitStop): cada mecânico toca o seu clipe do Blender preso ao cronômetro, então a
+ * troca dura o tempo real da equipe (2–3,5 s), com roda presa, pistola falhando e troca de bico
+ * quando acontecem. Pneus passam de mão em mão: o velho sai nas mãos de quem tira, o novo vem nas
+ * mãos de quem põe.
  */
 export class PitBox {
   readonly group = new THREE.Group();
@@ -165,18 +187,21 @@ export class PitBox {
   private readonly jackR = new THREE.Group();
   private readonly oldT: THREE.Group[] = [];
   private readonly newT: THREE.Group[] = [];
+  private readonly guns: THREE.Mesh[] = [];
   private readonly nose: THREE.Mesh;
+  private readonly oldNose: THREE.Mesh;
   private readonly bandMat = new THREE.MeshStandardMaterial({ color: 0xf3c613, roughness: 0.5 });
   private state: 'ready' | 'service' | 'done' = 'ready';
   private doneT = 0;
+  private plan: PitStopPlan | null = null;
   lift = 0;
   /** carro desta equipe parado aqui (para o RaceScene levantar o carro certo) */
   busy = false;
   /** quem está na baia agora (carro do jogador ou rival), para aplicar `lift` no carro certo */
   owner: unknown = null;
-  /** pneus fora do carro (entre a saída do velho e a entrada do novo): o carro esconde as rodas */
-  wheelOff = false;
-  private T = 3;
+  /** rodas fora do carro agora (0 = diant. esq., 1 = diant. dir., 2 = tras. esq., 3 = tras. dir.) */
+  readonly wheelsOff = [false, false, false, false];
+  get wheelOff(): boolean { return this.wheelsOff.some(Boolean); }
 
   constructor(readonly team: number, look: PitTeam, full: boolean, withHumans: boolean) {
     this.group.position.set(PIT.box, 0, boxS(team));
@@ -185,7 +210,7 @@ export class PitBox {
     const gold = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.4, metalness: 0.5 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.85 });
     const blanket = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.95 });
-    // macaco dianteiro: base com berço que encaixa sob o bico e cabo longo até o mecânico da frente
+    // macaco: base com berço que encaixa sob o bico (ou atrás do difusor) e cabo longo até o mecânico
     const mkJack = (grp: THREE.Group, len: number) => {
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.35), dark); base.position.y = 0.05; grp.add(base);
       const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.18), gold); cradle.name = 'cradle'; cradle.position.y = 0.16; grp.add(cradle);
@@ -198,19 +223,21 @@ export class PitBox {
     };
     mkJack(this.jackF, 1.55); this.jackF.position.set(0, 0, 3.05); this.group.add(this.jackF);
     mkJack(this.jackR, 1.45); this.jackR.position.set(2.4, 0, -3.6); this.jackR.rotation.y = Math.PI; this.group.add(this.jackR);
-    // pistolas pneumáticas com mangueira subindo até o pórtico
-    const gunGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.34, 10); gunGeo.rotateZ(Math.PI / 2);
+    // pistolas pneumáticas (vão para a mão de quem aperta a porca) com mangueira até o pórtico
+    const gunGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.32, 10); gunGeo.rotateZ(Math.PI / 2);
     const hoseGeo = new THREE.CylinderGeometry(0.02, 0.02, 4.9, 6);
     WHEELS.forEach(([wx, wz]) => {
       const sx = Math.sign(wx);
-      const gun = new THREE.Mesh(gunGeo, dark); gun.position.set(sx * 1.2, 0.36, wz); gun.castShadow = true; this.group.add(gun);
+      const gun = new THREE.Mesh(gunGeo, dark); gun.position.set(sx * 1.2, 0.36, wz); gun.castShadow = true; this.group.add(gun); this.guns.push(gun);
       const hose = new THREE.Mesh(hoseGeo, rubber); hose.position.set(sx * 1.3, 2.8, wz + 0.15); hose.rotation.z = sx * 0.05; this.group.add(hose);
       // pneu velho (aparece quando sai da roda) e jogo novo com cobertor, ao lado do mecânico
       const o = tyreProp(rubber, this.bandMat, null); o.visible = false; this.group.add(o); this.oldT.push(o);
       const nw = tyreProp(rubber, this.bandMat, blanket); nw.position.set(sx * 2.0, 0.36, wz - 0.85); this.group.add(nw); this.newT.push(nw);
     });
-    // bico reserva (só aparece se a parada inclui troca de bico)
-    this.nose = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 0.9), teamMat); this.nose.visible = false; this.nose.castShadow = true; this.group.add(this.nose);
+    // bico novo (vem da garagem) e o velho (sai pela frente) na troca de asa dianteira
+    const noseGeo = new THREE.BoxGeometry(1.7, 0.12, 0.9);
+    this.nose = new THREE.Mesh(noseGeo, teamMat); this.nose.visible = false; this.nose.castShadow = true; this.group.add(this.nose);
+    this.oldNose = new THREE.Mesh(noseGeo, teamMat); this.oldNose.visible = false; this.oldNose.castShadow = true; this.group.add(this.oldNose);
     if (withHumans && humansReady()) this.makeCrew(look, full);
   }
 
@@ -225,13 +252,13 @@ export class PitBox {
       this.group.add(h.group);
       this.crew.push({ h, role, wheel, ready: new THREE.Vector3(ready[0], 0, ready[1]), work: new THREE.Vector3(work[0], 0, work[1]), ry });
     };
+    const wheelAim = (x: number, z: number, wx: number, wz: number) => Math.atan2(wx - x, wz - z);
     WHEELS.forEach(([wx, wz], i) => {
       const sx = Math.sign(wx); const face = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
-      // pistola (ajoelhado na roda), quem tira o pneu velho e quem põe o novo
-      add('gun', i, [sx * 1.65, wz], [sx * 1.45, wz], face);
-      // em prontidão colados ao carro: do lado da fast lane ninguém passa de 2,05 m (a faixa de passagem fica livre)
-      add('on', i, [sx * 2.05, wz - 0.85], [sx * 1.6, wz - 0.75], face);
-      if (full) add('off', i, [sx * 2.05, wz + 0.85], [sx * 1.6, wz + 0.8], face);
+      // pistola de frente para a porca; quem tira (à frente da roda) e quem põe (atrás) virados para o cubo
+      add('gun', i, [sx * 1.65, wz], [sx * 1.42, wz], face);
+      add('on', i, [sx * 2.05, wz - 0.85], [sx * 1.75, wz - 0.62], wheelAim(sx * 1.75, wz - 0.62, wx * 1.1, wz) + Math.PI);
+      if (full) add('off', i, [sx * 2.05, wz + 0.85], [sx * 1.75, wz + 0.62], wheelAim(sx * 1.75, wz + 0.62, wx * 1.1, wz) + Math.PI);
     });
     add('jackF', 0, [0, 4.75], [0, 4.75], Math.PI);
     add('jackR', 0, [2.4, -5.1], [0, -5.1], 0);
@@ -240,78 +267,130 @@ export class PitBox {
       add('stab', 1, [-1.75, 0.1], [-1.35, 0.1], Math.PI / 2);
       add('chief', 0, [3.3, 3.6], [3.3, 3.6], -Math.PI / 2 - 0.5);
     }
+    // a pistola vai para a mão direita de quem aperta (segue o clipe do Blender)
+    for (const m of this.crew) {
+      if (m.role !== 'gun' || !m.h.has('mech_gun')) continue;
+      const hand = m.h.bone('hand_r'); const gun = this.guns[m.wheel];
+      if (!hand || !gun) continue;
+      hand.updateWorldMatrix(true, false);
+      const s = new THREE.Vector3(); hand.getWorldScale(s);
+      gun.position.set(0, 0.09 / s.y, 0.02 / s.z); gun.rotation.set(0, 0, 0); gun.scale.set(1 / s.x, 1 / s.y, 1 / s.z);
+      hand.add(gun);
+    }
   }
 
   get humans(): number { return this.crew.length; }
 
-  /** Começo da parada: composto novo, troca de bico ou não, duração total. */
-  begin(compound: string, nose: boolean, T: number, owner: unknown, carWorld?: THREE.Vector3): void {
-    this.state = 'service'; this.busy = true; this.owner = owner; this.T = Math.max(1.8, T);
+  /** Começo da parada: composto novo e o roteiro sorteado (pitCrew.rollPitStop). */
+  begin(compound: string, plan: PitStopPlan, owner: unknown, carWorld?: THREE.Vector3): void {
+    this.state = 'service'; this.busy = true; this.owner = owner; this.plan = plan;
     // a baia acompanha onde o carro realmente parou (o piloto para a ~1 m da marca)
     if (carWorld && this.group.parent) {
       const l = this.group.parent.worldToLocal(carWorld.clone());
       this.group.position.set(THREE.MathUtils.clamp(l.x, PIT.box - 1, PIT.box + 1), 0, THREE.MathUtils.clamp(l.z, boxS(this.team) - 2, boxS(this.team) + 2));
     }
     this.bandMat.color.setHex(BAND[compound] ?? 0xf3c613);
-    this.nose.visible = nose; this.nose.position.set(3.2, 0.9, 3.0);
+    this.nose.visible = !!plan.nose; this.nose.position.set(3.2, 0.9, 3.0);
+    this.oldNose.visible = false;
+    this.jackF.position.x = 0;
     for (const m of this.crew) {
-      const clip: HumanClip = m.role === 'gun' || m.role === 'on' || m.role === 'off' || m.role === 'stab' ? 'mech_kneel' : 'mech_idle';
-      m.h.play(clip, { fade: 0.15 });
+      m.h.group.position.copy(m.work); m.h.group.rotation.y = m.ry;
+      if (m.role === 'stab') m.h.play('mech_stab', { fade: 0.12 });
+      else if (m.role === 'chief' && !m.h.has('mech_signal')) m.h.play('mech_idle', { fade: 0.2 });
+      else if (!m.h.has('mech_gun')) m.h.play(m.role === 'jackF' || m.role === 'jackR' ? 'mech_idle' : 'mech_kneel', { fade: 0.12 });
     }
     this.newT.forEach((t) => { const b = t.getObjectByName('blanket'); if (b) b.visible = false; });
+    this.service(0);
   }
 
   /** Quadro da parada pelo tempo que falta (cronômetro da simulação). */
-  progress(remaining: number): void { this.service(this.T - remaining, this.T); }
+  progress(remaining: number): void { if (this.plan) this.service(Math.max(0, this.plan.total - remaining)); }
 
-  /** Quadro da parada: t = tempo desde o começo, T = duração total (pistolas + reparo). */
-  service(t: number, T: number): void {
-    if (this.state !== 'service') return;
-    const up = smooth(t / 0.35), down = smooth((T - t) / 0.35);
+  private static readonly hl = new THREE.Vector3();
+  private static readonly hr = new THREE.Vector3();
+  /** Ponto entre as duas mãos de um mecânico, no referencial da baia (onde o pneu está). */
+  private handsMid(m: Member, out: THREE.Vector3): THREE.Vector3 | null {
+    const l = m.h.bone('hand_l'), r = m.h.bone('hand_r');
+    if (!l || !r) return null;
+    m.h.group.updateMatrixWorld(true);
+    l.getWorldPosition(PitBox.hl); r.getWorldPosition(PitBox.hr);
+    out.addVectors(PitBox.hl, PitBox.hr).multiplyScalar(0.5);
+    return this.group.worldToLocal(out);
+  }
+
+  /** Quadro da parada: t = tempo desde que o carro parou (também continua um pouco depois da saída). */
+  private service(t: number): void {
+    const P = this.plan; if (!P) return;
+    // macacos: a frente sobe sobre o macaco já encaixado, o de trás entra e sobe; descem juntos no fim
+    const up = smooth(t / Math.max(0.08, P.rearUp)), down = 1 - smooth((t - P.jackDown) / 0.2);
     this.lift = LIFT * Math.min(up, down);
-    // macaco traseiro entra atrás do carro já parado; os dois cabos descem para levantar
-    this.jackR.position.x = 2.4 * (1 - smooth(t / 0.25));
+    this.jackR.position.x = 2.4 * (1 - smooth(t / Math.max(0.05, P.rearIn + 0.12)));
     for (const j of [this.jackF, this.jackR]) {
       const h = j.getObjectByName('handle')!; const c = j.getObjectByName('cradle')!;
       h.rotation.x = -(0.55 - 0.45 * (this.lift / LIFT)); // o mecânico puxa o cabo para baixo e o berço sobe
       c.position.y = 0.16 + this.lift;
     }
-    // pneus: o velho sai (0,35–0,9 s), o novo entra (0,8–1,6 s); tempos esticam junto com T
-    const k = Math.max(1, (T - 0.6) / 1.9);
-    const tOff = (t - 0.35) / (0.55 * k), tOn = (t - 0.8 * k) / (0.8 * k);
-    this.wheelOff = tOff > 0 && tOn < 1;
+    if (t > P.go + 0.2) this.jackF.position.x = 2.3 * smooth((t - P.go - 0.2) / 0.4); // macaco da frente sai do caminho
+    const hasClips = this.crew.length > 0 && this.crew[0].h.has('mech_gun');
     WHEELS.forEach(([wx, wz], i) => {
-      const sx = Math.sign(wx);
-      const o = this.oldT[i];
-      o.visible = tOff > 0;
-      const a = smooth(tOff);
-      o.position.set(sx * (0.8 + 1.0 * a), 0.36 + this.lift * (1 - a), wz + 0.8 * a);
-      const nw = this.newT[i]; const b = smooth(tOn);
-      nw.visible = tOn < 1;
-      nw.position.set(sx * (2.0 - 1.2 * b), 0.36 + this.lift * b, wz - 0.85 * (1 - b));
+      const w = P.wheels[i]; const sx = Math.sign(wx);
+      this.wheelsOff[i] = t >= w.nutOff + 0.02 && t < w.on && t < P.go;
+      const o = this.oldT[i], nw = this.newT[i];
+      const offM = hasClips ? this.crew.find((m) => m.role === 'off' && m.wheel === i) : undefined;
+      const onM = hasClips ? this.crew.find((m) => m.role === 'on' && m.wheel === i) : undefined;
+      // pneu velho: sai do cubo nas mãos de quem tira; depois fica no chão atrás dele
+      o.visible = t >= w.nutOff + 0.02;
+      const a = smooth((t - w.nutOff) / Math.max(0.05, w.off - w.nutOff));
+      if (offM && t < w.off + 1.6) { if (this.handsMid(offM, o.position)) o.position.y = Math.max(0.36, o.position.y - 0.05); }
+      else if (t < w.off + 1.6) o.position.set(sx * (0.8 + 1.0 * a), 0.36 + this.lift * (1 - a), wz + 0.8 * a);
+      else o.position.y = 0.36;
+      // pneu novo: nas mãos de quem põe até encaixar; encaixado, a roda do carro aparece de novo
+      nw.visible = t < w.on;
+      const b = smooth((t - (w.off - 0.3)) / Math.max(0.05, w.on - (w.off - 0.3)));
+      if (onM && nw.visible) { if (this.handsMid(onM, nw.position)) nw.position.y = Math.max(0.36, nw.position.y - 0.05); }
+      else if (nw.visible) nw.position.set(sx * (2.0 - 1.2 * b), 0.36 + this.lift * b, wz - 0.85 * (1 - b));
+      // sem clipe (modelo antigo/celular sem equipe), a pistola só encosta e volta
+      if (!hasClips) this.guns[i].position.x = sx * (1.2 - 0.25 * (t > w.gunOn && t < w.done ? 1 : 0));
     });
-    // gente: troca de lugar para a posição de trabalho
-    for (const m of this.crew) m.h.group.position.lerpVectors(m.ready, m.work, smooth(t / 0.3));
-    if (this.nose.visible) {
-      const c = smooth((t - 0.6) / Math.max(1, T - 2));
-      this.nose.position.set(3.2 * (1 - c), 0.9 - 0.65 * c, 3.0 - 0.4 * c);
-      if (c >= 1) this.nose.visible = false;
+    // gente: cada um no seu clipe, preso ao cronômetro
+    for (const m of this.crew) {
+      if (!hasClips) continue;
+      const w = P.wheels[m.wheel] ?? P.wheels[0];
+      switch (m.role) {
+        case 'gun': m.h.scrub('mech_gun', track(t, [0, w.gunOn, w.nutOff, w.nutOff + 0.12, w.on - 0.1, w.on, w.nutOn, w.done, w.done + 0.6], GUN)); break;
+        case 'off': m.h.scrub('mech_tyre_off', track(t, [0, Math.max(0.02, w.nutOff - 0.05), w.off, w.off + 0.5, w.off + 0.9, w.off + 1.5], OFF)); break;
+        case 'on': m.h.scrub('mech_tyre_on', track(t, [0, Math.max(0.03, w.off - 0.2), w.on, w.on + 0.15, w.on + 0.6, w.on + 1.4], ON)); break;
+        case 'jackF': m.h.scrub('mech_jack', track(t, [0, P.frontUp, P.jackDown, P.go, P.go + 0.4, P.go + 0.85], JACK)); break;
+        case 'jackR': m.h.scrub('mech_jack', track(t, [0, P.rearUp, P.jackDown, P.go, P.go + 0.4, P.go + 0.85], JACK)); break;
+        case 'chief': m.h.scrub('mech_signal', track(t, [0, P.go - 0.1, P.go + 0.25, P.go + 0.7], SIGNAL)); break;
+        default: break;
+      }
+    }
+    // troca de bico: o velho sai para a frente, o novo vem da garagem e encaixa
+    if (P.nose) {
+      const len = P.nose.end - P.nose.start;
+      const out = smooth((t - P.nose.start) / (len * 0.35));
+      const inn = smooth((t - P.nose.start - len * 0.45) / (len * 0.45));
+      this.oldNose.visible = t > P.nose.start && out < 1;
+      this.oldNose.position.set(-0.2 - 3.0 * out, 0.25 + 0.4 * Math.sin(out * Math.PI), 2.9 + 0.6 * out);
+      this.nose.visible = inn < 1;
+      this.nose.position.set(3.2 * (1 - inn), 0.9 - 0.65 * inn, 3.0 - 0.4 * inn);
     }
   }
 
-  /** Carro liberado: macacos embaixo, equipe de pé, pneus velhos no chão. */
+  /** Carro liberado: a equipe termina o movimento (passo para o lado, pneus no chão) e depois volta. */
   release(): void {
     if (this.state !== 'service') return;
-    this.state = 'done'; this.doneT = 0; this.lift = 0; this.wheelOff = false; this.owner = null;
-    this.jackR.position.x = 0;
-    // o macaco da frente sai da frente do carro (o carro arranca por cima da marca)
-    this.jackF.position.x = 2.3;
-    for (const j of [this.jackF, this.jackR]) { j.getObjectByName('handle')!.rotation.x = -0.55; j.getObjectByName('cradle')!.position.y = 0.16; }
-    for (const m of this.crew) {
-      if (m.role === 'jackF') m.h.group.position.set(2.7, 0, 4.75);
-      m.h.play(m.role === 'chief' ? 'mech_clap' : 'mech_idle', { fade: 0.3 });
+    this.state = 'done'; this.doneT = 0; this.lift = 0; this.wheelsOff.fill(false); this.owner = null;
+    const hasClips = this.crew.length > 0 && this.crew[0].h.has('mech_gun');
+    if (!hasClips) {
+      this.jackR.position.x = 0; this.jackF.position.x = 2.3;
+      for (const m of this.crew) {
+        if (m.role === 'jackF') m.h.group.position.set(2.7, 0, 4.75);
+        m.h.play(m.role === 'chief' ? 'mech_clap' : 'mech_idle', { fade: 0.3 });
+      }
     }
-    WHEELS.forEach((_, i) => { this.newT[i].visible = false; this.oldT[i].position.y = 0.36; });
+    WHEELS.forEach((_, i) => { this.newT[i].visible = false; });
   }
 
   private static readonly tmp = new THREE.Vector3();
@@ -323,9 +402,12 @@ export class PitBox {
   update(dt: number, camPos: THREE.Vector3, frustum?: THREE.Frustum): void {
     if (this.state === 'done') {
       this.doneT += dt;
+      // os clipes continuam ~1,5 s depois da luz verde (macaco sai do caminho, pneus vão para o chão)
+      if (this.plan && this.doneT < 1.6) this.service(this.plan.go + this.doneT);
+      else if (this.doneT < 1.7) for (const m of this.crew) m.h.play(m.role === 'chief' ? 'mech_clap' : 'mech_idle', { fade: 0.4 });
       // volta à formação de espera com pneus novos (com cobertor) para a próxima parada
       if (this.doneT > 6) {
-        this.state = 'ready'; this.busy = false;
+        this.state = 'ready'; this.busy = false; this.plan = null;
         this.jackR.position.x = 2.4;
         for (const m of this.crew) { m.h.group.position.copy(m.ready); m.h.play('mech_idle', { fade: 0.3 }); }
         WHEELS.forEach(([wx, wz], i) => {
@@ -333,7 +415,7 @@ export class PitBox {
           const nw = this.newT[i]; nw.visible = true; nw.position.set(sx * 2.0, 0.36, wz - 0.85);
           const b = nw.getObjectByName('blanket'); if (b) b.visible = true;
         });
-        this.jackF.position.x = 0;
+        this.jackF.position.x = 0; this.oldNose.visible = false; this.nose.visible = false;
         for (const j of [this.jackF, this.jackR]) { j.getObjectByName('handle')!.rotation.x = -0.55; j.getObjectByName('cradle')!.position.y = 0.16; }
       }
     }
@@ -348,7 +430,7 @@ export class PitBox {
     if (sh !== this.shadows) { this.shadows = sh; this.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.cs !== false) { if (o.userData.cs === undefined) o.userData.cs = o.castShadow; o.castShadow = sh && o.userData.cs; } }); }
     if (!this.crew.length) return;
     // desempenho: os corpos animados não têm recorte próprio (frustumCulled = false), então a baia
-    // inteira some fora do campo de visão ou além de 55 m; longe anima a meio ritmo
+    // inteira some fora do campo de visão ou além de 55 m; longe anima a meio ritmo (menos durante a parada)
     const p = this.group.getWorldPosition(PitBox.tmp);
     const d2 = p.distanceToSquared(camPos);
     PitBox.sphere.center.copy(p); PitBox.sphere.center.y += 1;
@@ -356,7 +438,7 @@ export class PitBox {
     if (vis !== this.crewVis) { this.crewVis = vis; for (const m of this.crew) m.h.group.visible = vis; }
     if (!vis) return;
     this.animT += dt;
-    const far = d2 > 22 * 22;
+    const far = d2 > 22 * 22 && this.state === 'ready';
     if (far && this.animT < 1 / 30) return;
     const step = this.animT; this.animT = 0;
     for (const m of this.crew) {

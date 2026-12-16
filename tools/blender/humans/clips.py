@@ -339,6 +339,117 @@ def mech_clap(seed=14):
     return keys, 2.0, [breathing(0.3)], True
 
 
+# ------------------------------------------------------------------ pit stop (coreografia real)
+# Clipes "de trilho": o jogo toca cada um parado (timeScale 0) e posiciona o tempo pelo cronômetro da
+# parada (pitCrew.ts), então cada marco do clipe cai no instante certo de cada parada, rápida ou lenta.
+# Marcos (s do clipe) anotados em cada função; o mapa do jogo fica em src/game/pitBoxes.ts (TRACKS).
+def D(*ds, **kw):
+    out = {}
+    for d in ds:
+        out.update(d)
+    out.update(kw)
+    return out
+
+
+KNEEL = D(pelvis=(0.0, 0.02, -0.48), prot=(16.0, 0.0, 0.0), spine=(12.0, 0.0, 0.0),
+             foot_l=(0.14, -0.30, 0.075), foot_r=(-0.12, 0.42, 0.10), fpitch_r=60.0, toe_r=-50.0,
+             knee_l=(0.2, -1.0, 0.4), knee_r=(-0.1, -1.0, -0.6))
+STAND_FEET = D(pelvis=(0.0, 0.0, 0.0), prot=(0.0, 0.0, 0.0), spine=(0.0, 0.0, 0.0),
+                  foot_l=(0.13, 0.0, 0.075), foot_r=(-0.13, 0.0, 0.075), fpitch_r=0.0, toe_r=0.0,
+                  knee_l=(0.15, -1.0, 0.0), knee_r=(-0.15, -1.0, 0.0))
+GUN_R = D(fing_r=(0.0, -1.0, 0.0), palm_r=(1.0, 0.0, 0.0), curl_r=0.95, thumb_r=0.8, elbow_r=(-1.0, 0.4, -1.0))
+SUP_L = D(fing_l=(0.0, -1.0, 0.2), palm_l=(-1.0, 0.0, 0.0), curl_l=0.8, thumb_l=0.6, elbow_l=(1.0, 0.4, -1.0))
+
+
+def mech_gun(seed=15):
+    """Pistola: 0 prontidão · 0,30 encaixa na porca · 0,30–0,50 solta (tranco da pistola) · 0,62 recua
+    · 1,00 encaixa de novo · 1,00–1,25 aperta · 1,40 braço esquerdo para cima (roda pronta) · 2,0 fim."""
+    on = D(KNEEL, GUN_R, SUP_L, hand_r=(-0.02, -0.50, 0.50), hand_l=(0.08, -0.44, 0.53), head=(16.0, 0.0, 0.0))
+    buzz = lambda d: D(on, hand_r=(-0.02 + d, -0.49, 0.50 + d), spine=(12.0, d * 60, 0.0))
+    back = D(on, hand_r=(-0.10, -0.30, 0.62), hand_l=(0.12, -0.36, 0.58), spine=(8.0, 0.0, 0.0), head=(10.0, 0.0, -6.0))
+    up = D(on, hand_l=(0.20, -0.12, 1.50), fing_l=(0.0, 0.0, 1.0), palm_l=(0.0, -1.0, 0.0), elbow_l=(1.0, 0.0, 0.0), curl_l=0.05, thumb_l=0.0,
+              hand_r=(-0.08, -0.40, 0.56), spine=(4.0, 0.0, 0.0), head=(-4.0, 0.0, 10.0))
+    keys = [
+        (0.0, D(KNEEL, GUN_R, SUP_L, hand_r=(-0.06, -0.40, 0.62), hand_l=(0.10, -0.38, 0.60), head=(10.0, 0.0, 0.0))),
+        (0.30, on), (0.35, buzz(0.012)), (0.40, buzz(-0.01)), (0.45, buzz(0.012)), (0.50, on),
+        (0.62, back), (0.90, back),
+        (1.00, on), (1.06, buzz(0.012)), (1.12, buzz(-0.01)), (1.18, buzz(0.012)), (1.25, on),
+        (1.40, up), (1.75, D(up, head=(-6.0, 0.0, 22.0))), (2.0, up),
+    ]
+    return keys, 2.0, [breathing(0.4, 0.5)], False
+
+
+def mech_tyre_off(seed=16):
+    """Tira o pneu: 0 prontidão · 0,30 mãos no pneu · 0,70 pneu fora (puxa) · 1,20 de pé com o pneu
+    · 1,60 recuou com ele · 2,2 fim. Mãos a ±0,30 m (lados do pneu)."""
+    grip = D(fing_l=(0.0, -0.6, 0.6), fing_r=(0.0, -0.6, 0.6), palm_l=(-1.0, 0.0, 0.0), palm_r=(1.0, 0.0, 0.0),
+                curl_l=0.85, curl_r=0.85, thumb_l=0.5, thumb_r=0.5, elbow_l=(1.0, 0.6, -0.6), elbow_r=(-1.0, 0.6, -0.6))
+    keys = [
+        (0.0, D(KNEEL, grip, hand_l=(0.30, -0.36, 0.60), hand_r=(-0.30, -0.36, 0.60), curl_l=0.3, curl_r=0.3, head=(12.0, 0.0, 0.0))),
+        (0.30, D(KNEEL, grip, hand_l=(0.30, -0.52, 0.52), hand_r=(-0.30, -0.52, 0.52), spine=(18.0, 0.0, 0.0), head=(16.0, 0.0, 0.0))),
+        (0.70, D(KNEEL, grip, hand_l=(0.30, -0.20, 0.52), hand_r=(-0.30, -0.20, 0.52), pelvis=(0.0, 0.10, -0.46), spine=(2.0, 0.0, 0.0), head=(8.0, 0.0, 0.0))),
+        (1.20, D(STAND_FEET, grip, hand_l=(0.30, -0.26, 0.82), hand_r=(-0.30, -0.26, 0.82), foot_r=(-0.13, 0.20, 0.075), spine=(6.0, 0.0, 0.0), head=(6.0, 0.0, 0.0))),
+        (1.60, D(STAND_FEET, grip, root=(0.0, 0.40, 0.0), hand_l=(0.30, -0.24, 0.80), hand_r=(-0.30, -0.24, 0.80), head=(4.0, 0.0, 0.0))),
+        (2.2, D(STAND_FEET, grip, root=(0.0, 0.45, 0.0), hand_l=(0.30, -0.24, 0.80), hand_r=(-0.30, -0.24, 0.80), head=(2.0, 0.0, 10.0))),
+    ]
+    return keys, 2.2, [breathing(0.4, 0.6)], False
+
+
+def mech_tyre_on(seed=17):
+    """Põe o pneu novo: 0 de pé segurando · 0,30 agacha e avança · 0,60 encaixou no cubo · 0,80 solta
+    · 1,20 recua de pé · 2,0 fim."""
+    grip = D(fing_l=(0.0, -0.6, 0.6), fing_r=(0.0, -0.6, 0.6), palm_l=(-1.0, 0.0, 0.0), palm_r=(1.0, 0.0, 0.0),
+                curl_l=0.85, curl_r=0.85, thumb_l=0.5, thumb_r=0.5, elbow_l=(1.0, 0.6, -0.6), elbow_r=(-1.0, 0.6, -0.6))
+    keys = [
+        (0.0, D(STAND_FEET, grip, hand_l=(0.30, -0.26, 0.80), hand_r=(-0.30, -0.26, 0.80), head=(10.0, 0.0, 0.0))),
+        (0.30, D(KNEEL, grip, root=(0.0, -0.12, 0.0), hand_l=(0.30, -0.36, 0.56), hand_r=(-0.30, -0.36, 0.56), head=(14.0, 0.0, 0.0))),
+        (0.60, D(KNEEL, grip, root=(0.0, -0.12, 0.0), hand_l=(0.30, -0.56, 0.52), hand_r=(-0.30, -0.56, 0.52), spine=(20.0, 0.0, 0.0), head=(16.0, 0.0, 0.0))),
+        (0.80, D(KNEEL, grip, root=(0.0, -0.12, 0.0), hand_l=(0.28, -0.40, 0.58), hand_r=(-0.28, -0.40, 0.58), curl_l=0.2, curl_r=0.2, spine=(10.0, 0.0, 0.0))),
+        (1.20, D(STAND_FEET, REST_ARMS, root=(0.0, 0.10, 0.0), head=(4.0, 0.0, -8.0))),
+        (2.0, D(STAND_FEET, REST_ARMS, root=(0.0, 0.10, 0.0), head=(0.0, 0.0, 6.0))),
+    ]
+    return keys, 2.0, [breathing(0.4, 0.6)], False
+
+
+def mech_jack(seed=18):
+    """Macaco: 0 segurando o cabo · 0,25 puxou para baixo (carro em cima) · 1,40 segura · 1,55 solta (carro
+    desce) · 1,95 deu um passo para o lado (o carro passa) · 2,4 fim."""
+    hold = D(fing_l=(0.0, -1.0, 0.0), fing_r=(0.0, -1.0, 0.0), palm_l=(0.0, 0.0, -1.0), palm_r=(0.0, 0.0, -1.0),
+                curl_l=0.9, curl_r=0.9, thumb_l=0.7, thumb_r=0.7, elbow_l=(1.0, 0.8, -0.3), elbow_r=(-1.0, 0.8, -0.3))
+    top = D(STAND_FEET, hold, hand_l=(0.24, -0.52, 0.98), hand_r=(-0.24, -0.52, 0.98), foot_l=(0.15, -0.10, 0.075), foot_r=(-0.15, 0.25, 0.075),
+               spine=(14.0, 0.0, 0.0), head=(10.0, 0.0, 0.0))
+    down = D(top, hand_l=(0.24, -0.46, 0.62), hand_r=(-0.24, -0.46, 0.62), pelvis=(0.0, 0.10, -0.16), prot=(10.0, 0.0, 0.0), spine=(26.0, 0.0, 0.0), head=(18.0, 0.0, 0.0))
+    keys = [
+        (0.0, top), (0.25, down), (0.8, D(down, head=(14.0, 0.0, 8.0))), (1.40, down),
+        (1.55, top),
+        (1.95, D(STAND_FEET, REST_ARMS, root=(0.75, 0.15, 25.0), head=(0.0, 0.0, -20.0))),
+        (2.4, D(STAND_FEET, REST_ARMS, root=(0.80, 0.15, 25.0), head=(0.0, 0.0, -30.0))),
+    ]
+    return keys, 2.4, [breathing(0.35, 0.6)], False
+
+
+def mech_stab(seed=19):
+    """Segura o carro pela lateral (estabilizador): ajoelhado com as duas mãos no sidepod."""
+    k = D(KNEEL, hand_l=(0.18, -0.48, 0.66), hand_r=(-0.18, -0.48, 0.66), fing_l=(0.0, -1.0, 0.3), fing_r=(0.0, -1.0, 0.3),
+             palm_l=(0.0, -1.0, 0.0), palm_r=(0.0, -1.0, 0.0), curl_l=0.2, curl_r=0.2, elbow_l=(1.0, 0.3, -1.0), elbow_r=(-1.0, 0.3, -1.0),
+             head=(6.0, 0.0, 0.0))
+    keys = [(0.0, k), (1.0, D(k, head=(2.0, 0.0, 14.0))), (2.0, D(k, head=(8.0, 0.0, -10.0))), (3.0, k)]
+    return keys, 4.0, [breathing(0.3, 0.8), micro(seed, 0.5)], True
+
+
+def mech_signal(seed=20):
+    """Chefe da parada: 0 mão espalmada para cima (segura o carro) · 1,0 confere as rodas · 1,30 manda
+    sair (braço varre para a saída) · 2,0 fim."""
+    up = D(hand_r=(-0.22, -0.20, 1.92), fing_r=(0.0, 0.0, 1.0), palm_r=(0.0, -1.0, 0.0), elbow_r=(-1.0, 0.0, 0.0), curl_r=0.05, thumb_r=0.1)
+    keys = [
+        (0.0, D(up, head=(4.0, 0.0, 0.0))), (0.5, D(up, head=(8.0, 0.0, 25.0))), (1.0, D(up, head=(8.0, 0.0, -25.0))),
+        (1.30, D(up, head=(0.0, 0.0, 0.0))),
+        (1.60, D(hand_r=(-0.60, -0.45, 1.35), fing_r=(-1.0, -0.4, 0.0), palm_r=(0.0, -1.0, 0.0), elbow_r=(-1.0, 0.0, 0.0), curl_r=0.05, head=(0.0, 0.0, -30.0), spine=(0.0, 0.0, -12.0))),
+        (2.0, D(REST_R, head=(0.0, 0.0, -30.0))),
+    ]
+    return keys, 2.0, [breathing(0.3)], False
+
+
 CLIPS = {
     'seated': seated,
     'climb_in': climb_in,
@@ -351,6 +462,12 @@ CLIPS = {
     'mech_idle': mech_idle,
     'mech_kneel': mech_kneel,
     'mech_clap': mech_clap,
+    'mech_gun': mech_gun,
+    'mech_tyre_off': mech_tyre_off,
+    'mech_tyre_on': mech_tyre_on,
+    'mech_jack': mech_jack,
+    'mech_stab': mech_stab,
+    'mech_signal': mech_signal,
     'idle': idle,
     'idle_helmet': idle_helmet,
     'talk': talk,

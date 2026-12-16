@@ -19,7 +19,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 export type HumanClip =
   | 'idle' | 'idle_helmet' | 'talk' | 'helmet_on' | 'helmet_off' | 'climb_in' | 'climb_out' | 'seated'
-  | 'celebrate' | 'wave' | 'anthem' | 'trophy' | 'spray' | 'mech_idle' | 'mech_kneel' | 'mech_clap';
+  | 'celebrate' | 'wave' | 'anthem' | 'trophy' | 'spray' | 'mech_idle' | 'mech_kneel' | 'mech_clap'
+  | 'mech_gun' | 'mech_tyre_off' | 'mech_tyre_on' | 'mech_jack' | 'mech_stab' | 'mech_signal';
 
 export interface HumanLook {
   suit: string;
@@ -281,7 +282,7 @@ export class Human {
     const clip = this.b.clips.get(name);
     if (!clip) return;
     const a = this.mixer.clipAction(clip);
-    const once = opts.once ?? !(['idle', 'idle_helmet', 'talk', 'seated', 'celebrate', 'wave', 'anthem', 'trophy', 'mech_idle', 'mech_kneel', 'mech_clap'] as string[]).includes(name);
+    const once = opts.once ?? !(['idle', 'idle_helmet', 'talk', 'seated', 'celebrate', 'wave', 'anthem', 'trophy', 'mech_idle', 'mech_kneel', 'mech_clap', 'mech_stab'] as string[]).includes(name);
     a.reset();
     a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
     a.clampWhenFinished = once;
@@ -296,6 +297,30 @@ export class Human {
   }
 
   get clip(): HumanClip | null { return this.clipName; }
+
+  /** Tem o clipe no arquivo (modelos antigos não têm os do pit stop)? */
+  has(name: HumanClip): boolean { return this.b.clips.has(name); }
+
+  /**
+   * Clipe "de trilho": parado (timeScale 0), no tempo `time` (s do clipe). Quem chama posiciona o
+   * tempo a cada quadro pelo cronômetro (pit stop), então o movimento acompanha o relógio do jogo.
+   */
+  scrub(name: HumanClip, time: number, fade = 0.12): void {
+    const clip = this.b.clips.get(name);
+    if (!clip) return;
+    const a = this.mixer.clipAction(clip);
+    if (this.current !== a) {
+      a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 0;
+      if (this.current) { a.enabled = true; a.crossFadeFrom(this.current, fade, false); }
+      a.play();
+      this.current = a; this.clipName = name; this.onFinish = null;
+      for (const o of [...this.trophy, ...this.bottle]) o.visible = false;
+    }
+    a.time = Math.max(0, Math.min(clip.duration - 1e-3, time));
+  }
+
+  /** Osso pelo nome (mão, para segurar a pistola ou o pneu). */
+  bone(name: string): THREE.Object3D | undefined { return this.root.getObjectByName(name) ?? undefined; }
 
   /** Mostra/esconde o capacete (no pódio o piloto já está sem ele). */
   setHelmet(visible: boolean): void {

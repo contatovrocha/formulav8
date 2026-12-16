@@ -220,6 +220,12 @@ export class TyreSkin {
     for (const w of this.wheels) { w.tread.visible = !hidden; w.side.visible = !hidden; }
   }
 
+  /** Roda a roda (FL, FR, RL, RR); rivais mesclados (um material só) somem enquanto qualquer roda está fora. */
+  setHiddenWheels(off: readonly boolean[]): void {
+    if (this.wheels.length === 4) this.wheels.forEach((w, i) => { w.tread.visible = !off[i]; w.side.visible = !off[i]; });
+    else this.setHidden(off.some(Boolean));
+  }
+
   materials(i: number): [THREE.Material, THREE.Material] {
     const w = this.wheels[Math.min(i, this.wheels.length - 1)];
     return [w.tread, w.side];
