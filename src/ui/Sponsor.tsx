@@ -56,7 +56,7 @@ export function SponsorPanel({ world, onWorld }: { world: CareerWorld; onWorld: 
           <div className="sp-row offer" key={o.sp}>
             <SponsorLogo sp={sp} />
             <div className="sp-info"><strong>{sp.name}</strong><small>{sp.sector} · {TIER_LABEL[sp.tier]} · {o.why}</small>
-              <small>{brlShort(o.perYear)} por ano por {o.years} {o.years > 1 ? 'anos' : 'ano'} · {brl(Math.round(o.perYear / n))} por etapa · bônus por vitória {brl(o.bonusWin)}</small></div>
+              <small>{brlShort(o.perYear)} por ano por {o.years} {o.years > 1 ? 'anos' : 'ano'} · {brl(Math.round(o.perYear / n))} por etapa{o.bonusWin ? ` · bônus por vitória ${brl(o.bonusWin)}` : ""}</small></div>
             <div className="sp-act">
               <button className="btn-red" disabled={mine.length >= 3} onClick={() => onWorld(acceptSponsor(world, i))}>ACEITAR</button>
               <button className="btn-ghost" onClick={() => onWorld(declineSponsor(world, i))}>RECUSAR</button>

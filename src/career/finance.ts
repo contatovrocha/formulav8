@@ -207,7 +207,7 @@ export function sponsorWindow(w: CareerWorld, phase: 'pre' | 'mid', r: () => num
       if (pick.attr < need) continue;
       const perYear = sponsorValue(sp, pick.cat, pick.attr, pick.kind, r());
       const years = 1 + Math.floor(r() * Math.min(3, sp.loyalty + 1));
-      const bonusWin = round10k(perYear * 0.03);
+      const bonusWin = Math.round(perYear * 0.03 / 1e3) * 1e3;
       if (pick.key === 'player') {
         f.offers.push({ sp: sp.id, perYear, years, bonusWin, cat: pick.cat, why: phase === 'mid' ? 'está surpreendendo na temporada' : pick.attr > 0.7 ? 'um dos destaques da categoria' : 'aposta no seu potencial', year });
         pushNews(w, { cat: pick.cat, round: null, kind: 'patrocinio', id: 'player', me: true, text: `${sp.name} quer patrocinar ${VOCE}: ${brlShort(perYear)} por ano. Veja na aba PATROCÍNIO.` });
@@ -222,7 +222,7 @@ export function sponsorWindow(w: CareerWorld, phase: 'pre' | 'mid', r: () => num
         if (best && best.id !== 'player' && !live.some((d) => d.kind === 'driver' && d.key === best.id && (d.sp === sp.id || sectorOf(d) === sp.sector))) {
           cap--;
           const v = sponsorValue(sp, pick.cat, driverAttr(w, pick.cat, best.id, perfD[pick.cat]![best.id] ?? 0.5).a, 'driver', r());
-          const d2: Deal = { ...deal, id: `d${f.seq++}`, kind: 'driver', key: best.id, perYear: v, bonusWin: round10k(v * 0.03) };
+          const d2: Deal = { ...deal, id: `d${f.seq++}`, kind: 'driver', key: best.id, perYear: v, bonusWin: Math.round(v * 0.03 / 1e3) * 1e3 };
           f.deals.push(d2); live.push(d2);
         }
       }
