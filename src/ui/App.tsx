@@ -15,8 +15,10 @@ import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDr
 import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket } from '../career/market';
+import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { needsRedoFirstRace, redoFirstRace } from '../career/fixes';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
 import { cloudEnabled, signInGoogle, signOut, watchCloud, type CloudUser } from '../career/cloud';
@@ -57,6 +59,13 @@ export default function App() {
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   const [lastPrize, setLastPrize] = useState<number | null>(null);
   useEffect(() => { keepStorage(); }, []);
+  // correção pontual: refazer a corrida da etapa 1 feita com o pneu que acabava em 2 voltas (fixes.ts)
+  useEffect(() => {
+    if (!needsRedoFirstRace(champ)) return;
+    const r = redoFirstRace(champ!, world);
+    setChamp(r.champ); saveChamp(r.champ);
+    if (r.world && r.world !== world) setWorld(r.world);
+  }, [champ, world]);
   // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
   useEffect(() => {
     if (!world || (world.scoring === 3 && world.starsV === 1 && world.stats?.bestGain)) return;
@@ -105,6 +114,8 @@ export default function App() {
       setStep('tables');
       return;
     }
+    if (pv === 'pneu') { setKind('race'); setStep('tyre'); return; }
+    if (pv === 'acerto') { setStep('setup'); return; }
     if (pv !== 'classificacao' && pv !== 'corrida') return;
     const ids = [...rivalsFor(team).map((r) => r.id)];
     ids.splice(4, 0, 'player');
@@ -280,7 +291,7 @@ export default function App() {
       } else if (mode === 'champ' && !champ && world && world.playerTeam !== team) setWorld(movePlayerTeam(world, world.playerTeam, team));
       setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
-  if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
+  if (step === 'setup') return <SetupScreen setup={setup} event={event} night={night} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {
     return (
       <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
@@ -290,7 +301,7 @@ export default function App() {
     );
   }
   if (step === 'tyre') {
-    return <StartTyreScreen kind={kind} quali={kind === 'race' ? quali?.tyre ?? null : null} current={setup.tyre} wet={wet} onBack={() => setStep('menu')}
+    return <StartTyreScreen kind={kind} quali={kind === 'race' ? quali?.tyre ?? null : null} current={setup.tyre} wet={wet} event={event} night={night} onBack={() => setStep('menu')}
       onPick={(t) => { setSetup({ ...setup, tyre: t }); setRunKey((k) => k + 1); setStep('session'); }} />;
   }
   if (step === 'session') {
@@ -368,6 +379,7 @@ function DriverModal({ driver, onClose, onSave, onReset }: {
   const nationality = driver?.nationality ?? 'Brasil';
   const [number, setNumber] = useState(driver?.number ?? 27);
   const [color, setColor] = useState(driver?.color ?? COLORS[0]);
+  const [photo, setPhoto] = useState<string | undefined>(driver?.photo);
   const category: RacingCategory = driver?.category ?? 'F4';
 
   return (
@@ -376,13 +388,15 @@ function DriverModal({ driver, onClose, onSave, onReset }: {
         e.preventDefault();
         onSave({
           name: name.trim() || 'Novo Piloto', nationality: nationality.trim() || 'Brasil', number: Math.min(99, Math.max(1, number || 1)),
-          category, color, reputation: driver?.reputation ?? 10, points: driver?.points ?? 0, createdAt: driver?.createdAt ?? new Date().toISOString(),
+          category, color, reputation: driver?.reputation ?? 10, points: driver?.points ?? 0, createdAt: driver?.createdAt ?? new Date().toISOString(), photo,
         });
       }}>
         <div className="modal-head"><span className="tag">PILOTO</span><button type="button" className="icon" onClick={onClose} aria-label="Fechar"><X size={18} /></button></div>
         <h2>Piloto</h2>
         <label>Nome<input autoFocus value={name} maxLength={28} onChange={(e) => setName(e.target.value)} /></label>
         <label>Número<input type="number" min={1} max={99} value={number} onChange={(e) => setNumber(Number(e.target.value))} /></label>
+        <span className="lbl">Foto</span>
+        <PhotoPick photo={photo} onChange={setPhoto} />
         <span className="lbl">Cor</span>
         <div className="swatches">
           {COLORS.map((c) => <button type="button" key={c} className={c === color ? 'on' : ''} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Cor ${c}`} />)}

@@ -9,14 +9,14 @@ import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
 import { CATS, ROUNDS, brl, catStandings, seasonStars, starOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
 import { catTeam } from '../career/catTeams';
-import { Flag } from './media';
+import { GridRow, TeamGridRow } from './GridBoard';
 import { Shell } from './Flow';
 import { who } from './Results';
 import { CardsProvider, awardName, trophyUrl, useOpenCard } from './Cards';
 import type { AwardKind } from '../career/world';
 import { SCORING_RULES, bonusTag, scoreRace } from '../career/scoring';
 import { TEAM_SWAP, hasMarket, latestNews, planTeamMoves, teamTable } from '../career/market';
-import { NewsList } from './Market';
+import { NewsList, newsText } from './Market';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 /** Sobe e desce por EQUIPE (média dos 2 carros, os dois até o 11º). Setas nos pilotos = a equipe deles. */
@@ -34,20 +34,10 @@ export function teamZones(w: CareerWorld, cat: RacingCategory, playerPoints?: Re
 }
 const slotOf = (w: CareerWorld, id: string) => (id === 'player' ? w.playerTeam : w.drivers.find((d) => d.id === id)?.team ?? '');
 
-export function Row({ pos, id, right, zone, driver, playerTeam }: { pos: number | string; id: string; right: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team }) {
+export function Row({ pos, id, right, zone, driver, playerTeam, big = false, unit, extra }: { pos: number | string; id: string; right: string; extra?: string; zone?: 'up' | 'down' | null; driver: DriverProfile | null; playerTeam: Team; big?: boolean; unit?: string }) {
   const w = who(id, driver, playerTeam);
   const open = useOpenCard();
-  return (
-    <li className={`st-row ${w.me ? 'me' : ''} ${zone ?? ''} ${open ? 'click' : ''}`} onClick={open ? () => open({ k: 'driver', id }) : undefined}>
-      <span className="st-pos">{pos}</span>
-      <i className="st-team" style={{ background: w.team.color, boxShadow: `inset 0 0 0 2px ${w.team.accent}` }} />
-      <Flag code={w.country} />
-      <b>{w.me ? (driver?.name ?? 'Você') : w.name}</b>
-      <small>{w.team.name}</small>
-      <em>{right}</em>
-      {zone === 'up' ? <ArrowUp size={13} className="st-z" /> : zone === 'down' ? <ArrowDown size={13} className="st-z" /> : <span />}
-    </li>
-  );
+  return <GridRow pos={pos} w={w} driver={driver} value={right} unit={unit} zone={zone} big={big} extra={extra} onClick={open ? () => open({ k: 'driver', id }) : undefined} onTeam={open ? () => open({ k: 'teamOf', id }) : undefined} />;
 }
 
 
@@ -56,19 +46,13 @@ export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat
   const pp = cat === world.playerCat ? playerPoints : undefined;
   const zones = teamZones(world, cat, playerPoints);
   return (
-    <ol className="st-list">
+    <ol className="gb-list">
       {teamTable(world, cat, pp).map((t, i) => {
         const tm = catTeam(cat, t.slot);
         const z = zones[t.slot];
         return (
-          <li key={t.slot} className={`st-row st-trow click ${z ?? ''} ${cat === world.playerCat && t.slot === world.playerTeam ? 'me' : ''}`} onClick={() => open?.({ k: 'team', cat, slot: t.slot })}>
-            <span className="st-pos">{i + 1}</span>
-            <i className="st-team" style={{ background: tm.color, boxShadow: `inset 0 0 0 2px ${tm.accent}` }} />
-            <b>{tm.name}</b>
-            <small>soma {t.sum} · {t.podiums} {t.podiums === 1 ? 'pódio' : 'pódios'}{t.ok ? '' : ' · fora do top 11'}</small>
-            <em title="média dos 2 pilotos">{String(t.avg).replace('.', ',')}</em>
-            {z === 'up' ? <ArrowUp size={13} className="st-z" /> : z === 'down' ? <ArrowDown size={13} className="st-z" /> : <span />}
-          </li>
+          <TeamGridRow key={t.slot} pos={i + 1} team={tm} big={i < 3} zone={z ?? null} me={cat === world.playerCat && t.slot === world.playerTeam} onClick={() => open?.({ k: 'team', cat, slot: t.slot })}
+            sub={`soma ${t.sum} · ${t.podiums} ${t.podiums === 1 ? 'pódio' : 'pódios'}${t.ok ? '' : ' · fora do top 11'}`} value={String(t.avg).replace('.', ',')} unit="MÉDIA" />
         );
       })}
     </ol>
@@ -83,9 +67,9 @@ export function StarsCard({ world, cat, driver, playerTeam }: { world: CareerWor
     <section className="st-card st-stars">
       <header><b>★ PILOTO ESTRELA</b><span>{cat} · {list.length}/{ROUNDS[cat]} ETAPAS</span></header>
       <p className="st-rule">Destaque de cada etapa: pontos + posições ganhas + desempenho acima do carro + estratégia (volta mais rápida, pneus). Quem for Piloto Estrela mais vezes leva o troféu do ano.</p>
-      {list.length ? <ol className="st-list">{list.map((s) => <Row key={s.round} pos={s.round + 1} id={s.id} right={`${s.where}${s.est ? ' · estimado' : ''}`} driver={driver} playerTeam={playerTeam} />)}</ol> : <p className="st-empty">Nenhuma etapa corrida ainda.</p>}
+      {list.length ? <ol className="gb-list">{list.map((s) => <Row key={s.round} pos={s.round + 1} id={s.id} right={`${s.where}${s.est ? ' · estimado' : ''}`} driver={driver} playerTeam={playerTeam} />)}</ol> : <p className="st-empty">Nenhuma etapa corrida ainda.</p>}
       {rank.length > 0 && <><header><b>DISPUTA DO TROFÉU</b><span>VEZES</span></header>
-        <ol className="st-list">{rank.slice(0, 5).map((r, i) => <Row key={r.id} pos={i + 1} id={r.id} right={`★ ${r.n}`} driver={driver} playerTeam={playerTeam} />)}</ol></>}
+        <ol className="gb-list">{rank.slice(0, 5).map((r, i) => <Row key={r.id} pos={i + 1} id={r.id} right={`★ ${r.n}`} driver={driver} playerTeam={playerTeam} />)}</ol></>}
     </section>
   );
 }
@@ -122,7 +106,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
       {hasMarket(world) && latestNews(world).length > 0 && (
         <section className="st-card mk-headlines">
           <header><b>DESTAQUES DA RODADA</b><span>NOTÍCIAS · DIRETORIAS E TORCIDAS</span></header>
-          <NewsList items={latestNews(world).slice(0, 8)} />
+          <NewsList items={latestNews(world).slice(0, 8)} driver={driver} />
         </section>
       )}
       <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
@@ -130,8 +114,8 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           <header><b>CORRIDA</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
           {race && star && starWho && <p className="st-star">★ PILOTO ESTRELA DA ETAPA: <b>{starWho.me ? (driver?.name ?? 'Você') : starWho.name}</b> <small>{star.note} · nota {star.score.toLocaleString('pt-BR')}</small></p>}
           {race ? (
-            <ol className="st-list">
-              {(() => { const sc = scoreRace(race.order, race.grid, race.fastest); return race.order.map((o, i) => { const t = bonusTag(sc[o.id]); return <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} right={`${t ? `${t} · ` : o.finished ? '' : 'ABANDONO · '}+${sc[o.id].total}`} driver={driver} playerTeam={playerTeam} />; }); })()}
+            <ol className="gb-list">
+              {(() => { const sc = scoreRace(race.order, race.grid, race.fastest); return race.order.map((o, i) => { const t = bonusTag(sc[o.id]); return <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} big={i < 3} unit="PTS" extra={o.finished ? t || undefined : 'ABANDONO'} right={`${sc[o.id].total}`} driver={driver} playerTeam={playerTeam} />; }); })()}
             </ol>
           ) : null}
           {race ? null : <p className="st-empty">A {cat} não correu nesta rodada ({done} de {ROUNDS[cat]} etapas feitas). Ela corre {ROUNDS[cat]} etapas no ano, a sua corre {ROUNDS[world.playerCat]}.</p>}
@@ -141,8 +125,8 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           <p className="st-rule">{teams ? `Equipes pela média (pontos dos 2 pilotos ÷ 2) · ${done}/${ROUNDS[cat]} etapas · ${RULE[cat]}` : `${RULE[cat]} · setas = zona da equipe do piloto`}</p>
           <details className="st-scoring"><summary>COMO PONTUA</summary><ul>{SCORING_RULES.map((r) => <li key={r}>{r}</li>)}</ul></details>
           {teams ? <TeamRows world={world} cat={cat} playerPoints={playerPoints} /> : (
-            <ol className="st-list">
-              {(() => { const z = teamZones(world, cat, playerPoints); return table.map((s, i) => <Row key={s.id} pos={i + 1} id={s.id} right={`${s.pts}`} zone={z[slotOf(world, s.id)] ?? null} driver={driver} playerTeam={playerTeam} />); })()}
+            <ol className="gb-list">
+              {(() => { const z = teamZones(world, cat, playerPoints); return table.map((s, i) => <Row key={s.id} big={i < 3} unit="PTS" pos={i + 1} id={s.id} right={`${s.pts}`} zone={z[slotOf(world, s.id)] ?? null} driver={driver} playerTeam={playerTeam} />); })()}
             </ol>
           )}
         </section>
@@ -241,7 +225,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
       {log.news && log.news.length > 0 && (
         <section className="st-card mk-headlines">
           <header><b>MERCADO · FIM DE {log.year}</b><span>NOTÍCIAS</span></header>
-          <ul className="mk-news">{log.news.slice(0, 14).map((t, i) => <li key={i}><p>{t}</p></li>)}</ul>
+          <ul className="mk-news">{log.news.slice(0, 14).map((t, i) => <li key={i}><p>{newsText(t, driver)}</p></li>)}</ul>
         </section>
       )}
       {log.moves.some((m) => m.via) && <p className="st-rule">Convites: {log.moves.filter((m) => m.via).map((m) => `${m.name} (${m.from} → ${m.to})`).join(', ')}.</p>}

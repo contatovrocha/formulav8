@@ -3,13 +3,15 @@
  * histórico — corridas, vitórias, P2/P3, pódios, ultrapassagens (posições ganhas), recorde de
  * posições numa corrida, melhor volta e onde, títulos e prêmios individuais.
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
-import { RENEWAL_LABEL, driverFans, fmtFans, hasMarket, isIdol, prestige, relOf, renewal, teamFans } from '../career/market';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ShowroomScene } from '../game/ShowroomScene';
+import { Face, TeamLogo, band } from './GridBoard';
+import { RENEWAL_LABEL, driverFans, fmtFans, hasMarket, isIdol, market, prestige, relOf, renewal, teamFans, teamTable } from '../career/market';
 import { X, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
-import { CATS, liveCareer, type AwardKind, type CareerWorld } from '../career/world';
+import { CATS, catStandings, liveCareer, type AwardKind, type CareerWorld } from '../career/world';
 import { loadChamp } from '../career/weekend';
 import { formatLap } from '../game/format';
 import { Flag, photoUrl } from './media';
@@ -29,18 +31,22 @@ export function trophyUrl(kind: AwardKind, cat: RacingCategory): string | null {
   return f[kind] ? `./media/trofeus/${f[kind]}.webp` : null;
 }
 
-type Open = { k: 'driver'; id: string } | { k: 'team'; cat: RacingCategory; slot: string };
+type Open = { k: 'driver'; id: string } | { k: 'team'; cat: RacingCategory; slot: string } | { k: 'teamOf'; id: string };
 const Ctx = createContext<((o: Open) => void) | null>(null);
 export const useOpenCard = () => useContext(Ctx);
 
 export function CardsProvider({ world, driver, playerTeam, children }: { world: CareerWorld; driver: DriverProfile | null; playerTeam: Team; children: ReactNode }) {
-  const [open, setOpen] = useState<Open | null>(null);
+  const [raw, setOpen] = useState<Open | null>(null);
+  // equipe de um piloto (clique na logo ou no nome da equipe numa linha de piloto)
+  const open: Exclude<Open, { k: 'teamOf' }> | null = raw?.k === 'teamOf'
+    ? (raw.id === 'player' ? { k: 'team', cat: world.playerCat, slot: world.playerTeam } : (() => { const d = world.drivers.find((x) => x.id === raw.id); return d ? { k: 'team' as const, cat: d.cat, slot: d.team } : null; })())
+    : raw;
   return (
     <Ctx.Provider value={setOpen}>
       {children}
       {open && (
         <div className="modal-bg card-bg" onClick={() => setOpen(null)}>
-          <div className="modal fcard" onClick={(e) => e.stopPropagation()}>
+          <div className={`modal fcard ${open.k === 'team' ? 'fcard-team' : ''}`} onClick={(e) => e.stopPropagation()}>
             <button className="icon fcard-x" onClick={() => setOpen(null)} aria-label="Fechar"><X size={18} /></button>
             {open.k === 'driver' ? <DriverCard world={world} id={open.id} driver={driver} playerTeam={playerTeam} onTeam={(cat, slot) => setOpen({ k: 'team', cat, slot })} />
               : <TeamCard world={world} cat={open.cat} slot={open.slot} driver={driver} playerTeam={playerTeam} onDriver={(id) => setOpen({ k: 'driver', id })} />}
@@ -66,7 +72,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
   return (
     <>
       <header className="fc-head" style={{ ['--tc' as string]: w.team.color }}>
-        <span className="fc-photo">{w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
+        <span className="fc-photo">{w.me && driver?.photo ? <img src={driver.photo} alt="" /> : w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
         <div>
           <small><Flag code={w.country} /> #{w.number}{d ? ` · ${d.age} anos · força ${Math.round(d.rating)}` : ''}</small>
           <h2>{w.me ? (driver?.name ?? 'Você') : w.name}</h2>
@@ -129,34 +135,135 @@ function TrophyView({ t, n, pilot, onBack }: { t: CircuitTrophy; n: number; pilo
   );
 }
 
+/** Carro de perfil (3D) nas cores e patrocínios da equipe. */
+function CarProfile({ team, number }: { team: Team; number: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let alive = true; let sc: ShowroomScene | null = null;
+    void import('../game/ShowroomScene').then(({ ShowroomScene: S }) => {
+      if (!alive || !ref.current) return;
+      sc = new S(ref.current, { color: team.color, accent: team.accent, number, sponsor: team.sponsor, model: team.id }, { view: 'card' });
+    });
+    return () => { alive = false; sc?.dispose(); };
+  }, [team, number]);
+  return <div className="tc-car3d" ref={ref} />;
+}
+
+const ord = (n: number) => (n > 0 ? `${n}º` : '—');
+
+interface TeamYear { year: number; cat: RacingCategory; pos: number; of: number; pts: number; avg: number; wins: number | null; podiums: number | null; drivers: { id: string; name: string; pos: number; pts: number }[] }
+
+/** Números da equipe num ano: o atual vem da tabela ao vivo; os anteriores, do arquivo da temporada. */
+function teamYears(world: CareerWorld, cat: RacingCategory, slot: string, name: string): TeamYear[] {
+  const out: TeamYear[] = [];
+  const pp = loadChamp()?.points;
+  const ptsOf = cat === world.playerCat ? pp : undefined;
+  const rows = teamTable(world, cat, ptsOf);
+  const r = rows.find((x) => x.slot === slot);
+  const table = catStandings(world, cat, ptsOf);
+  if (r) out.push({ year: world.year, cat, pos: rows.indexOf(r) + 1, of: rows.length, pts: r.sum, avg: r.avg, wins: r.wins, podiums: r.podiums,
+    drivers: r.drivers.map((id) => ({ id, name: id === 'player' ? 'player' : (world.drivers.find((d) => d.id === id)?.name ?? id), pos: table.findIndex((s) => s.id === id) + 1, pts: table.find((s) => s.id === id)?.pts ?? 0 })) });
+  if (hasMarket(world)) {
+    for (const a of [...market(world).seasons].sort((x, y) => y.year - x.year)) {
+      if (a.year === world.year) continue;
+      for (const c of CATS) {
+        const k = a.cats[c].teams.findIndex((t) => t.name === name);
+        if (k < 0) continue;
+        const t = a.cats[c].teams[k];
+        const ds = a.cats[c].drivers.map((d, i) => ({ ...d, pos: i + 1 })).filter((d) => (t.drivers ? t.drivers.includes(d.id) : d.team === name));
+        out.push({ year: a.year, cat: c, pos: k + 1, of: a.cats[c].teams.length, pts: t.pts, avg: t.avg, wins: t.wins ?? null, podiums: t.podiums ?? null, drivers: ds.map((d) => ({ id: d.id, name: d.name, pos: d.pos, pts: d.pts })) });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: CareerWorld; cat: RacingCategory; slot: string; driver: DriverProfile | null; playerTeam: Team; onDriver: (id: string) => void }) {
   const t = catTeam(cat, slot);
   const tr = world.teamRec?.[`${cat}:${slot}`];
-  const ds = world.drivers.filter((d) => d.cat === cat && d.team === slot).map((d) => d.id);
-  if (cat === world.playerCat && slot === world.playerTeam) ds.push('player');
+  const years = teamYears(world, cat, slot, t.name);
+  const [year, setYear] = useState(years[0]?.year ?? world.year);
+  const y = years.find((x) => x.year === year) ?? years[0];
   const car = world.cats[cat].cars[slot];
   const rank = [...Object.values(world.cats[cat].cars)].sort((a, b) => b - a).indexOf(car) + 1;
+  const tAwards: { kind: AwardKind; cat: RacingCategory }[] = [
+    ...(tr?.constructors.includes(year) && !tr.awards.some((a) => a.year === year && a.kind === 'construtores') ? [{ kind: 'construtores' as AwardKind, cat: y?.cat ?? cat }] : []),
+    ...(tr?.awards ?? []).filter((a) => a.year === year).map((a) => ({ kind: a.kind, cat: y?.cat ?? cat })),
+  ];
+  const b = band(t);
+  const num = (id: string) => (id === 'player' ? driver?.number ?? 27 : world.drivers.find((d) => d.id === id)?.number ?? 0);
   return (
-    <>
-      <header className="fc-head" style={{ ['--tc' as string]: t.color }}>
-        <span className="fc-photo fc-logo">{t.logo ? <img src={t.logo} alt="" /> : <img src={`./brands/${t.sponsor}.png`} alt="" />}</span>
-        <div><small>{cat} · CARRO {rank}º DA CATEGORIA</small><h2>{t.name}</h2><span className="fc-tag">{t.tag}</span></div>
+    <div className="tc">
+      <header className={`tc-head ${b.dark ? 'ink' : ''}`} style={{ ['--c1' as string]: b.c1, ['--c2' as string]: b.c2 }}>
+        <span className="tc-logo"><TeamLogo team={t} size={40} /></span>
+        <h2>{t.name.toUpperCase()}</h2>
       </header>
-      <div className="fc-grid">
-        <Stat l="VITÓRIAS" v={tr?.wins ?? 0} />
-        <Stat l="PÓDIOS" v={tr?.podiums ?? 0} />
-        <Stat l="CONSTRUTORES" v={tr?.constructors.length ?? 0} s={tr?.constructors.length ? tr.constructors.join(', ') : 'títulos'} />
-        <Stat l="TÍTULOS DE PILOTO" v={tr?.driverTitles.length ?? 0} s={tr?.driverTitles.map((x) => `${x.who} ${x.year}`).join(' · ') || undefined} />
-        <Stat l="PONTOS DE CARREIRA" v={liveCareer(world, loadChamp()?.points).teams[`${cat}:${slot}`] ?? 0} />
-        {hasMarket(world) && <><Stat l="PRESTÍGIO" v={'★'.repeat(prestige(world, cat, slot))} s="fãs + títulos de construtores" /><Stat l="FÃS" v={fmtFans(teamFans(world, cat, slot))} s="a torcida viaja com a marca entre categorias" /></>}
-      </div>
-      <section className="fc-awards">
-        <h3>PILOTOS ATUAIS</h3>
-        <ul>{ds.map((id) => { const w = who(id, driver, playerTeam); return <li key={id}><button onClick={() => onDriver(id)}><Flag code={w.country} /> {w.me ? (driver?.name ?? 'Você') : w.name} ›</button></li>; })}</ul>
-        <h3><Trophy size={15} /> PRÊMIOS</h3>
-        {tr?.awards.length ? <div className="fc-trophies">{[...tr.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={cat} sub={String(a.year)} />)}</div> : <p className="dim">Ainda sem prêmios.</p>}
+      <nav className="tc-years" aria-label="Temporada">
+        {years.map((x) => <button key={x.year} className={x.year === year ? 'on' : ''} onClick={() => setYear(x.year)}>{x.year}{x.year === world.year ? <small>ATUAL</small> : <small>{x.cat}</small>}</button>)}
+      </nav>
+      <section className="tc-sec">
+        <h3>INFORMAÇÕES DA EQUIPE</h3>
+        <dl className="tc-info">
+          <div><dt>CATEGORIA</dt><dd>{y?.cat ?? cat}</dd></div>
+          <div><dt>CHASSI</dt><dd>{t.model} · {t.tag}</dd></div>
+          <div><dt>CARRO HOJE</dt><dd>{rank}º da {cat}</dd></div>
+          {hasMarket(world) && <div><dt>PRESTÍGIO · FÃS</dt><dd>{'★'.repeat(prestige(world, cat, slot))} · {fmtFans(teamFans(world, cat, slot))}</dd></div>}
+        </dl>
+        <div className="tc-car"><CarProfile key={`${slot}:${year}`} team={t} number={y?.drivers[0] ? num(y.drivers[0].id) : 1} /><span className="tc-car-logo"><TeamLogo team={t} size={56} /></span></div>
       </section>
-    </>
+      {y && (
+        <section className="tc-sec">
+          <h3>ESTATÍSTICAS {y.year}</h3>
+          <dl className="tc-stats">
+            <div><dt>CLASSIFICAÇÃO</dt><dd>{ord(y.pos)}<small> de {y.of}</small></dd></div>
+            <div><dt>PONTOS</dt><dd>{y.pts}</dd></div>
+            <div><dt>MÉDIA</dt><dd>{String(y.avg).replace('.', ',')}</dd></div>
+            <div><dt>VITÓRIAS</dt><dd>{y.wins ?? '—'}</dd></div>
+            <div><dt>PÓDIOS</dt><dd>{y.podiums ?? '—'}</dd></div>
+            <div><dt>PRÊMIOS</dt><dd>{tAwards.length + y.drivers.reduce((n, d) => n + (world.rec?.[d.id]?.awards.filter((a) => a.year === y.year).length ?? 0), 0)}</dd></div>
+          </dl>
+        </section>
+      )}
+      {y && (
+        <section className="tc-sec">
+          <h3>PILOTOS {y.year}</h3>
+          <div className="tc-drivers">
+            {y.drivers.map((d) => {
+              const w = who(d.id, driver, playerTeam);
+              const rc = world.rec?.[d.id];
+              const aw = (rc?.awards ?? []).filter((a) => a.year === y.year);
+              const titles = rc?.titles.length ?? 0;
+              return (
+                <article key={d.id} className="tc-drv">
+                  <button className="tc-dname" onClick={() => onDriver(d.id)}><Flag code={w.country} /> {num(d.id) || w.number} · {(w.me ? (driver?.name ?? 'Você') : d.name ?? w.name).toUpperCase()} ›</button>
+                  {titles > 0 && <span className="tc-laurels" aria-label={`${titles} títulos`}>{Array.from({ length: Math.min(titles, 8) }, (_, k) => <Trophy key={k} size={14} />)}</span>}
+                  <div className="tc-dbody">
+                    <span className="tc-dphoto" style={{ ['--c1' as string]: b.c1 }}><Face w={{ ...w, team: t }} driver={driver} /></span>
+                    <dl>
+                      <div><dt>CORRIDAS</dt><dd>{rc?.starts ?? 0}</dd></div>
+                      <div><dt>VITÓRIAS</dt><dd>{rc?.wins ?? 0}</dd></div>
+                      <div><dt>PÓDIOS</dt><dd>{rc ? rc.wins + rc.p2 + rc.p3 : 0}</dd></div>
+                      <div><dt>PONTOS {y.year}</dt><dd>{d.pts}</dd></div>
+                      <div><dt>CLASSIFICAÇÃO {y.year}</dt><dd>{ord(d.pos)}</dd></div>
+                    </dl>
+                  </div>
+                  <div className="tc-daw">
+                    <small>PRÊMIOS EM {y.year}</small>
+                    {aw.length ? <div className="fc-trophies">{aw.map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={a.round != null ? `Etapa ${a.round + 1}` : String(a.year)} />)}</div> : <p className="dim">Nenhum prêmio neste ano.</p>}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      <section className="tc-sec">
+        <h3><Trophy size={15} /> PRÊMIOS DA EQUIPE {year}</h3>
+        {tAwards.length ? <div className="fc-trophies">{tAwards.map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={String(year)} />)}</div> : <p className="dim">Nenhum prêmio de equipe em {year}.</p>}
+        <p className="tc-all">Na história: <b>{tr?.wins ?? 0}</b> vitórias · <b>{tr?.podiums ?? 0}</b> pódios · <b>{tr?.constructors.length ?? 0}</b> títulos de construtores{tr?.driverTitles.length ? ` · títulos de piloto: ${tr.driverTitles.map((x) => `${x.who} ${x.year}`).join(', ')}` : ''}</p>
+      </section>
+    </div>
   );
 }
 

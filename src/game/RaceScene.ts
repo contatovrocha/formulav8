@@ -131,6 +131,9 @@ export interface Telemetry {
   gear: string;
   rpm: number;
   rpmFrac: number;
+  /** pedais do jogador 0..1 (medidor de tracinhos do HUD) */
+  throttle: number;
+  brake: number;
   lap: number;
   totalLaps: number;
   lapTime: number | null;
@@ -374,6 +377,7 @@ export class RaceScene {
   private gridPos = new THREE.Vector3();
   private paused = false;
   private throttle = 0;
+  private brakeIn = 0;
   private readonly car: CarModel;
   private readonly postfx: PostFX;
   private readonly sun = new THREE.DirectionalLight(0xffc28a, 3.4);
@@ -1430,6 +1434,7 @@ export class RaceScene {
     if (input.brake > 0.05 && input.throttle > 0) input = { ...input, throttle: 0 };
     this.braking = input.brake > 0;
     this.throttle = input.throttle;
+    this.brakeIn = input.brake;
     // o volante gira primeiro (τ = 0,04 s); o bico e o chassi respondem depois pela física/suspensão
     this.steerIn += (input.steering - this.steerIn) * Math.min(1, dt / 0.04);
     this.updateStartProcedure(dt);
@@ -3143,7 +3148,7 @@ export class RaceScene {
       this.radioCalls(tower);
       const totalLaps = this.session.kind === 'race' ? this.session.laps : 0;
       const tel: Telemetry = {
-        speed: Math.abs(s.speed) * 3.6, gear, rpm: s.rpm, rpmFrac,
+        speed: Math.abs(s.speed) * 3.6, gear, rpm: s.rpm, rpmFrac, throttle: this.paused ? 0 : this.throttle, brake: this.paused ? 0 : this.brakeIn,
         lap: this.session.kind === 'race' ? Math.min(totalLaps, this.player.laps + 1) : Math.max(1, t.lap), totalLaps,
         lapTime, lastLap: t.lastLap, bestLap: t.bestLap, offTrack: this.offTrack, x: s.x, z: s.z, heading: s.heading,
         lapValid: t.valid, sectors: [...t.currentSectors], bestSectors: [...t.bestSectors],

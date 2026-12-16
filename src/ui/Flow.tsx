@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode, type PointerEvent as RPE }
 import { ChevronLeft, ChevronRight, ArrowLeft, Zap, Trophy, Timer, Users, Moon, Sun, CloudRain, Flag as FlagIcon } from 'lucide-react';
 import { Logo, V8Mark } from './Brand';
 import { CircuitBanner } from './Info';
-import { COUNTRY_NAME, DRIVER_COUNTRY, Flag, circuitPhoto, countryOf, photoUrl } from './media';
+import { CIRCUIT_COUNTRY as CIRCUIT_COUNTRY_CODE, COUNTRY_NAME, DRIVER_COUNTRY, Flag, circuitPhoto, countryOf, photoUrl } from './media';
 import type { ShowroomScene, ShowroomOptions } from '../game/ShowroomScene';
 import type { CarLook } from '../game/CarModel';
 import type { FigureLook } from '../game/Figure';
@@ -18,6 +18,7 @@ import { prefetchSky } from '../game/prefetch';
 import { pointsFor, standings, type Championship } from '../career/weekend';
 import { playRevIn, stopRevIn } from '../game/audio/RevIn';
 import { COMPOUNDS } from '../simulation/tyres';
+import { Slash } from './Slash';
 
 export type Mode = 'quick' | 'champ' | 'quali' | 'practice';
 
@@ -154,7 +155,7 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
       <div className="cs2-brand"><Logo size={30} sub={false} /><span>2027</span></div>
       <div key={t.id} className={`cs2-panels ${dir > 0 ? 'in-r' : dir < 0 ? 'in-l' : ''}`} style={{ ['--tc' as string]: tone }}>
         {([['MOTOR', t.stats.motor], ['AERODINÂMICA', t.stats.aero], ['FREIOS', t.stats.freio]] as const).map(([l, v]) => (
-          <div key={l} className="cs2-panel"><span>{l}</span><b>{v}</b><i><em style={{ width: `${v}%` }} /></i></div>
+          <div key={l} className="cs2-panel"><span>{l}</span><b>{v}</b><Slash v={(v - 60) / 40} n={14} /></div>
         ))}
         <div className="cs2-panel mate">
           <span>COMPANHEIRO</span>
@@ -223,7 +224,7 @@ export function DriverSelect({ driver, team, onSave, onBack }: {
   const save = () => onSave({
     name: name.trim() || 'Novo Piloto', nationality: driver?.nationality ?? 'Brasil', number: Math.min(99, Math.max(1, number || 1)),
     category: driver?.category ?? 'F4', color: helmet, reputation: driver?.reputation ?? 10, points: driver?.points ?? 0,
-    createdAt: driver?.createdAt ?? new Date().toISOString(),
+    createdAt: driver?.createdAt ?? new Date().toISOString(), photo: driver?.photo,
   });
   return (
     <Shell title="SELEÇÃO DE PILOTO" step="2/3" onBack={onBack} className="studio dark" action={<Next onClick={save} />}>
@@ -285,39 +286,65 @@ function TyreArt({ color, letter }: { color: string; letter: string }) {
   );
 }
 
+const TYRE_CODE: Record<TyreCompound, string> = { soft: 'V3', mid: 'V2', hard: 'V1', inter: 'IN', wet: 'CH' };
+
 /**
- * Antes da corrida: largar com o pneu usado no fim da classificação ou trocar por outro composto.
+ * Pôster da escolha de pneu: marca do jogo, nome da etapa, o traçado em 3D com o ponto neon e os
+ * compostos grandes embaixo (código, nome e o pneu). Só a informação do pneu escolhido.
  */
-export function StartTyreScreen({ kind, quali, current, wet, onPick, onBack }: { kind: string; quali: TyreCompound | null; current: TyreCompound; wet: boolean; onPick: (t: TyreCompound) => void; onBack: () => void }) {
+function TyreBoard({ event, night, opts, sel, onSel, mark }: { event: RaceEvent; night: boolean; opts: typeof TYRES; sel: TyreCompound; onSel: (t: TyreCompound) => void; mark?: (t: TyreCompound) => string | null }) {
+  const c = COMPOUNDS[sel];
+  const year = (event.date.match(/\d{4}/) ?? ['2027'])[0];
+  const country = CIRCUIT_COUNTRY_CODE[event.layout];
+  return (
+    <div className="tb">
+      <header className="tb-head">
+        <Logo size={34} sub={false} />
+        <div className="tb-title"><span>{event.name.toUpperCase()} {year}</span><h2>{event.place.toUpperCase()}</h2></div>
+        {country && <span className="tb-country"><Flag code={country} />{COUNTRY_NAME[country]?.toUpperCase()}</span>}
+      </header>
+      <div className="tb-track"><Track3D layout={event.layout} night={night} /></div>
+      <section className="tb-comp">
+        <h3>COMPOSTOS <small>PNEUS <b>VR GRIP</b></small></h3>
+        <div className="tb-row" role="radiogroup" aria-label="Pneu">
+          {opts.map((t) => {
+            const m = mark?.(t.id);
+            return (
+              <button key={t.id} role="radio" aria-checked={sel === t.id} className={`tb-tyre ${sel === t.id ? 'on' : ''}`} style={{ ['--c' as string]: t.color }} onClick={() => onSel(t.id)}>
+                <span className="tb-code"><b>{TYRE_CODE[t.id]}</b><small>{t.label}</small></span>
+                <TyreArt color={t.color} letter={t.label} />
+                {m && <em className="tb-mark">{m}</em>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="tb-info" style={{ ['--c' as string]: c.color }}>
+          <p>{TYRE_NOTE[sel]}</p>
+          <div className="tb-meters">
+            <Slash label="ADERÊNCIA" v={(c.grip - 0.8) / 0.25} n={16} />
+            <Slash label="DURAÇÃO" v={0.6 / c.wear} n={16} />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Antes da sessão: largar com o pneu usado no fim da classificação ou trocar por outro composto.
+ */
+export function StartTyreScreen({ kind, quali, current, wet, event, night, onPick, onBack }: { kind: string; quali: TyreCompound | null; current: TyreCompound; wet: boolean; event: RaceEvent; night: boolean; onPick: (t: TyreCompound) => void; onBack: () => void }) {
   const opts = TYRES.filter((t) => (wet ? t.id === 'inter' || t.id === 'wet' : t.id !== 'inter' && t.id !== 'wet'));
   const first = quali && opts.some((o) => o.id === quali) ? quali : opts.some((o) => o.id === current) ? current : opts[0].id;
   const [sel, setSel] = useState<TyreCompound>(first);
-  const c = COMPOUNDS[sel];
   return (
-    <Shell title={kind === 'race' ? 'PNEU DA LARGADA' : kind === 'quali' ? 'PNEU DA CLASSIFICAÇÃO' : 'PNEU DO TREINO'} step={kind === 'race' ? 'CORRIDA' : kind === 'quali' ? 'CLASSIFICAÇÃO' : 'TREINO'} onBack={onBack} className="setup" action={<Next onClick={() => onPick(sel)} label={kind === 'race' ? 'LARGAR' : 'IR PARA A PISTA'} />}>
-      <div className="setup2" style={{ ['--tc' as string]: c.color }}>
-        <div className="tyre-row" role="radiogroup" aria-label="Pneu da largada">
-          {opts.map((t) => (
-            <button key={t.id} role="radio" aria-checked={sel === t.id} className={`tyre-card ${sel === t.id ? 'on' : ''}`} style={{ ['--c' as string]: t.color }} onClick={() => setSel(t.id)}>
-              <TyreArt color={t.color} letter={t.label} />
-              <span>{t.label}{quali === t.id && <small style={{ display: 'block', fontSize: 10, opacity: 0.8 }}>DA CLASSIFICAÇÃO</small>}</span>
-            </button>
-          ))}
-        </div>
-        <div className="tyre-info">
-          <div className="tq-head">
-            <span className="tag">{quali === sel ? 'MESMO PNEU DA CLASSIFICAÇÃO' : quali ? 'TROCANDO O PNEU' : 'COMPOSTO'}</span>
-            <h2 style={{ color: c.color === '#f2f2ee' ? '#fff' : c.color }}>{c.label}</h2>
-            <p>{TYRE_NOTE[sel]}</p>
-            {kind === 'quali' && <p style={{ opacity: 0.75 }}>Durante a classificação, BOX (tecla B) troca o pneu.</p>}
-          </div>
-        </div>
-      </div>
+    <Shell title={kind === 'race' ? 'PNEU DA LARGADA' : kind === 'quali' ? 'PNEU DA CLASSIFICAÇÃO' : 'PNEU DO TREINO'} step={kind === 'race' ? 'CORRIDA' : kind === 'quali' ? 'CLASSIFICAÇÃO' : 'TREINO'} onBack={onBack} className="tyrepick" action={<Next onClick={() => onPick(sel)} label={kind === 'race' ? 'LARGAR' : 'IR PARA A PISTA'} />}>
+      <TyreBoard event={event} night={night} opts={opts} sel={sel} onSel={setSel} mark={(t) => (quali === t ? 'DA CLASSIFICAÇÃO' : null)} />
     </Shell>
   );
 }
 
-export function SetupScreen({ setup, onChange, onNext, onBack }: { setup: CarSetup; onChange: (s: CarSetup) => void; onNext: () => void; onBack: () => void }) {
+export function SetupScreen({ setup, onChange, onNext, onBack, event, night }: { setup: CarSetup; onChange: (s: CarSetup) => void; onNext: () => void; onBack: () => void; event: RaceEvent; night: boolean }) {
   const [fine, setFine] = useState(false);
   const slider = (key: 'frontWing' | 'rearWing' | 'brakeBias', label: string, left: string, right: string) => (
     <div className="slider">
@@ -327,41 +354,15 @@ export function SetupScreen({ setup, onChange, onNext, onBack }: { setup: CarSet
       <div className="slider-ends"><small>{left}</small><small>{right}</small></div>
     </div>
   );
-  const c = COMPOUNDS[setup.tyre];
-  const tyreMeta = TYRES.find((t) => t.id === setup.tyre)!;
-  const bar = (label: string, v: number, txt?: string) => (
-    <div className="tq-bar"><label>{label}</label><i><em style={{ width: `${Math.round(Math.max(6, Math.min(100, v * 100)))}%`, background: c.color }} /></i><b>{txt ?? Math.round(v * 100)}</b></div>
-  );
   const pick = (d: number) => { const i = TYRES.findIndex((t) => t.id === setup.tyre); onChange({ ...setup, tyre: TYRES[(i + d + TYRES.length) % TYRES.length].id }); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') pick(-1); if (e.key === 'ArrowRight') pick(1); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
   return (
-    <Shell title="ESCOLHA OS PNEUS" step="3/3" onBack={onBack} className="setup" action={<Next onClick={onNext} label="PRONTO" />}>
-      <div className="setup2" style={{ ['--tc' as string]: c.color }}>
-        <div className="tyre-row" role="radiogroup" aria-label="Pneus">
-          {TYRES.map((t) => (
-            <button key={t.id} role="radio" aria-checked={setup.tyre === t.id} className={`tyre-card ${setup.tyre === t.id ? 'on' : ''}`} style={{ ['--c' as string]: t.color }}
-              onClick={() => onChange({ ...setup, tyre: t.id })}>
-              <TyreArt color={t.color} letter={t.label} />
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="tyre-info">
-          <div className="tq-head">
-            <span className="tag">COMPOSTO</span>
-            <h2 style={{ color: tyreMeta.color === '#f4f4f2' ? '#fff' : tyreMeta.color }}>{c.label}</h2>
-            <p>{TYRE_NOTE[setup.tyre]}</p>
-          </div>
-          <div className="tq-bars">
-            {bar('ADERÊNCIA NO SECO', (c.grip - 0.8) / 0.25)}
-            {bar('NA CHUVA', (c.grip * c.wetGrip - 0.68) / 0.36)}
-            {bar('DURABILIDADE', 0.6 / c.wear)}
-            {bar('JANELA IDEAL', (c.window - 50) / 70, `${c.window} °C`)}
-          </div>
-        </div>
+    <Shell title="ESCOLHA OS PNEUS" step="3/3" onBack={onBack} className="tyrepick" action={<Next onClick={onNext} label="PRONTO" />}>
+      <TyreBoard event={event} night={night} opts={TYRES} sel={setup.tyre} onSel={(t) => onChange({ ...setup, tyre: t })} />
+      <div className="tb-fine">
         <section className={`fine ${fine ? 'open' : ''}`}>
           <button className="fine-head" onClick={() => setFine((f) => !f)} aria-expanded={fine}>
             AJUSTE FINO <small>asas e freio</small> <ChevronRight size={16} className="chev" />

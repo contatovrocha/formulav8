@@ -20,7 +20,7 @@ import { markChanged } from './cloud';
 import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
-import { applyTeamMoves, archiveSeason, ensureMarket, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
+import { applyTeamMoves, archiveSeason, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -1102,7 +1102,6 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     offers = playerOffers(w, offers, { renewed: !dropped.has('player'), playerPos, from: w0.playerCat, score: score.player ?? 0, requested: requested.get('player') ?? null }, r);
     market(w).mustChoose = dropped.has('player');
     market(w).salary = undefined;
-    for (const c of CATS) if (champions[c]) pushNews(w, { cat: c, round: null, kind: 'temporada', text: `${c} ${w.year}: ${champions[c]} é campeão. Equipe campeã: ${teamChamp[c] ?? '—'}.` });
     pushNews(w, { cat: w.playerCat, round: null, kind: 'voce', me: true, text: dropped.has('player') ? `A ${catTeam(w0.playerCat, playerTeam).name} não renovou com você. Escolha uma das propostas antes da 1ª etapa.` : `A ${catTeam(playerTo, playerTeamNew).name} quer continuar com você. Veja as propostas antes da 1ª etapa.` });
   }
   w.offers = offers;
@@ -1112,6 +1111,7 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     teamMoves: teamMoves.flatMap((mv) => [{ team: mv.upName, from: mv.lo, to: mv.hi, filled: mv.filled }, { team: mv.downName, from: mv.hi, to: mv.lo }]),
     news: mk ? market(w).news.filter((n) => n.b === market(w).batch).map((n) => n.text) : undefined };
   w.log = [...w.log, log];
+  if (mk) { seasonHeadlines(w, log); log.news = market(w).news.filter((n) => n.b === market(w).batch).map((n) => n.text); }
   w.year++;
   // pit stop: ano novo zera as paradas; a fase volta a meio caminho (a equipe de boxes muda pouco)
   for (const k of Object.keys(w.pitCrew ?? {})) { const f = w.pitCrew![k].form * 0.5; w.pitCrew![k] = { ...newCrewSeason(), form: f }; }
@@ -1324,7 +1324,7 @@ export function acceptOffer(w0: CareerWorld, offer: Offer): CareerWorld {
   repairSlots(w);
   if (before) {
     settleMarket(w, before, { moved: new Set(), requested: offer.requested ? new Map([['player', brandAt(w, offer.cat, offer.team)]]) : new Map(), reinforced: new Set(), dropped: new Set(), invited: new Set(['player']), retired: [] });
-    pushNews(w, { cat: offer.cat, round: null, kind: 'mercado', me: true, id: 'player', text: `Você assina com a ${catTeam(offer.cat, offer.team).name} (${offer.cat}).` });
+    pushNews(w, { cat: offer.cat, round: null, kind: 'mercado', me: true, id: 'player', text: `{voce} assina com a ${catTeam(offer.cat, offer.team).name} (${offer.cat}).` });
   }
   const h = w.history![w.history!.length - 1];
   if (h) { h.to = offer.cat; h.via = 'convite'; h.toTeam = offer.team; h.earned += offer.salary; }

@@ -3,6 +3,7 @@
  * ou clicando fora). Pilotos/equipes em carrossel, circuitos em cartões com foto e bandeira,
  * grid completo, patrocinadores, ficha do carro e categorias.
  */
+import { Slash } from './Slash';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X, ArrowLeft, MapPin, CalendarDays, Gauge } from 'lucide-react';
 import { RIVALS, TEAMS, teamById, type Team } from '../career/teams';
@@ -148,7 +149,7 @@ function TeamCard({ team: t, pos, mine }: { team: Team; pos: number; mine: boole
       </div>
       <div className="tcard-stats">
         {([['MOTOR', t.stats.motor], ['AERO', t.stats.aero], ['FREIO', t.stats.freio]] as const).map(([l, v]) => (
-          <div key={l}><label>{l}</label><i><em style={{ width: `${v}%` }} /></i><b>{v}</b></div>
+          <Slash key={l} v={(v - 60) / 40} n={14} label={l} value={v} />
         ))}
       </div>
       {mine && <span className="tcard-mine">SUA EQUIPE</span>}
@@ -263,7 +264,7 @@ export function CarModal({ team: t, onClose, onTeams }: { team: Team; onClose: (
     <InfoModal tag="SEU CARRO" title={`${t.model} · ${t.name}`} onClose={onClose} size="sm" className="ix-car">
       <div className="car-stats">
         {([['MOTOR', t.stats.motor], ['AERO', t.stats.aero], ['FREIO', t.stats.freio]] as const).map(([l, v]) => (
-          <div key={l}><b>{v}</b><small>{l}</small><i><em style={{ width: `${v}%`, background: teamTone(t)[0] }} /></i></div>
+          <Slash key={l} v={(v - 60) / 40} n={16} label={l} value={v} />
         ))}
       </div>
       <dl className="car-specs">{specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

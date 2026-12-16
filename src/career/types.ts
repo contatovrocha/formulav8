@@ -14,6 +14,8 @@ export interface DriverProfile {
   createdAt: string;
   color?: string;
   points?: number;
+  /** sua foto (URL ou imagem salva), recorte 600×800 como a dos outros pilotos */
+  photo?: string;
 }
 
 export interface CareerStats {
