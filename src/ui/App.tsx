@@ -9,7 +9,7 @@ import { loadSettings, saveSettings, type Settings } from '../settings';
 import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '../career/localSave';
 import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../career/types';
 import { SEASON, calendarFor } from '../career/calendar';
-import { acceptOffer, recordPlayerRace, type Offer } from '../career/world';
+import { acceptOffer, recordPlayerRace, teamPitAvg, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
 import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
@@ -165,7 +165,7 @@ export default function App() {
   const opponents = () => (mode === 'champ' && world ? catDrivers(world, world.playerCat).map((d) => {
     const t = catTeam(world.playerCat, d.team);
     const g = paceGaps(world, d);
-    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating };
+    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating, pitAvg: teamPitAvg(world, world.playerCat, d.team) };
   }) : rivalsFor(team).map((r) => {
     const t = teamById(r.team);
     return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
@@ -231,7 +231,7 @@ export default function App() {
       const next = applyRace({ ...base, team }, order, raceGrid, fastestId);
       setChamp(next); saveChamp(next);
       if (world) { // prêmio em dinheiro e números do ano; as outras categorias correm (simuladas) na mesma proporção
-        const rec = recordPlayerRace(world, order, raceGrid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])));
+        const rec = recordPlayerRace(world, order, raceGrid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])), (r.stops ?? []).map((x) => ({ slot: TEAMS[x.team]?.id ?? '', tyres: x.tyres, issues: x.issues })));
         setLastPrize(rec.prize);
         const adv = advanceOthers(rec.world, next.round);
         setWorld(adv.world);
@@ -249,7 +249,7 @@ export default function App() {
 
   const session: SessionConfig = {
     kind, layout: event.layout, night, wet, laps: RACE_LAPS, duration: QUALI_TIME, grid, opponents: kind === 'practice' ? [] : opponents(),
-    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'), playerTeam: TEAMS.findIndex((x) => x.id === teamObj.id), playerPitTime: 2.55 + 0.85 * Math.min(1, teamObj.gap / 4.1),
+    setup, brakeArrows: settings.brakeArrows, gravity: settings.gravity, playerCode: codeOf(driver?.name ?? 'Você'), playerTeam: TEAMS.findIndex((x) => x.id === teamObj.id), playerPitTime: mode === 'champ' && world ? teamPitAvg(world, world.playerCat, world.playerTeam) : 2.4 + 0.9 * Math.min(1, teamObj.gap / 4.1),
   };
 
   const introCard: IntroCard | null = kind === 'race' ? {

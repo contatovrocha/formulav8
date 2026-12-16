@@ -13,6 +13,7 @@
  * Nenhum nome real: os 22 pilotos da F1 são os do jogo (com foto); os demais são gerados.
  */
 import { personaFor } from '../simulation/ai/persona';
+import { basePitAvg, crewFrom, evolveForm, newCrewSeason, recordStop, rollPitStop, type CrewSeason } from '../simulation/pitCrew';
 import { RIVALS, TEAMS, POINTS, type Rival } from './teams';
 import type { RacingCategory } from './types';
 import { markChanged } from './cloud';
@@ -158,6 +159,8 @@ export interface CareerWorld {
   scoring?: 2 | 3;
   /** fãs, diretoria, torcida, marcas das equipes, notícias, transferências e temporadas guardadas (market.ts) */
   market?: MarketState;
+  /** pit stop do ano por equipe ('F3:slot'): fase (s a mais/menos que a média do carro) e paradas feitas */
+  pitCrew?: Record<string, CrewSeason>;
 }
 
 /** Piloto Estrela de uma etapa: o destaque da corrida (ver starScores). */
@@ -261,9 +264,10 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
 }
 
 /** Corrida do jogador: números do ano e o prêmio em dinheiro. Convites que sobraram expiram. */
-export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>): { world: CareerWorld; prize: number } {
+export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>, stops?: { slot: string; tyres: number; issues: string[] }[]): { world: CareerWorld; prize: number } {
   const w = withExtras(structuredClone(w0));
   recordRace(w, w.playerCat, w.cats[w.playerCat].done, order, grid, best);
+  recordPitStops(w, w.playerCat, w.cats[w.playerCat].done, order, stops);
   const fast = best ? Object.entries(best).filter(([, t]) => t != null).sort((a, b) => (a[1] as number) - (b[1] as number))[0]?.[0] ?? null : null;
   awardStar(w, w.playerCat, { round: w.cats[w.playerCat].done, order, grid, fastest: fast });
   newBatch(w); // notícias desta rodada
@@ -296,6 +300,45 @@ export function rng(seed: number): () => number {
   };
 }
 const gauss = (r: () => number) => { const u = Math.max(1e-9, r()); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+
+// ---------------------------------------------------------------------------------- pit stop por equipe
+/** Ano de pit stop da equipe (fase + paradas), criado na hora. */
+export const crewSeason = (w: CareerWorld, cat: RacingCategory, slot: string): CrewSeason => ((w.pitCrew ??= {})[`${cat}:${slot}`] ??= newCrewSeason());
+/** Média de pit da equipe AGORA (s): força do carro + fase da temporada (melhora e piora etapa a etapa). */
+export function teamPitAvg(w: CareerWorld, cat: RacingCategory, slot: string): number {
+  const cars = w.cats[cat].cars; const best = Math.max(...Object.values(cars));
+  const form = w.pitCrew?.[`${cat}:${slot}`]?.form ?? 0;
+  return Math.max(2.05, basePitAvg(cars[slot] ?? 90, best) + form);
+}
+/** Média do ano (paradas feitas); sem paradas ainda, a média atual. */
+export function seasonPitAvg(w: CareerWorld, cat: RacingCategory, slot: string): number {
+  const s = w.pitCrew?.[`${cat}:${slot}`];
+  return s && s.n > 0 ? s.sum / s.n : teamPitAvg(w, cat, slot);
+}
+/**
+ * Paradas de uma etapa: as do jogo (jogador e rivais na pista) ou sorteadas (categorias simuladas,
+ * 1–2 por carro que terminou). Depois a fase de cada equipe muda (pitCrew.evolveForm).
+ */
+function recordPitStops(w: CareerWorld, cat: RacingCategory, round: number, order: SimRace['order'], real?: { slot: string; tyres: number; issues: string[] }[]) {
+  const r = rng(w.seed ^ (w.year * 104729 + round * 977 + CATS.indexOf(cat) * 31));
+  const bySlot = new Map<string, { tyres: number; err: boolean }[]>();
+  if (real && real.length) {
+    for (const st of real) (bySlot.get(st.slot) ?? bySlot.set(st.slot, []).get(st.slot)!).push({ tyres: st.tyres, err: st.issues.some((k) => k !== 'nose' && k !== 'susp') });
+  } else {
+    for (const o of order) {
+      if (!o.finished) continue;
+      const slot = teamOf(w, o.id); const crew = crewFrom(teamPitAvg(w, cat, slot));
+      const n = r() < 0.7 ? 1 : 2;
+      for (let k = 0; k < n; k++) { const p = rollPitStop(crew, { r }); (bySlot.get(slot) ?? bySlot.set(slot, []).get(slot)!).push({ tyres: p.tyres, err: p.issues.length > 0 }); }
+    }
+  }
+  for (const slot of Object.keys(w.cats[cat].cars)) {
+    const s = crewSeason(w, cat, slot); const avg = teamPitAvg(w, cat, slot);
+    const list = bySlot.get(slot) ?? [];
+    for (const x of list) recordStop(s, { tyres: x.tyres, issues: x.err ? [{ kind: 'wheel', wheel: 0, extra: 0, text: '' }] : [] });
+    evolveForm(s, r, list.some((x) => x.err), list.length > 0 && list.every((x) => x.tyres < avg));
+  }
+}
 const pick = <T,>(r: () => number, a: T[]) => a[Math.floor(r() * a.length) % a.length];
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
@@ -771,6 +814,7 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
       const race = simulateRace(next, cat, st.done);
       addPoints(st.points, race.order, race.grid);
       recordRace(next, cat, race.round, race.order, race.grid);
+      recordPitStops(next, cat, race.round, race.order);
       awardStar(next, cat, race);
       marketAfterRace(next, cat, race);
       st.races = [...st.races, race].slice(-3);
@@ -877,7 +921,8 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
       if (st && st.v > 0) awards.push({ cat: c, kind: 'estrela', who: nameOf(st.id), id: st.id, value: PRIZE.estrela[c], mine: st.id === 'player', note: `${stats.wins[st.id] ?? 0} vitórias` });
     }
     // Pit Stop Mais Rápido: média do ano de cada equipe (equipes melhores param mais rápido, com variação)
-    const pit = TEAMS.map((t) => ({ id: t.id, s: 2.4 + 0.8 * Math.min(1, (100 - w.cats[c].cars[t.id]) / 8 / 4.1) + gauss(r) * 0.12 })).sort((a, b) => a.s - b.s)[0];
+    // média das paradas de verdade do ano (jogo + simuladas); equipe sem paradas registradas usa a média atual
+    const pit = TEAMS.map((t) => ({ id: t.id, s: ((g) => (w.pitCrew?.[`${c}:${t.id}`]?.n ? seasonPitAvg(w, c, t.id) : teamPitAvg(w, c, t.id) + g * 0.12))(gauss(r)) })).sort((a, b) => a.s - b.s)[0];
     const mine = c === w.playerCat && pit.id === playerTeam;
     awards.push({ cat: c, kind: 'pitstop', who: catTeam(c, pit.id).name, team: pit.id, value: PRIZE.pitstop[c], mine, note: `média ${pit.s.toFixed(2).replace('.', ',')} s${mine ? ' · você leva 10%' : ''}` });
   }
@@ -1068,6 +1113,8 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
     news: mk ? market(w).news.filter((n) => n.b === market(w).batch).map((n) => n.text) : undefined };
   w.log = [...w.log, log];
   w.year++;
+  // pit stop: ano novo zera as paradas; a fase volta a meio caminho (a equipe de boxes muda pouco)
+  for (const k of Object.keys(w.pitCrew ?? {})) { const f = w.pitCrew![k].form * 0.5; w.pitCrew![k] = { ...newCrewSeason(), form: f }; }
   return { world: w, log };
 }
 

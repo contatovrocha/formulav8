@@ -14,7 +14,7 @@
  * - Notícias: destaques a cada corrida (estilo rodada de campeonato) e no fim do ano.
  */
 import type { RacingCategory } from './types';
-import { CATS, ROUNDS, catDrivers, catStandings, type CareerWorld, type SimRace, type WDriver } from './world';
+import { CATS, ROUNDS, catDrivers, catStandings, seasonPitAvg, type CareerWorld, type SimRace, type WDriver } from './world';
 
 // ------------------------------------------------------------------------------------------- tipos
 export interface Rel { dir: number; tor: number; idol: number; warned?: number }
@@ -256,7 +256,7 @@ export function setTeamLabel(f: (cat: RacingCategory, slot: string) => string) {
 
 export interface TeamRow { slot: string; name: string; sum: number; avg: number; ok: boolean; awards: number; pit: number; wins: number; podiums: number; drivers: string[] }
 /** Pit stop médio do ano da equipe (s): carro melhor, equipe melhor nos boxes. */
-export const pitAvg = (w: CareerWorld, cat: RacingCategory, slot: string) => 2.4 + 0.8 * Math.min(1, (100 - (w.cats[cat].cars[slot] ?? 90)) / 8 / 4.1);
+export const pitAvg = (w: CareerWorld, cat: RacingCategory, slot: string) => seasonPitAvg(w, cat, slot);
 
 /** Tabela de equipes pela MÉDIA dos 2 carros, com a regra dos dois no top 11 e os desempates. */
 export function teamTable(w: CareerWorld, cat: RacingCategory, playerPoints?: Record<string, number>, awards: { id?: string; cat: RacingCategory }[] = []): TeamRow[] {

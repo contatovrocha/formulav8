@@ -55,13 +55,14 @@ describe('sobe e desce por equipe', () => {
     let w = fresh(21);
     for (let k = 1; k <= 3; k++) w = advanceOthers(w, k).world;
     const pts = Object.fromEntries(catStandings(w, 'F4').map((s, i) => [s.id, Math.max(0, 60 - i * 3)]));
-    const plan = planTeamMoves(w, pts);
-    const f2up = plan.find((m) => m.lo === 'F2')!;
     const { world, log } = closeSeason(w, pts, w.playerTeam);
-    // a equipe que subiu da F2 está na F1, na vaga da que caiu, com o mesmo nome
-    expect(catTeam('F1', f2up.down).name).toBe(f2up.upName);
+    // a equipe que subiu da F2 está na F1 com o mesmo nome e um dos carros mais fracos
+    // (o plano sai do fim do ano inteiro: as etapas restantes correm dentro do closeSeason)
+    const up = log.teamMoves!.find((m) => m.from === 'F2' && m.to === 'F1')!;
+    const slot = Object.keys(world.cats.F1.cars).find((k) => catTeam('F1', k).name === up.team)!;
+    expect(slot).toBeTruthy();
     const cars = Object.values(world.cats.F1.cars).sort((a, b) => a - b);
-    expect(world.cats.F1.cars[f2up.down]).toBeLessThanOrEqual(cars[2]);
+    expect(world.cats.F1.cars[slot]).toBeLessThanOrEqual(cars[2]);
     expect(log.teamMoves).toHaveLength(12);
     expect(market(world).seasons.map((s) => s.year)).toContain(2027);
     expect(market(world).seasons[0].cats.F1.drivers).toHaveLength(22);

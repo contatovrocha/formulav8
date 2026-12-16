@@ -312,7 +312,7 @@ export class PitBox {
   private handsMid(m: Member, out: THREE.Vector3): THREE.Vector3 | null {
     const l = m.h.bone('hand_l'), r = m.h.bone('hand_r');
     if (!l || !r) return null;
-    m.h.group.updateMatrixWorld(true);
+    // ossos já atualizados no quadro anterior (Human.update): sem recalcular o esqueleto aqui
     l.getWorldPosition(PitBox.hl); r.getWorldPosition(PitBox.hr);
     out.addVectors(PitBox.hl, PitBox.hr).multiplyScalar(0.5);
     return this.group.worldToLocal(out);

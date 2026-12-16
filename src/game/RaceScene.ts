@@ -122,6 +122,8 @@ export interface SessionResult {
   /** classificação: pneu no carro no fim da sessão (para oferecer na largada) */
   tyre?: Compound;
   rows: { id: string; time: number | null; gap: number | null; laps: number; best: number | null }[];
+  /** corrida: todas as paradas (equipe = índice em TEAMS, tempo de pneus, erros) */
+  stops?: { team: number; who: string; tyres: number; total: number; issues: string[] }[];
 }
 
 export interface Telemetry {
@@ -2241,7 +2243,7 @@ export class RaceScene {
       const order = this.field.order();
       const leader = order[0];
       this.opts.onFinish({
-        kind, rows: order.map((c) => ({
+        kind, stops: this.stopLog.slice(), rows: order.map((c) => ({
           id: c.id, time: c.finishTime, gap: c.finishTime !== null ? this.field.gapToLeader(c, leader) : null, laps: c.laps,
           best: c.isPlayer ? this.timer.bestLap : c.bestLap,
         })),
