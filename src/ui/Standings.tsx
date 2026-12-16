@@ -74,12 +74,15 @@ export function StarsCard({ world, cat, driver, playerTeam }: { world: CareerWor
   );
 }
 
-export function CareerTables({ world, playerPoints, races, driver, playerTeam, onNext, nextLabel, onMenu, prize }: {
+export function CareerTables({ world, playerPoints, races, driver, playerTeam, onNext, nextLabel, onMenu, prize, free, onCareer }: {
   world: CareerWorld; playerPoints: Record<string, number>; races: Partial<Record<RacingCategory, SimRace[]>>;
   driver: DriverProfile | null; playerTeam: Team; onNext: () => void; nextLabel: string; onMenu: () => void; prize?: number | null;
+  /** sem equipe: a sua categoria também foi simulada; CONTINUAR avança a próxima etapa */
+  free?: boolean; onCareer?: () => void;
 }) {
   const [cat, setCat] = useState<RacingCategory>(world.playerCat);
   const [teams, setTeams] = useState(false);
+  const [grid, setGrid] = useState(false);
   const table = catStandings(world, cat, playerPoints);
   const list = races[cat] ?? [];
   const race = list[list.length - 1];
@@ -89,7 +92,8 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
   return (
     <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title={`CLASSIFICAÇÕES ${world.year}`} className="standings"
-      action={<><button className="btn-red btn-next" onClick={onNext} autoFocus>{nextLabel} <ChevronRight size={18} /></button><button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
+      action={<><button className="btn-red btn-next" onClick={onNext} autoFocus>{nextLabel} <ChevronRight size={18} /></button>{onCareer && <button className="btn-ghost" onClick={onCareer}>CARREIRA</button>}<button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
+      {free && <p className="st-money fa-strip">Você está <b>sem equipe</b>. Cada CONTINUAR mostra a próxima etapa de todas as categorias{world.free?.offer ? '. Você tem uma proposta aberta: veja em CARREIRA.' : ', e uma equipe pode te chamar se demitir alguém.'}</p>}
       {prize != null && <p className="st-money">Prêmio desta corrida <b>+{brl(prize)}</b> · na sua conta <b>{brl(world.money ?? 0)}</b></p>}
       <nav className="st-tabs">
         {CATS.map((c) => {
@@ -97,7 +101,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
           return (
             <button key={c} className={c === cat ? 'on' : ''} style={{ ['--cc' as string]: CAT_COLOR[c] }} onClick={() => setCat(c)}>
               <b>{c}</b>
-              <small>{c === world.playerCat ? 'VOCÊ' : 'SIMULADA'} · {world.cats[c].done}/{ROUNDS[c]}</small>
+              <small>{c === world.playerCat && !free ? 'VOCÊ' : 'SIMULADA'} · {world.cats[c].done}/{ROUNDS[c]}</small>
               <span>{lead && lead.pts ? <>{who(lead.id, driver, playerTeam).me ? 'Você' : who(lead.id, driver, playerTeam).name.split(' ').slice(-1)[0]} {lead.pts}</> : '—'}</span>
             </button>
           );
@@ -111,9 +115,13 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
       )}
       <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
         <section className="st-card">
-          <header><b>CORRIDA</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
-          {race && star && starWho && <p className="st-star">★ PILOTO ESTRELA DA ETAPA: <b>{starWho.me ? (driver?.name ?? 'Você') : starWho.name}</b> <small>{star.note} · nota {star.score.toLocaleString('pt-BR')}</small></p>}
-          {race ? (
+          <header><b>{grid ? 'CLASSIFICAÇÃO' : 'CORRIDA'}</b><span>{race ? `ETAPA ${race.round + 1} · ${cat}${list.length > 1 ? ` · TAMBÉM CORREU A ${list.slice(0, -1).map((r) => r.round + 1).join(', ')}` : ''}` : `${cat} · SEM CORRIDA AGORA`}</span></header>
+          {race?.grid && <p className="seg-mini st-seg"><button className={!grid ? 'on' : ''} onClick={() => setGrid(false)}>CORRIDA</button><button className={grid ? 'on' : ''} onClick={() => setGrid(true)}>CLASSIFICAÇÃO (GRID)</button></p>}
+          {race && grid && race.grid ? (
+            <ol className="gb-list">{race.grid.map((id, i) => <Row key={id} pos={i + 1} id={id} big={i < 3} right={i === 0 ? 'POLE' : ''} driver={driver} playerTeam={playerTeam} />)}</ol>
+          ) : null}
+          {race && star && starWho && !grid && <p className="st-star">★ PILOTO ESTRELA DA ETAPA: <b>{starWho.me ? (driver?.name ?? 'Você') : starWho.name}</b> <small>{star.note} · nota {star.score.toLocaleString('pt-BR')}</small></p>}
+          {race && !grid ? (
             <ol className="gb-list">
               {(() => { const sc = scoreRace(race.order, race.grid, race.fastest); return race.order.map((o, i) => { const t = bonusTag(sc[o.id]); return <Row key={o.id} pos={o.finished ? i + 1 : 'AB'} id={o.id} big={i < 3} unit="PTS" extra={o.finished ? t || undefined : 'ABANDONO'} right={`${sc[o.id].total}`} driver={driver} playerTeam={playerTeam} />; }); })()}
             </ol>
@@ -158,7 +166,7 @@ export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAcc
   );
 }
 
-export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAccept, money }: { log: SeasonLog; driver: DriverProfile | null; onNext: () => void; onMenu: () => void; offers?: Offer[]; onAccept?: (o: Offer) => void; money?: number }) {
+export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAccept, money, free }: { log: SeasonLog; driver: DriverProfile | null; onNext: () => void; onMenu: () => void; offers?: Offer[]; onAccept?: (o: Offer) => void; money?: number; free?: boolean }) {
   const [signed, setSigned] = useState<Offer | null>(null);
   const p = signed ? { ...log.player, to: signed.cat } : log.player;
   const mine = (log.awards ?? []).filter((a) => a.mine);
@@ -168,8 +176,8 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
       action={<><button className="btn-red btn-next" onClick={onNext} autoFocus>TEMPORADA {log.year + 1} <ChevronRight size={18} /></button><button className="btn-ghost" onClick={onMenu}>MENU</button></>}>
       <div className={`se-me ${up ? 'up' : down ? 'down' : ''}`}>
         <span>{driver?.name ?? 'Você'} · {p.cat}</span>
-        <b>P{p.pos}</b>
-        <em>{up ? `${signed ? 'CONVIDADO PARA A' : 'SOBE PARA A'} ${p.to}!` : down ? `CAI PARA A ${p.to}` : p.cat === 'F1' ? 'SEGUE NA F1' : `FICA NA ${p.cat}`}</em>
+        <b>{p.pos ? `P${p.pos}` : 'SEM EQUIPE'}</b>
+        <em>{free && !signed ? (offers.length ? 'ACEITE UMA PROPOSTA PARA VOLTAR' : 'COMEÇA O ANO SEM EQUIPE') : up ? `${signed ? 'CONVIDADO PARA A' : 'SOBE PARA A'} ${p.to}!` : down ? `CAI PARA A ${p.to}` : p.cat === 'F1' ? 'SEGUE NA F1' : `FICA NA ${p.cat}`}</em>
         {money !== undefined && <small>Na sua conta: {brl(money + (signed?.salary ?? 0))}{mine.length ? ` · prêmios do ano: ${mine.map((a) => awardName(a.kind, a.cat)).join(', ')}` : ''}</small>}
       </div>
       {onAccept && (

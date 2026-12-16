@@ -22,13 +22,19 @@ import { ArchivedSeason, MarketPanel, NewsList, OffersBoard, YouMarket } from '.
 import { hasMarket, latestNews, market } from '../career/market';
 import { fin, hasFin } from '../career/finance';
 import { SponsorPanel } from './Sponsor';
+import { FreeAgentPanel } from './FreeAgent';
 
 type Tab = 'eu' | 'propostas' | 'patrocinio' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
-export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay, onWorld }: {
+export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay, onWorld, onContinue, onAcceptMid, onDeclineMid }: {
   world: CareerWorld; playerPoints: Record<string, number>; driver: DriverProfile | null; playerTeam: Team; season: RaceEvent[]; round: number;
   canSign: boolean; onAccept: (o: Offer) => void; onBack: () => void; onPlay: () => void; onWorld: (w: CareerWorld) => void;
+  /** sem equipe: avança uma etapa (simulada) */
+  onContinue?: () => void; onAcceptMid?: () => void; onDeclineMid?: () => void;
 }) {
+  const free = !!world.free;
+  const freeDone = world.cats[world.playerCat].done;
+  const freeOver = free && freeDone >= ROUNDS[world.playerCat];
   const spN = hasFin(world) ? fin(world).offers.length : 0;
   const offersOpen = canSign && (world.offers?.length ?? 0) > 0;
   const must = hasMarket(world) && !!market(world).mustChoose && offersOpen;
@@ -39,6 +45,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const st = world.stats;
   const table = catStandings(world, world.playerCat, playerPoints);
   const myPos = table.findIndex((s) => s.id === 'player') + 1;
+  const myPts = table.find((s) => s.id === 'player')?.pts ?? 0;
   const live = liveCareer(world, playerPoints);
   const cp = live.drivers;
   // ranking geral: pontos de carreira somados + os do ano em curso (pesados)
@@ -57,7 +64,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   return (
     <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title="CARREIRA" onBack={onBack} className="standings hub"
-      action={<><button className="btn-red btn-next" onClick={play}>CORRER</button><button className="btn-ghost" onClick={onBack}>MENU</button></>}>
+      action={<>{free && onContinue ? <button className="btn-red btn-next" onClick={onContinue}>{freeOver ? 'FIM DA TEMPORADA' : 'CONTINUAR'}</button> : <button className="btn-red btn-next" onClick={play}>CORRER</button>}<button className="btn-ghost" onClick={onBack}>MENU</button></>}>
       <nav className="hub-tabs">{tabs.map(([k, l]) => <button key={k} className={`${tab === k ? 'on' : ''} ${k === 'propostas' && offersOpen ? 'hot' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {gate && (
         <div className="mk-gate" role="dialog" aria-modal="true" aria-labelledby="mk-gate-t">
@@ -73,7 +80,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
       )}
 
       {tab === 'eu' && (() => {
-        const b = band(playerTeam);
+        const b = free ? { c1: "#2b3038", c2: "#171a20", dark: false } : band(playerTeam);
         const [first, lastN] = splitName(driver?.name ?? 'Você');
         const meW = who('player', driver, playerTeam);
         const top = table.slice(0, 5);
@@ -84,14 +91,15 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
           <section className={`ch-hero ${b.dark ? 'ink' : ''}`} style={{ ['--c1' as string]: b.c1, ['--c2' as string]: b.c2, ['--cc' as string]: CAT_COLOR[world.playerCat] }}>
             <span className="ch-face"><Face w={meW} driver={driver} /></span>
             <div className="ch-id">
-              <span className="ch-kick"><b>{world.playerCat}</b> TEMPORADA {world.year} · ETAPA {Math.min(round + 1, ROUNDS[world.playerCat])}/{ROUNDS[world.playerCat]}</span>
+              <span className="ch-kick"><b>{world.playerCat}</b> TEMPORADA {world.year} · ETAPA {Math.min((free ? freeDone : round) + 1, ROUNDS[world.playerCat])}/{ROUNDS[world.playerCat]}</span>
               <h2>{first && <small>{first}</small>}{lastN}</h2>
-              <span className="ch-team"><TeamLogo team={playerTeam} size={26} />{playerTeam.name}<i>#{driver?.number ?? 27}</i></span>
+              {free ? <span className="ch-team fa-none">SEM EQUIPE<i>#{driver?.number ?? 27}</i></span>
+                : <span className="ch-team"><TeamLogo team={playerTeam} size={26} />{playerTeam.name}<i>#{driver?.number ?? 27}</i></span>}
             </div>
             <div className="ch-pos">
               <small>NO CAMPEONATO</small>
-              <b>{world.cats[world.playerCat].done ? `P${myPos}` : '—'}</b>
-              <span>{playerPoints.player ?? 0} PONTOS</span>
+              <b>{world.cats[world.playerCat].done && myPos ? `P${myPos}` : '—'}</b>
+              <span>{myPts} PONTOS</span>
             </div>
           </section>
 
@@ -103,6 +111,8 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
             <div><ChevronsUp size={18} /><b>{st?.gained.player ?? 0}</b><small>POSIÇÕES GANHAS</small><span>largada → chegada</span></div>
           </div>
 
+          {free && <FreeAgentPanel world={world} onAccept={() => onAcceptMid?.()} onDecline={() => onDeclineMid?.()} onContinue={onContinue} />}
+
           {offersOpen && <button className="ch-alert" onClick={() => setTab('propostas')}><Mail size={18} /><span className="ch-alert-t">Você tem <b>{world.offers!.length} {world.offers!.length === 1 ? 'proposta aberta' : 'propostas abertas'}</b> até a 1ª etapa</span><span>VER ›</span></button>}
 
           <div className="ch-cols">
@@ -110,7 +120,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
               <header><h3>CLASSIFICAÇÃO <em>{world.playerCat}</em></h3><button className="mk-link" onClick={() => setTab('temporada')}>VER TUDO ›</button></header>
               <ol className="gb-list">
                 {top.map((s, i) => <Row key={s.id} big={i === 0} pos={i + 1} id={s.id} right={`${s.pts}`} unit="PTS" driver={driver} playerTeam={playerTeam} />)}
-                {showMe && <Row pos={myPos} id="player" right={`${playerPoints.player ?? 0}`} unit="PTS" driver={driver} playerTeam={playerTeam} />}
+                {showMe && myPos > 0 && <Row pos={myPos} id="player" right={`${myPts}`} unit="PTS" driver={driver} playerTeam={playerTeam} />}
               </ol>
             </section>
             <section className="ch-panel">
