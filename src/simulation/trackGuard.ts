@@ -64,3 +64,14 @@ export function straightCalm(st: VehicleState, steer: number, dt: number): void 
   st.yawRate = r * (1 - k);
   st.vy = vy * (1 - k * 0.6);
 }
+
+/**
+ * O carro aponta no sentido da pista (até ~78° de desvio) e anda para a frente? A linha invisível
+ * (trackGuard) e o limite do volante na borda (edgeSteer) leem o volante no referencial da pista:
+ * com o carro rodado (de ré, depois de levar uma batida) eles travavam justamente o lado que faz o
+ * carro dar a volta e voltar, e o piloto ficava sem conseguir virar. `tan` = sentido da pista.
+ */
+export function facingTrack(heading: number, speed: number, tan: { x: number; z: number }): boolean {
+  if (speed < 0) return false;
+  return Math.sin(heading) * tan.x + Math.cos(heading) * tan.z > 0.2;
+}

@@ -18,7 +18,7 @@ import { LapTimer, type LapEvent } from '../simulation/track/LapTimer';
 import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { personaFor } from '../simulation/ai/persona';
 import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
-import { edgeSteer, straightCalm, trackGuard } from '../simulation/trackGuard';
+import { edgeSteer, facingTrack, straightCalm, trackGuard } from '../simulation/trackGuard';
 import { brakeZones, cornerSpeed, racingLine, speedProfile, DEFAULT_LINE } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
@@ -1420,7 +1420,7 @@ export class RaceScene {
     }
     // perto da borda o volante não joga o carro para fora (linha invisível, ver trackGuard)
     if (!pilot && this.phase !== 'finished') {
-      const over = this.edgeOver(q.index);
+      const over = this.facingTrack(this.state, q.sample.tan) ? this.edgeOver(q.index) : null;
       if (over !== null) input = { ...input, steering: edgeSteer(input.steering, q.lateral, q.sample.hw, KERB_WIDTH, this.input.cornerNeed, over) };
     }
     const inLane = !!pilot && inPitRange(ps);
@@ -1814,9 +1814,15 @@ export class RaceScene {
     if (v < 4) return;
     const q = this.track.query(st.x, st.z, index); const sm = q.sample;
     if (q.lateral > 0 && ps > PIT.inStart - 90 && ps < PIT.inStart + 60) return; // faixa de entrada do box
+    if (!this.facingTrack(st, sm.tan)) return; // rodado / de lado / de ré: o piloto manobra livre
     const over = this.edgeOver(q.index, v);
     if (over === null) return;
     this.guardOn = trackGuard(st, sm.left, q.lateral, sm.hw, KERB_WIDTH, over, dt, this.wet);
+  }
+
+  /** a linha invisível e o limite do volante na borda só valem com o carro no sentido da pista (trackGuard.facingTrack) */
+  private facingTrack(st: VehicleState, tan: { x: number; z: number }): boolean {
+    return facingTrack(st.heading, st.speed, tan);
   }
 
   /** velocidade ÷ velocidade da curva neste trecho (a linha invisível cede acima dela); null quando não vale */
@@ -2035,7 +2041,9 @@ export class RaceScene {
     const fw = forwardOf(next.heading);
     const intoWall = fw.x * this.wallNx + fw.z * this.wallNz > 0.03;
     if (this.wallTouch > 0 && intoWall && this.throttle > 0.1 && Math.abs(next.speed) < 20) {
-      const dir = Math.cos(next.heading - this.wallTan) >= 0 ? this.wallTan : this.wallTan + Math.PI;
+      // gira para o sentido da corrida (até 150° de desvio): rodado de bico no muro, antes alinhava
+      // de ré na pista quando o bico passava de 90° e o piloto ainda tinha de dar a volta inteira
+      const dir = Math.cos(next.heading - this.wallTan) >= -0.87 ? this.wallTan : this.wallTan + Math.PI;
       const diff = Math.atan2(Math.sin(dir - next.heading), Math.cos(dir - next.heading));
       next.heading += Math.sign(diff) * Math.min(Math.abs(diff), 1.4 * this.throttle * this.fixedDt);
     }
