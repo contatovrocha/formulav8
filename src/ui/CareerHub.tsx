@@ -20,13 +20,16 @@ import { Shell } from './Flow';
 import { CAT_COLOR, Row, StarsCard, TeamRows } from './Standings';
 import { ArchivedSeason, MarketPanel, NewsList, OffersBoard, YouMarket } from './Market';
 import { hasMarket, latestNews, market } from '../career/market';
+import { fin, hasFin } from '../career/finance';
+import { SponsorPanel } from './Sponsor';
 
-type Tab = 'eu' | 'propostas' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
+type Tab = 'eu' | 'propostas' | 'patrocinio' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
-export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay }: {
+export function CareerHub({ world, playerPoints, driver, playerTeam, season, round, canSign, onAccept, onBack, onPlay, onWorld }: {
   world: CareerWorld; playerPoints: Record<string, number>; driver: DriverProfile | null; playerTeam: Team; season: RaceEvent[]; round: number;
-  canSign: boolean; onAccept: (o: Offer) => void; onBack: () => void; onPlay: () => void;
+  canSign: boolean; onAccept: (o: Offer) => void; onBack: () => void; onPlay: () => void; onWorld: (w: CareerWorld) => void;
 }) {
+  const spN = hasFin(world) ? fin(world).offers.length : 0;
   const offersOpen = canSign && (world.offers?.length ?? 0) > 0;
   const must = hasMarket(world) && !!market(world).mustChoose && offersOpen;
   const [tab, setTab] = useState<Tab>(offersOpen ? 'propostas' : 'eu');
@@ -44,7 +47,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const hist = world.history ?? [];
   const titles = hist.filter((h) => h.pos === 1).length;
   const raced = [...new Set([...hist.map((h) => h.cat), world.playerCat])];
-  const tabs: [Tab, string][] = [['eu', 'VOCÊ'], ['propostas', `PROPOSTAS${offersOpen ? ` (${world.offers!.length})` : ''}`], ['mercado', 'MERCADO'], ['temporada', 'TEMPORADA'], ['geral', 'RANKING GERAL'], ['historico', 'HISTÓRICO'], ['calendario', 'CALENDÁRIO']];
+  const tabs: [Tab, string][] = [['eu', 'VOCÊ'], ['propostas', `PROPOSTAS${offersOpen ? ` (${world.offers!.length})` : ''}`], [ 'patrocinio', `PATROCÍNIO${spN ? ` (${spN})` : ''}`], ['mercado', 'MERCADO'], ['temporada', 'TEMPORADA'], ['geral', 'RANKING GERAL'], ['historico', 'HISTÓRICO'], ['calendario', 'CALENDÁRIO']];
   const archive = hasMarket(world) ? market(world).seasons : [];
   const years = [...new Set([world.year, ...archive.map((s) => s.year), ...world.log.map((l) => l.year)])].sort((a, b) => b - a);
   const arch = archive.find((s) => s.year === year);
@@ -128,6 +131,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
 
       {tab === 'propostas' && <OffersBoard world={world} canSign={canSign} onAccept={onAccept} driver={driver} playerTeam={playerTeam} />}
 
+      {tab === 'patrocinio' && <SponsorPanel world={world} onWorld={onWorld} />}
       {tab === 'mercado' && <MarketPanel world={world} playerPoints={playerPoints} driver={driver} playerTeam={playerTeam} />}
 
       {tab === 'temporada' && (

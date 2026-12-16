@@ -33,6 +33,7 @@ export interface SeasonArchive {
 }
 /** Estado do mercado guardado no mundo da carreira. */
 export interface MarketState {
+  fin?: import('./finance').FinState;
   v: 1;
   /** fãs de cada marca de equipe (chave da marca: 'F3:ignis' = equipe nascida na F3, vaga ignis) */
   teamFans: Record<string, number>;

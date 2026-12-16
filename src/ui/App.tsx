@@ -15,6 +15,7 @@ import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDr
 import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket } from '../career/market';
+import { ensureFinance } from '../career/finance';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
@@ -143,9 +144,11 @@ export default function App() {
   setBrandMap(world?.market?.brands);
   // mercado (fãs, diretoria, torcida): carreiras antigas ganham o mercado deduzido da temporada atual, uma vez
   useEffect(() => {
-    if (!world || hasMarket(world)) return;
+    if (!world || (hasMarket(world) && world.market?.fin)) return;
     const w = structuredClone(world);
-    if (ensureMarket(w, champ?.points)) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
+    const a = ensureMarket(w, champ?.points);
+    const b = ensureFinance(w);
+    if (a || b) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
   }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Aceitar convite: só antes da 1ª corrida do ano (a equipe e a categoria mudam já). */
@@ -327,7 +330,7 @@ export default function App() {
   if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep('intro'); }}
     offers={seasonLog.offers ?? []} onAccept={seasonLog.offers?.length ? signOffer : undefined} money={world?.money} />;
   if (step === 'career' && world) return <CareerHub world={world} playerPoints={champ?.points ?? {}} driver={driver} playerTeam={catTeam(world.playerCat, world.playerTeam)} season={champSeason} round={champ?.round ?? 0}
-    canSign={canSign} onAccept={signOffer} onBack={() => setStep('menu')} onPlay={() => { if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
+    canSign={canSign} onAccept={signOffer} onWorld={setWorld} onBack={() => setStep('menu')} onPlay={() => { if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
 
   return (
     <div className="stage stage-home">
