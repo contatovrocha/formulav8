@@ -19,7 +19,7 @@ import { Field, makeCar, type FieldCar } from '../simulation/ai/field';
 import { personaFor } from '../simulation/ai/persona';
 import { AIDriver, carProfile, driverMargin, laneChoice, lineCurvature, makePath, optimalLine, teamCar, type PathData } from '../simulation/ai/driver';
 import { edgeSteer, facingTrack, straightCalm, trackGuard } from '../simulation/trackGuard';
-import { brakeAssist } from '../simulation/brakeAssist';
+import { brakeAssist, followLine } from '../simulation/brakeAssist';
 import { brakeZones, cornerSpeed, racingLine, speedProfile, DEFAULT_LINE, type LineParams } from '../simulation/ai/racingLine';
 import { BotAudio, EngineAudio } from './audio/EngineAudio';
 import { FxAudio } from './audio/FxAudio';
@@ -227,6 +227,8 @@ export class RaceScene {
   private readonly lineCurv: number[];
   /** aderência e pressão do carro do jogador (acerto dele) para o auxílio de frenagem */
   private readonly assistLine: LineParams;
+  /** quanto o jogador vem seguindo a linha de corrida (brakeAssist.followLine) */
+  private assistFollow = 0;
   private readonly profiles = new Map<string, number[]>();
   private readonly player: FieldCar;
   private readonly bots: BotView[] = [];
@@ -1443,11 +1445,13 @@ export class RaceScene {
     // auxílio de frenagem (Ajustes, simulation/brakeAssist.ts): chegando rápido demais na curva, tira o
     // pé e freia sozinho o mínimo que precisa; o pé do piloto sempre pode frear mais
     this.assistOn = 0;
+    // quanto o carro vem seguindo a linha de corrida: nela o auxílio freia no ponto dos rivais; fora, com folga
+    { const n = this.n; const pi = (q.index - this.track.startIndex + n) % n; this.assistFollow = followLine(this.assistFollow, this.path.line, pi, q.lateral, dt); }
     if (!pilot && this.session.brakeAssist !== false && this.phase === 'racing' && !this.debugAutoDrive && this.assistOff <= 0
       && this.airY <= 0.04 && this.facingTrack(this.state, q.sample.tan)) {
       const n = this.n; const pi = (q.index - this.track.startIndex + n) % n;
       const grip = (this.wet ? EVO26.surfaces.wetFactor : 1) * this.thermal.grip * this.damage.gripMul * this.damage.rearGripMul;
-      const a = brakeAssist(this.path.curv, this.path.step, pi, 0, Math.abs(this.state.speed), this.assistLine, grip, this.gravity);
+      const a = brakeAssist(this.lineCurv, this.path.step, pi, 0, Math.abs(this.state.speed), this.assistLine, grip, this.gravity, { line: this.path.line, center: this.path.curv, lat: q.lateral, follow: this.assistFollow });
       if (a.brake > input.brake + 0.02 || a.throttleCap < input.throttle - 0.02) {
         this.assistOn = Math.max(a.brake, a.throttleCap < input.throttle ? 0.3 : 0);
         input = { ...input, brake: Math.max(input.brake, a.brake), throttle: Math.min(input.throttle, a.throttleCap) };

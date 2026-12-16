@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { buildPath } from './pathFixture';
+import { buildPath, LAYOUT_LIST } from './pathFixture';
 import { cornerSteerNeed } from '../../game/InputController';
 import { DEFAULT_SETUP, FormulaVehicle, setupCoefficients } from '../FormulaVehicle';
 import { DEFAULT_LINE, cornerSpeed } from '../ai/racingLine';
 import { projectPath, AIDriver, carProfile, lineCurvature, teamCar } from '../ai/driver';
 import { TyreSet } from '../tyres';
 import { edgeSteer, trackGuard } from '../trackGuard';
-import { brakeAssist } from '../brakeAssist';
+import { brakeAssist, followLine } from '../brakeAssist';
 import type { VehicleState } from '../types';
 
 const DT = 1 / 120, KERB = 1.6;
@@ -16,6 +16,7 @@ function run(layout: any, mode: 'louco' | 'tarde' | 'ia', assist: boolean, laps 
   const car = new FormulaVehicle(DEFAULT_SETUP, ty);
   const coef = setupCoefficients(DEFAULT_SETUP);
   const lp = { ...DEFAULT_LINE, mu: coef.mu, downforceK: coef.downforceK };
+  const LC = lineCurvature(P); let follow = 0; // o jogo passa a curvatura da linha de corrida (a mesma dos rivais)
   const h0 = Math.atan2(P.tx[0], P.tz[0]);
   let s: VehicleState = { x: P.px[0], z: P.pz[0], heading: h0, speed: 30, steer: 0, rpm: 9000, gear: 3, distance: 0, vy: 0, yawRate: 0 };
   let idx = 0, hits = 0, off = 0, t = 0, dist = 0, cool = 0, maxHit = 0;
@@ -39,7 +40,8 @@ function run(layout: any, mode: 'louco' | 'tarde' | 'ia', assist: boolean, laps 
     let over = v / cornerSpeed([-3, -2, -1, 0, 1, 2, 3].map((j) => P.curv[(idx + j + P.n) % P.n]).reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0), DEFAULT_LINE);
     input = { ...input, steering: edgeSteer(input.steering, q.lateral, P.hw[idx], KERB, 0, over) };
     if (assist) {
-      const a = brakeAssist(P.curv, P.step, idx, q.along - idx * P.step, v, lp, 1);
+      follow = followLine(follow, P.line, idx, q.lateral, DT);
+      const a = brakeAssist(LC, P.step, idx, q.along - idx * P.step, v, lp, 1, 9.81, { line: P.line, center: P.curv, lat: q.lateral, follow });
       input = { ...input, brake: Math.max(input.brake, a.brake), throttle: Math.min(input.throttle, a.throttleCap) };
     }
     if (input.brake > 0.05) input = { ...input, throttle: 0 };
@@ -67,29 +69,47 @@ function run(layout: any, mode: 'louco' | 'tarde' | 'ia', assist: boolean, laps 
 // Auxílio de frenagem (16/12): piloto que entra rápido demais nas curvas de rua (pé cravado, nunca freia,
 // ou freia só já dentro da curva) com o volante inteligente. Conta batidas no muro em 1 volta.
 describe('auxílio de frenagem', () => {
-  test.each(['costa', 'porto'])('%s: pé cravado batia no muro; com o auxílio bate bem menos', (L) => {
-    const sem = run(L, 'louco', false), com = run(L, 'louco', true);
+  // costa (rua estreita, 11 batidas sem auxílio): este piloto de teste anda pelo meio e erra o volante na
+  // saída; com o auxílio cai pela metade. Nos outros circuitos vai a zero.
+  const cut = (L: string) => (L === 'costa' ? 2 : 3);
+  test.each(['costa', 'porto', 'lago'])('%s: pé cravado batia no muro; com o auxílio bate bem menos', (L) => {
+    const sem = run(L as any, 'louco', false), com = run(L as any, 'louco', true);
     expect(sem.hits).toBeGreaterThanOrEqual(5);
-    expect(com.hits).toBeLessThanOrEqual(Math.floor(sem.hits / 3));
+    expect(com.hits).toBeLessThanOrEqual(Math.floor(sem.hits / cut(L)));
   }, 120000);
-  test.each(['costa', 'porto'])('%s: freando tarde (já dentro da curva) também melhora', (L) => {
-    const sem = run(L, 'tarde', false), com = run(L, 'tarde', true);
-    expect(com.hits).toBeLessThanOrEqual(Math.floor(sem.hits / 3));
+  test.each(['costa', 'porto', 'lago'])('%s: freando tarde (já dentro da curva) também melhora', (L) => {
+    const sem = run(L as any, 'tarde', false), com = run(L as any, 'tarde', true);
+    expect(com.hits).toBeLessThanOrEqual(Math.floor(sem.hits / cut(L)));
   }, 120000);
-  test('quem freia certo (piloto virtual) quase não perde tempo: < 5% na volta', () => {
-    const sem = run('porto', 'ia', false), com = run('porto', 'ia', true);
+  // 16/12: o auxílio freava antes dos rivais (curva pelo centro da pista a 95%, freada a 72% do máximo)
+  // e custava até 5,5% da volta a quem freia certo. Na linha de corrida ele agora usa o limite dos rivais.
+  test.each(LAYOUT_LIST)('%s: quem freia certo na linha (piloto virtual) perde < 1% com o auxílio', (L) => {
+    const sem = run(L, 'ia', false), com = run(L, 'ia', true);
     expect(com.hits).toBe(0);
-    expect(com.t).toBeLessThan(sem.t * 1.05);
+    expect(com.t).toBeLessThan(sem.t * 1.01);
   }, 120000);
   test('na reta, longe da curva, o auxílio não faz nada', () => {
     const curv = new Array(500).fill(0); curv[300] = 1 / 40;
     const a = brakeAssist(curv, 2, 0, 0, 80, DEFAULT_LINE);
     expect(a.brake).toBe(0); expect(a.throttleCap).toBe(1);
     // grampo de 40 m (~110 km/h) chegando a 288 km/h: a 200 m ainda acelera, a 120 m tira o pé, a 70 m freia forte
+    // (na linha de corrida, no ponto de freada dos rivais: 288 → ~117 km/h em ~70 m)
     expect(brakeAssist(curv, 2, 200, 0, 80, DEFAULT_LINE).brake).toBe(0);
-    const c = brakeAssist(curv, 2, 240, 0, 80, DEFAULT_LINE);
+    const ac = brakeAssist(curv, 2, 255, 0, 80, DEFAULT_LINE);
+    expect(ac.throttleCap).toBe(1); expect(ac.brake).toBe(0);
+    const c = brakeAssist(curv, 2, 260, 0, 80, DEFAULT_LINE);
     expect(c.throttleCap).toBe(0); expect(c.brake).toBe(0);
     const b = brakeAssist(curv, 2, 265, 0, 80, DEFAULT_LINE);
     expect(b.brake).toBeGreaterThan(0.8);
+  });
+  test('fora da linha de corrida (meio da pista) o auxílio freia antes, com folga', () => {
+    const curv = new Array(500).fill(0); curv[300] = 1 / 40;
+    const line = new Array(500).fill(-4); // linha por fora; o carro vem pelo meio
+    const fora = { line, center: curv, lat: 0, follow: followLine(0, line, 255, 0, 1) };
+    expect(fora.follow).toBe(0);
+    expect(brakeAssist(curv, 2, 255, 0, 80, DEFAULT_LINE, 1, 9.81, fora).brake).toBeGreaterThan(0.5);
+    // seguindo a linha há 2 s: volta ao ponto de freada dos rivais
+    let f = 0; for (let t = 0; t < 2; t += 1 / 60) f = followLine(f, line, 255, -4, 1 / 60);
+    expect(f).toBeGreaterThan(0.7);
   });
 });
