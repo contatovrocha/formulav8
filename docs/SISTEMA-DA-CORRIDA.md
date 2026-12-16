@@ -209,7 +209,7 @@ Cada carro tem peças com vida própria: asa dianteira esquerda e direita, bico,
 
 **Custo da parada.** Cerca de 22 s perdidos em relação a passar direto. Desgaste de peças aparece no painel (OLED/HUD).
 
-**Estratégia.** Parada não é obrigatória. Antes de toda sessão o jogador escolhe o pneu (tela de pneus; na corrida já vem marcado o pneu do fim da classificação). Cada equipe rival escolhe na largada o pneu e a volta da parada (2, 3, 4 ou nenhuma) pela posição no grid e pelo seu perfil (undercut, padrão ou overcut); o piloto antecipa se o pneu vai passar de 86% de desgaste. O engenheiro anuncia o plano no grid e avisa na volta da parada ou quando o pneu cai. Tecla B (ou botão BOX) chama o box, também na classificação.
+**Estratégia.** Parada não é obrigatória. Antes de toda sessão o jogador escolhe o pneu (tela de pneus; na corrida já vem marcado o pneu do fim da classificação). Cada equipe rival escolhe na largada o pneu e a volta da parada (2, 3, 4 ou nenhuma) pela posição no grid e pelo seu perfil (undercut, padrão ou overcut); o piloto antecipa se o pneu vai passar de 86% de desgaste. O engenheiro anuncia o plano no grid e avisa na volta da parada ou quando o pneu cai. Tecla B (ou botão BOX) pede o box, também na classificação; apertar B de novo não cancela. Para desistir: tecla N ou botão CANCELAR.
 
 ## Corrida, classificação e carreira F4–F1
 
@@ -219,7 +219,9 @@ Cada carro tem peças com vida própria: asa dianteira esquerda e direita, bico,
 
 **Circuitos.** Seis traçados com nomes próprios: vale (estilo Interlagos), costa (estilo Mônaco), serra (estilo Spa), planície (estilo Monza), lago e porto. Placas amarelas de velocidade em cada curva.
 
-**Carreira.** Começa na F4. Etapas por ano: F4 6, F3 6, F2 8, F1 10. Sobem e descem pelos pontos do ano: F4⇄F3 6 pilotos, F3⇄F2 4, F2⇄F1 2. Convites só no fim do ano, por desempenho (dá para pular categoria, raro). Dinheiro por corrida e prêmios do ano, luvas ao assinar, histórico completo salvo.
+**Carreira.** Começa na F4. Etapas por ano: F4 6, F3 6, F2 8, F1 10. Sobem e descem as EQUIPES, pela média dos 2 carros (os dois precisam ficar até o 11º): F4→F3 3 equipes, F3→F2 2, F2→F1 1, e caem as piores médias na mesma quantidade. Desempate: média, soma, prêmios do ano, pit stop médio, vitórias, pódios. A marca viaja com nome, cores, fãs e histórico; quem sobe começa entre os 3 carros mais fracos e se reforça trocando o piloto mais fraco. Pilotos mudam de categoria por propostas no fim do ano (top 3 sempre recebe proposta da categoria de cima). Dinheiro por corrida, salário por etapa, luvas ao assinar, prêmios do ano, histórico completo salvo.
+
+**Mercado, diretoria e torcida.** Cada equipe tem fãs e prestígio (1 a 5 estrelas); cada piloto tem fãs próprios (30% vão junto quando troca de equipe). Cada piloto tem Diretoria % (lenta, olha a temporada) e Torcida % (rápida, emocional); torcida acima de 80% por 2 anos = ídolo. Renovação no fim do ano, igual para todos, inclusive o jogador: confiança = 70% diretoria + 30% torcida (+10 se ídolo); 60 ou mais renova, 50 a 59 talvez, abaixo de 50 (ou torcida abaixo de 25) não renova. Aviso abaixo de 30% de diretoria. Sem renovação, o jogador escolhe uma proposta antes da 1ª etapa. Telas: PROPOSTAS (analisar/aceitar) e MERCADO (projeção "se acabasse hoje", transferências, notícias), destaques da rodada e arquivo de temporadas.
 
 **Categorias simuladas.** O jogador corre a dele na pista; as outras três são simuladas com carro + força do piloto + estilo (persona) + sorte, sempre iguais para a mesma semente. Os pilotos envelhecem, evoluem, aposentam e trocam de equipe.
 
