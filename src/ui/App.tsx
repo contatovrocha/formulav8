@@ -18,6 +18,7 @@ import { ensureMarket, hasMarket } from '../career/market';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
+import { needsRedoFirstRace, redoFirstRace } from '../career/fixes';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
 import { cloudEnabled, signInGoogle, signOut, watchCloud, type CloudUser } from '../career/cloud';
@@ -58,6 +59,13 @@ export default function App() {
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   const [lastPrize, setLastPrize] = useState<number | null>(null);
   useEffect(() => { keepStorage(); }, []);
+  // correção pontual: refazer a corrida da etapa 1 feita com o pneu que acabava em 2 voltas (fixes.ts)
+  useEffect(() => {
+    if (!needsRedoFirstRace(champ)) return;
+    const r = redoFirstRace(champ!, world);
+    setChamp(r.champ); saveChamp(r.champ);
+    if (r.world && r.world !== world) setWorld(r.world);
+  }, [champ, world]);
   // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
   useEffect(() => {
     if (!world || (world.scoring === 3 && world.starsV === 1 && world.stats?.bestGain)) return;

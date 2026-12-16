@@ -25,10 +25,10 @@ function stint(compound: Compound, laps: number) {
 }
 
 describe('corrida de 5 voltas (pneu dura ~4 voltas)', () => {
-  test('desgaste por volta: macio > médio > duro, médio perto de 20% por volta (desaba na 4ª)', () => {
+  test('desgaste por volta: macio > médio > duro, médio perto de 14% por volta (aguenta 4 voltas)', () => {
     const soft = stint('soft', 2), mid = stint('mid', 2), hard = stint('hard', 2);
     const per = (r: { wear: number[] }) => r.wear[1] - r.wear[0];
-    expect(per(mid)).toBeGreaterThan(0.15); expect(per(mid)).toBeLessThan(0.27);
+    expect(per(mid)).toBeGreaterThan(0.1); expect(per(mid)).toBeLessThan(0.2);
     expect(per(soft)).toBeGreaterThan(per(mid));
     expect(per(hard)).toBeLessThan(per(mid));
   });

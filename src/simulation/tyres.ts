@@ -39,7 +39,7 @@ export interface CompoundSpec {
 }
 
 export const COMPOUNDS: Record<Compound, CompoundSpec> = {
-  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.45, graining: 1.4, blister: 1.3, start: 80 },
+  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.2, graining: 1.4, blister: 1.3, start: 80 },
   mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.0, graining: 1.0, blister: 1.0, start: 80 },
   hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.85, graining: 0.8, blister: 0.7, start: 80 },
   inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 1.0, graining: 0.6, blister: 1.8, start: 60 },
@@ -110,8 +110,10 @@ export interface TyreAxleForces {
  * corrida inteira (~13%/volta). Medido com o piloto virtual a 100% em Vale Rubro.
  */
 export const WEAR_RACE_SCALE = 4.4;
+/** desgaste máximo por metro (antes da escala e do composto), ver thermalWear */
+export const WEAR_CAP_PER_M = 8.5e-6;
 /** Ganho do aquecimento e fração do calor dividida entre os 4 pneus (calibrado com o piloto virtual, 14/12). */
-export const HEAT_GAIN = 0.72;
+export const HEAT_GAIN = 0.66;
 export const HEAT_SHARE = 0.6;
 
 export function wearGrip(wear: number): number {
@@ -268,6 +270,7 @@ export class TyreSet {
   }
 
   private readonly heatTmp = [0, 0, 0, 0];
+  private readonly wearBudget = [WEAR_CAP_PER_M * 400, WEAR_CAP_PER_M * 400, WEAR_CAP_PER_M * 400, WEAR_CAP_PER_M * 400];
 
   /** Calor que entra no pneu agora (°C/s, antes da perda para o ar). */
   private heatIn(w: TyreWheel, v: number): number {
@@ -281,7 +284,7 @@ export class TyreSet {
     const heat = s.heat * (
       1.7 * (0.17 * (w.fy / q4) * v * 0.01 + 0.3 * (w.fz / (q4 * 9.81)) * v * 0.01) +
       0.045 * (Math.abs(w.fx) / q4) * v * 0.01 +
-      0.6 * (slideV / 10) * (sliding ? 1 : 0.2)
+      0.6 * (Math.min(slideV, 8) / 10) * (sliding ? 1 : 0.2)
     ) * (this.wet ? 0.7 : 1);
     // banda fina (pneu gasto) tem menos massa: esquenta mais rápido com o mesmo trabalho
     return heat * (1 + 0.45 * w.wear);
@@ -299,14 +302,23 @@ export class TyreSet {
     const dry = this.wet ? (slick ? 0.8 : 0.6) : this.compound === 'inter' ? 1.4 : this.compound === 'wet' ? 1.8 : 1;
     const hot = Math.max(0, (w.temp - (s.window + s.halfWidth * 0.6)) / s.halfWidth);
     const u = Math.min(1.5, w.usage);
-    w.wear = Math.min(1, w.wear + this.wearScale * s.wear * dry * dt * (3.3e-5 * u * u * v + 9e-4 * (sliding ? slideV : 0) / 10 + 6e-6 * hot * v));
+    const rate = 3.3e-5 * u * u * v + 9e-4 * (sliding ? slideV : 0) / 10 + 6e-6 * hot * v;
+    // teto por metro rodado: patinar, travar, sair da pista ou pilotar no teclado não acaba o pneu em
+    // 2 voltas (pedido do Victor, 15/12: todo pneu aguenta até a 4ª volta na corrida). No limite o médio
+    // gasta ~20%/volta de 5 km na corrida; o normal fica em ~18%.
+    // crédito por metro (até ~400 m guardados): pico numa curva passa, abuso contínuo não
+    const k = this.wheels.indexOf(w);
+    this.wearBudget[k] = Math.min(WEAR_CAP_PER_M * 400, this.wearBudget[k] + WEAR_CAP_PER_M * Math.max(v, 3) * dt);
+    const used = Math.min(rate * dt, this.wearBudget[k]);
+    this.wearBudget[k] -= used;
+    w.wear = Math.min(1, w.wear + this.wearScale * s.wear * dry * used);
     // graining: borracha fria arrastada enrola na banda; limpa devagar quando entra na janela
     const cold = Math.max(0, (s.window - s.halfWidth * 0.55 - w.temp) / 20);
     if (cold > 0 && v > 8) w.graining = Math.min(1, w.graining + s.graining * cold * u * u * v * 2.5e-4 * dt);
     else if (Math.abs(w.temp - s.window) < s.halfWidth * 0.5) w.graining = Math.max(0, w.graining - 0.004 * dt);
     // bolhas: superaquecimento do miolo (permanente)
     const over = Math.max(0, (w.temp - (s.window + s.halfWidth * 0.75)) / 20);
-    if (over > 0) w.blister = Math.min(1, w.blister + s.blister * over * 0.012 * dt);
+    if (over > 0) w.blister = Math.min(1, w.blister + s.blister * over * 0.006 * dt);
     // ponto chato: travada em alta lixa um lado da banda
     if (w.locked) w.flatSpot = Math.min(1, w.flatSpot + (v / 80) * 0.12 * dt);
   }

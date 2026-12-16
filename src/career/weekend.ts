@@ -22,6 +22,8 @@ export interface Championship {
   scoring?: 2 | 3;
   /** Corridas do ano (chegada, largada, volta mais rápida): permitem recalcular os pontos exatos. */
   races?: { round: number; order: { id: string; finished: boolean }[]; grid: string[] | null; fastest: string | null }[];
+  /** correção da etapa 1 já aplicada (ver fixes.ts) */
+  redo1?: boolean;
 }
 
 const CHAMP_KEY = 'formula-career-champ-v1';
