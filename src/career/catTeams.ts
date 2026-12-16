@@ -20,7 +20,7 @@ export function setBrandMap(m: Record<string, string> | null | undefined) {
   if (JSON.stringify(next) !== JSON.stringify(brandMap)) { brandMap = { ...next }; cache.clear(); }
 }
 
-function rawTeam(cat: RacingCategory, slot: string): Team {
+export function rawTeam(cat: RacingCategory, slot: string): Team {
   if (cat === 'F4') return teamById(slot);
   const k = `raw:${cat}:${slot}`;
   let t = cache.get(k);

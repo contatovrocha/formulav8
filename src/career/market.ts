@@ -19,7 +19,7 @@ import { CATS, ROUNDS, catDrivers, catStandings, type CareerWorld, type SeasonLo
 // ------------------------------------------------------------------------------------------- tipos
 export interface Rel { dir: number; tor: number; idol: number; warned?: number }
 export interface NewsItem { b: number; year: number; cat: RacingCategory | null; round: number | null; kind: NewsKind; text: string; id?: string; me?: boolean }
-export type NewsKind = 'campeao' | 'vitoria' | 'remontada' | 'idolo' | 'cobranca' | 'equipe' | 'mercado' | 'torcida' | 'temporada' | 'voce';
+export type NewsKind = 'campeao' | 'patrocinio' | 'leilao' | 'vitoria' | 'remontada' | 'idolo' | 'cobranca' | 'equipe' | 'mercado' | 'torcida' | 'temporada' | 'voce';
 export interface Transfer {
   year: number; id: string; name: string;
   kind: 'equipe-sobe' | 'equipe-cai' | 'reforco' | 'dispensa' | 'convite' | 'troca' | 'torcida' | 'estreia' | 'aposentou' | 'voce';
@@ -55,8 +55,8 @@ export interface MarketState {
 
 export const TEAM_SWAP: Record<'F4' | 'F3' | 'F2', number> = { F4: 3, F3: 2, F2: 1 };
 export const RENEW = { dir: 0.7, tor: 0.3, idolBonus: 10, sure: 60, maybe: 50, torMin: 25 };
-const FAN_TEAM: Record<RacingCategory, [number, number]> = { F4: [20e3, 80e3], F3: [100e3, 300e3], F2: [300e3, 1e6], F1: [1e6, 10e6] };
-const FAN_DRIVER: Record<RacingCategory, [number, number]> = { F4: [1e3, 10e3], F3: [5e3, 40e3], F2: [20e3, 150e3], F1: [100e3, 3e6] };
+export const FAN_TEAM: Record<RacingCategory, [number, number]> = { F4: [20e3, 80e3], F3: [100e3, 300e3], F2: [300e3, 1e6], F1: [1e6, 10e6] };
+export const FAN_DRIVER: Record<RacingCategory, [number, number]> = { F4: [1e3, 10e3], F3: [5e3, 40e3], F2: [20e3, 150e3], F1: [100e3, 3e6] };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
