@@ -18,7 +18,9 @@ import { ensureMarket, hasMarket } from '../career/market';
 import { ensureFinance, trackSponsorList } from '../career/finance';
 import { setTrackSponsors } from '../game/brands';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
-import { simulateRace } from '../career/world';
+import { simulateRace, isFree, makeFree, rng } from '../career/world';
+import { acceptMidOffer, advanceFree, declineOffer, freeSeasonOver, syncFreeAfterRace } from '../career/free';
+import { MidOfferModal } from './FreeAgent';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
@@ -62,6 +64,8 @@ export default function App() {
   const [fresh, setFresh] = useState<Partial<Record<RacingCategory, SimRace[]>>>({});
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   const [lastPrize, setLastPrize] = useState<number | null>(null);
+  /** proposta do meio do ano já vista (a janela não abre de novo até o próximo CONTINUAR) */
+  const [offerSeen, setOfferSeen] = useState(false);
   useEffect(() => { keepStorage(); }, []);
   // correção pontual: refazer a corrida da etapa 1 feita com o pneu que acabava em 2 voltas (fixes.ts)
   useEffect(() => {
@@ -96,6 +100,18 @@ export default function App() {
   // prévia das telas de fim de sessão sem correr: ?previa=classificacao | ?previa=corrida
   useEffect(() => {
     const pv = new URLSearchParams(location.search).get('previa');
+    if (pv === 'semequipe') { // sem equipe, com uma proposta aberta (só na memória)
+      for (let seed = 1; seed < 80; seed++) {
+        let w = createWorld('fc', 'F4', seed);
+        ensureMarket(w);
+        makeFree(w, rng(seed), 0.8, { year: w.year, round: 0 });
+        let fr: Partial<Record<RacingCategory, SimRace[]>> = {};
+        while (!freeSeasonOver(w) && !w.free?.offer) { const a = advanceFree(w); w = a.world; fr = a.fresh; }
+        if (!w.free?.offer) continue;
+        setWorldState(w); setFresh(fr); setChamp({ team: w.playerTeam, round: w.cats.F4.done, points: {} }); setMode('champ'); setStep('tables');
+        return;
+      }
+    }
     if (pv === 'tabelas' || pv === 'temporada' || pv === 'carreira') { // carreira de mentira, só na memória (não grava)
       let w = createWorld('fc', 'F4', 2027);
       ensureMarket(w);
@@ -190,6 +206,9 @@ export default function App() {
     return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };
   }));
 
+  // sem equipe não há fim de semana: qualquer caminho para a etapa cai no painel da carreira (botão CONTINUAR)
+  useEffect(() => { if (world?.free && mode === 'champ' && (step === 'intro' || step === 'car' || step === 'tyre')) setStep('career'); }, [step, mode, world]);
+
   /** Mundo da carreira: cria na 1ª vez (com a equipe escolhida) e converte um campeonato antigo sem perder pontos. */
   function ensureWorld(t: string): { w: CareerWorld; c: Championship | null } {
     if (world) return { w: world, c: champ };
@@ -252,8 +271,9 @@ export default function App() {
       if (world) { // prêmio em dinheiro e números do ano; as outras categorias correm (simuladas) na mesma proporção
         const rec = recordPlayerRace(world, order, raceGrid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])), (r.stops ?? []).map((x) => ({ slot: TEAMS[x.team]?.id ?? '', tyres: x.tyres, issues: x.issues })));
         setLastPrize(rec.prize);
+        syncFreeAfterRace(rec.world, next.points, next.round); // demitido sem equipe: a categoria passa a ser simulada
         const adv = advanceOthers(rec.world, next.round);
-        if (rec.world.playerTeam !== world.playerTeam) { next.team = rec.world.playerTeam; setChamp(next); saveChamp(next); setTeam(rec.world.playerTeam); }
+        if (!rec.world.free && rec.world.playerTeam !== world.playerTeam) { next.team = rec.world.playerTeam; setChamp(next); saveChamp(next); setTeam(rec.world.playerTeam); }
         setWorld(adv.world);
         setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: raceGrid, fastest: fastestId }] });
       }
@@ -270,12 +290,46 @@ export default function App() {
     const next = applyRace({ ...base, team: world.playerTeam }, order, g, null);
     const rec = recordPlayerRace(world, order, g, undefined, [], true);
     setLastPrize(rec.prize);
+    syncFreeAfterRace(rec.world, next.points, next.round);
     const adv = advanceOthers(rec.world, next.round);
     setChamp(next); saveChamp(next);
     setWorld(adv.world);
     setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: g, fastest: null }] });
     setMode('champ'); setStep('tables');
   }
+
+  /** Sem equipe: CONTINUAR avança uma etapa (todas as categorias simuladas) e mostra as classificações. */
+  function continueFree() {
+    if (!world?.free) return;
+    const base: Championship = champ ?? { team: world.playerTeam, round: 0, points: {} };
+    if (freeSeasonOver(world)) { endSeason(world, { ...base, round: ROUNDS[world.playerCat] }); return; }
+    const go = () => {
+      const a = advanceFree(world);
+      const c: Championship = { ...base, round: a.world.cats[a.world.playerCat].done, quali: null };
+      setWorld(a.world); setFresh(a.fresh); setLastPrize(null);
+      setChamp(c); saveChamp(c);
+      setOfferSeen(false);
+      setMode('champ'); setStep('tables');
+    };
+    const o = world.free.offer;
+    if (o) {
+      void askConfirm({ title: 'Recusar a proposta?', ok: 'RECUSAR E CONTINUAR', cancel: 'VOLTAR',
+        text: `Continuar agora recusa a proposta da ${catTeam(o.cat, o.slot).name} (${o.cat}). A vaga vai para outro piloto e pode demorar para aparecer outra.` }).then((y) => { if (y) go(); });
+    } else if ((world.offers?.length ?? 0) > 0) {
+      void askConfirm({ title: 'Deixar as propostas expirarem?', ok: 'CONTINUAR SEM EQUIPE', cancel: 'VOLTAR',
+        text: 'As propostas do fim do ano valem só até a 1ª etapa. Continuando sem aceitar nenhuma, você passa a temporada sem equipe até alguém te chamar.' }).then((y) => { if (y) go(); });
+    } else go();
+  }
+  /** Aceitar a proposta do meio do ano: volta a correr pela equipe na próxima etapa. */
+  function acceptMid() {
+    if (!world?.free?.offer) return;
+    const w = acceptMidOffer(world);
+    const c: Championship = { team: w.playerTeam, round: w.cats[w.playerCat].done, points: { ...w.cats[w.playerCat].points }, quali: null, history: [], races: [] };
+    setWorld(w); setChamp(c); saveChamp(c); setTeam(w.playerTeam); setTeamState(w.playerTeam);
+    if (driver) { const d = { ...driver, category: w.playerCat }; saveCareer(d); setDriver(d); }
+    setOfferSeen(true); setMode('champ'); setStep('career');
+  }
+  function declineMid() { if (world?.free?.offer) { setWorld(declineOffer(world)); setOfferSeen(true); } }
 
   function afterResults() {
     if (result?.kind === 'quali') { setKind('race'); setStep('tyre'); return; } // antes: escolher o pneu da largada
@@ -294,6 +348,7 @@ export default function App() {
   } : null;
 
   if (step === 'modes') return <ModesScreen champ={champ} rounds={rounds} cat={world?.playerCat ?? driver?.category ?? 'F4'} year={year} onBack={() => setStep('menu')} onPick={(m) => {
+    if (m === 'champ' && world?.free) { setMode('champ'); setStep('career'); return; }
     if (m === 'champ' && champ) {
       const { w, c } = ensureWorld(champ.team);
       if (c && c.round >= ROUNDS[w.playerCat]) { setTeamState(c.team); endSeason(w, c); return; }
@@ -355,14 +410,23 @@ export default function App() {
         nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : mode === 'champ' ? 'CLASSIFICAÇÕES' : seasonOver ? 'FIM DA TEMPORADA' : 'CORRER DE NOVO'} />
     );
   }
+  if (step === 'tables' && world && champ && world.free) {
+    const over = freeSeasonOver(world);
+    return <>
+      <CareerTables world={world} playerPoints={champ.points} races={fresh} driver={driver} playerTeam={teamObj} onMenu={() => setStep('menu')} free
+        nextLabel={over ? 'FIM DA TEMPORADA' : 'CONTINUAR'} onNext={continueFree} onCareer={() => setStep('career')} prize={null} />
+      {world.free.offer && !offerSeen && <MidOfferModal world={world} offer={world.free.offer} onAccept={acceptMid} onDecline={declineMid} onLater={() => { setOfferSeen(true); setStep('career'); }} />}
+    </>;
+  }
   if (step === 'tables' && world && champ) {
     const over = champ.round >= rounds;
     return <CareerTables world={world} playerPoints={champ.points} races={fresh} driver={driver} playerTeam={teamObj} onMenu={() => setStep('menu')}
       nextLabel={over ? 'FIM DA TEMPORADA' : 'PRÓXIMA ETAPA'} onNext={() => (over ? endSeason(world, champ) : setStep('intro'))} prize={lastPrize} />;
   }
-  if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep('intro'); }}
+  if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep(isFree(world) ? 'career' : 'intro'); }} free={isFree(world)}
     offers={seasonLog.offers ?? []} onAccept={seasonLog.offers?.length ? signOffer : undefined} money={world?.money} />;
   if (step === 'career' && world) return <CareerHub world={world} playerPoints={champ?.points ?? {}} driver={driver} playerTeam={catTeam(world.playerCat, world.playerTeam)} season={champSeason} round={champ?.round ?? 0}
+    onContinue={world.free ? continueFree : undefined} onAcceptMid={acceptMid} onDeclineMid={declineMid}
     canSign={canSign} onAccept={signOffer} onWorld={setWorld} onBack={() => setStep('menu')} onPlay={() => { if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
 
   return (

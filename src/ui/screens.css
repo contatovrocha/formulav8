@@ -834,3 +834,16 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .tc-sponsors .sp-logo{width:34px;height:34px;max-height:34px}
 .inj-box{max-width:620px;margin:40px auto;padding:24px;background:#e5484d14;border-left:4px solid #e5484d;border-radius:6px;display:grid;gap:12px;color:#e9edf1;font-size:15px;line-height:1.5}
 .inj-box b{color:#ff7a7e}.inj-box .btn-red{justify-self:start;margin-top:6px}
+
+/* sem equipe (FreeAgent.tsx) */
+.fa-gate>div{border-top-color:var(--tc,#ffd84a);max-height:calc(100vh - 40px);overflow:auto}
+.fa-gate h3{display:flex;align-items:center;gap:10px}
+.fa-kick{display:flex;align-items:center;gap:8px;margin:0 0 6px!important;color:#ffd84a!important;font:italic 900 13px Archivo,sans-serif!important;letter-spacing:.04em}
+.fa-gate .mk-odet{margin:0 0 16px;padding:0;grid-template-columns:1fr 1fr}
+.fa-panel{margin:0 0 16px;border-top:3px solid #ffd84a}
+.fa-panel header b{display:inline-flex;align-items:center;gap:6px}
+.fa-offer{margin:8px 0}
+.fa-go{margin-top:10px;height:44px;padding:0 20px}
+.fa-none{color:#ffd84a;font-weight:800;letter-spacing:.04em}
+.fa-strip{border-left:4px solid #ffd84a}
+.st-seg{display:flex;gap:6px;margin:0 0 10px}

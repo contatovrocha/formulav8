@@ -47,6 +47,8 @@ export interface WDriver {
   team: string;
   titles: number;
   photo?: boolean;   // tem foto (os 22 originais)
+  /** dispensado no meio do ano: fora do grid até o mercado do fim do ano */
+  bench?: boolean;
 }
 
 export interface SimRace { round: number; order: { id: string; finished: boolean }[]; grid?: string[]; fastest?: string | null }
@@ -97,6 +99,8 @@ export interface Offer {
 }
 export interface PlayerSeason {
   year: number; cat: RacingCategory; team: string; pos: number; pts: number; wins: number; podiums: number; gained: number;
+  /** ficou sem equipe em parte do ano (ou no ano todo) */
+  free?: boolean;
   earned: number; to: RacingCategory; via: 'zona' | 'convite' | 'fica'; toTeam?: string;
 }
 
@@ -163,7 +167,26 @@ export interface CareerWorld {
   market?: MarketState;
   /** pit stop do ano por equipe ('F3:slot'): fase (s a mais/menos que a média do carro) e paradas feitas */
   pitCrew?: Record<string, CrewSeason>;
+  /** jogador sem equipe (free.ts): a temporada avança etapa por etapa no botão CONTINUAR */
+  free?: FreeState;
 }
+
+/** Proposta que chega no meio do ano (vaga aberta por uma demissão). */
+export interface MidOffer { cat: RacingCategory; slot: string; perRace: number; salary: number; fired: string; why: string; round: number }
+export interface FreeState {
+  /** quando ficou sem equipe */
+  since: { year: number; round: number };
+  /** nota do jogador (0..1) que as equipes enxergam; cai um pouco a cada etapa parado */
+  score: number;
+  /** etapas sem correr */
+  idle: number;
+  /** proposta aberta (vale até o próximo CONTINUAR) */
+  offer?: MidOffer | null;
+}
+/** O jogador está sem equipe. */
+export const isFree = (w: CareerWorld | null | undefined): boolean => !!w?.free;
+/** Pilotos de IA na categoria: 21 na do jogador (ele ocupa a 22ª vaga), 22 nas outras e quando ele está sem equipe. */
+const seatsFor = (w: CareerWorld, c: RacingCategory) => (c === w.playerCat && !w.free ? 21 : 22);
 
 /** Piloto Estrela de uma etapa: o destaque da corrida (ver starScores). */
 export interface StarPick { year: number; cat: RacingCategory; round: number; id: string; score: number; note: string; where: string; est?: boolean }
@@ -478,17 +501,18 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
 }
 
 /** Pilotos de uma categoria sem o jogador. */
-export const catDrivers = (w: CareerWorld, cat: RacingCategory) => w.drivers.filter((d) => d.cat === cat);
+export const catDrivers = (w: CareerWorld, cat: RacingCategory) => w.drivers.filter((d) => d.cat === cat && !d.bench);
 
 /** Na categoria do jogador são 21 pilotos + ele. Se a equipe dele tem 2, o pior deles vai para a vaga livre. */
-function makeRoomForPlayer(w: CareerWorld, team: string, r: () => number) {
+function makeRoomForPlayer(w: CareerWorld, team: string, r: () => number, keep = false) {
   const cat = w.playerCat;
   const list = catDrivers(w, cat);
-  if (list.length === 22) {
+  if (list.length >= 22) {
     // sobra um: sai o mais fraco da equipe do jogador para a categoria de baixo... ou de cima (F4: sai para a reserva)
     const mates = list.filter((d) => d.team === team).sort((a, b) => a.rating - b.rating);
     const out = mates[0] ?? list[0];
-    w.drivers = w.drivers.filter((d) => d !== out);
+    // keep: fica no banco até o mercado do fim do ano (nada se perde)
+    if (keep) { out.bench = true; out.team = ''; } else w.drivers = w.drivers.filter((d) => d !== out);
   }
   const mates = catDrivers(w, cat).filter((d) => d.team === team);
   if (mates.length >= 2) {
@@ -819,9 +843,9 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
   const fresh: Partial<Record<RacingCategory, SimRace[]>> = {};
   const N = ROUNDS[next.playerCat];
   for (const cat of CATS) {
-    if (cat === next.playerCat) { next.cats[cat].done = playerDone; continue; }
+    if (cat === next.playerCat && !next.free) { next.cats[cat].done = playerDone; continue; }
     const st = next.cats[cat];
-    const target = Math.min(ROUNDS[cat], Math.floor((playerDone * ROUNDS[cat]) / N));
+    const target = cat === next.playerCat ? Math.min(ROUNDS[cat], playerDone) : Math.min(ROUNDS[cat], Math.floor((playerDone * ROUNDS[cat]) / N));
     while (st.done < target) {
       const race = simulateRace(next, cat, st.done);
       addPoints(st.points, race.order, race.grid);
@@ -840,9 +864,10 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
 
 /** Classificação do ano de uma categoria. Na do jogador, `playerPoints` são os pontos do campeonato físico. */
 export function catStandings(w: CareerWorld, cat: RacingCategory, playerPoints?: Record<string, number>): { id: string; pts: number }[] {
-  const pts = cat === w.playerCat && playerPoints ? playerPoints : w.cats[cat].points;
+  const pts = cat === w.playerCat && playerPoints && !w.free ? playerPoints : w.cats[cat].points;
   const ids = catDrivers(w, cat).map((d) => d.id);
-  if (cat === w.playerCat) ids.push('player');
+  // sem equipe: você continua na tabela só com os pontos que fez antes de sair
+  if (cat === w.playerCat && (!w.free || (pts.player ?? 0) > 0)) ids.push('player');
   return ids.map((id) => ({ id, pts: pts[id] ?? 0 })).sort((a, b) => b.pts - a.pts || tieBreak(w, cat, a.id, b.id));
 }
 
@@ -881,8 +906,11 @@ export function zoneOf(cat: RacingCategory, pos: number, total = 22): 'up' | 'do
  * Fecha a temporada: termina as categorias simuladas, aplica acesso/rebaixamento (o jogador também),
  * evolução dos pilotos, aposentadorias, trocas de equipe e carros novos. Pontos zerados.
  */
-export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number>, playerTeam: string): { world: CareerWorld; log: SeasonLog } {
+export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, number>, playerTeam: string): { world: CareerWorld; log: SeasonLog } {
   let w: CareerWorld = advanceOthers(w0, ROUNDS[w0.playerCat]).world;
+  const wasFree = !!w.free;
+  // sem equipe: a categoria dele foi simulada; os pontos dele (de antes de sair) estão lá
+  const playerPoints = wasFree ? { ...w.cats[w.playerCat].points } : playerPoints0;
   w = withExtras(structuredClone(w));
   ensureMarket(w, playerPoints); // carreiras antigas: o mercado nasce deduzido da temporada
   const stats = w.stats!;
@@ -980,7 +1008,7 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   for (const mv of teamMoves) {
     const go = (cat: RacingCategory, slot: string, to: RacingCategory, toSlot: string) => {
       for (const d of catDrivers(w, cat).filter((x) => x.team === slot)) { newCat[d.id] = to; teamAfter[d.id] = toSlot; moved.add(d.id); moves.push({ id: d.id, name: nameOf(d.id), from: cat, to }); }
-      if (w.playerCat === cat && playerTeam === slot) { newCat.player = to; teamAfter.player = toSlot; moved.add('player'); moves.push({ id: 'player', name: nameOf('player'), from: cat, to }); }
+      if (!wasFree && w.playerCat === cat && playerTeam === slot) { newCat.player = to; teamAfter.player = toSlot; moved.add('player'); moves.push({ id: 'player', name: nameOf('player'), from: cat, to }); }
     };
     go(mv.lo, mv.up, mv.hi, mv.down); go(mv.hi, mv.down, mv.lo, mv.up);
     if (mk) pushNews(w, { cat: mv.hi, round: null, kind: 'equipe', text: `${mv.upName} sobe da ${mv.lo} para a ${mv.hi}${mv.filled ? ' (vaga herdada: as equipes aptas não bastaram)' : ''}; ${mv.downName} cai para a ${mv.lo}.` });
@@ -1047,6 +1075,7 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   const mySeason: PlayerSeason = {
     year: w.year, cat: w.playerCat, team: playerTeam, pos: playerPos, pts: playerPoints.player ?? 0, wins: stats.wins.player ?? 0,
     podiums: stats.podiums.player ?? 0, gained: stats.gained.player ?? 0, earned: stats.earned, to: playerTo, via: playerTo === w.playerCat ? 'fica' : 'zona',
+    ...(wasFree ? { free: true } : {}),
   };
 
   // evolução por idade e resultado
@@ -1094,13 +1123,16 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   // mercado: quem mudou de categoria procura equipe; 25% dos outros também trocam
   w.playerCat = playerTo;
   w.playerTeam = playerTeamNew;
+  // dispensados no meio do ano voltam ao mercado
+  for (const d of w.drivers) if (d.bench) { d.bench = false; d.team = ''; }
+  if (w.free) w.free.offer = null;
   for (const c of CATS) {
     const list = catDrivers(w, c);
     // livres: dispensados (diretoria + torcida), convidados, reforços e pedidos da torcida
     const free = mk ? list.filter((d) => dropped.has(d.id) || !!want[d.id] || !d.team) : list.filter((d) => moves.some((m) => m.id === d.id) || r() < 0.25 || !d.team);
     // a categoria nova do jogador: a equipe dele tem uma vaga reservada
-    const reserved: Record<string, number> = c === playerTo ? { [playerTeamNew]: 1 } : {};
-    if (c === playerTo) {
+    const reserved: Record<string, number> = c === playerTo && !wasFree ? { [playerTeamNew]: 1 } : {};
+    if (c === playerTo && !wasFree) {
       const mates = list.filter((d) => d.team === playerTeamNew && !free.includes(d)).sort((a, b) => b.rating - a.rating);
       mates.slice(1).forEach((d) => free.push(d));
     }
@@ -1113,15 +1145,23 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
 
   uniqueCodes(w);
   // convites para o jogador (o histórico do ano decide): ele escolhe na tela do fim do ano
-  let offers = offersFor(w0, w0.playerCat, playerTo, playerPos, score.player ?? 0, playerTeamNew, r, true);
+  // sem equipe: as equipes olham a nota de quando você correu (que cai com o tempo parado) e o que fez no ano
+  const myScore = wasFree ? Math.max(w.free!.score, playerPos ? (score.player ?? 0) * 0.8 : 0) : score.player ?? 0;
+  const myPos = playerPos || 22;
+  let offers = offersFor(w0, w0.playerCat, playerTo, myPos, myScore, wasFree ? '' : playerTeamNew, r, true);
   if (mk) {
     settleMarket(w, before, { moved, requested, reinforced, dropped, invited, retired, year: w.year + 1 });
     if (hasFin(w)) { fanFloor(w); biddingNews(w, w.year + 1, r); rookieArrives(w, w.playerCat); sponsorWindow(w, 'pre', r, w.year + 1); }
-    offers = playerOffers(w, offers, { renewed: !dropped.has('player'), playerPos, from: w0.playerCat, score: score.player ?? 0, requested: requested.get('player') ?? null }, r);
-    market(w).mustChoose = dropped.has('player');
+    offers = playerOffers(w, offers, { renewed: !wasFree && !dropped.has('player'), playerPos: myPos, from: w0.playerCat, score: myScore, requested: requested.get('player') ?? null, free: wasFree }, r);
+    const lost = wasFree || dropped.has('player');
+    market(w).mustChoose = !wasFree && dropped.has('player') && offers.length > 0;
     market(w).salary = undefined;
-    pushNews(w, { cat: w.playerCat, round: null, kind: 'voce', me: true, text: dropped.has('player') ? `A ${catTeam(w0.playerCat, playerTeam).name} não renovou com você. Escolha uma das propostas antes da 1ª etapa.` : `A ${catTeam(playerTo, playerTeamNew).name} quer continuar com você. Veja as propostas antes da 1ª etapa.` });
+    pushNews(w, { cat: w.playerCat, round: null, kind: 'voce', me: true, text: !lost ? `A ${catTeam(playerTo, playerTeamNew).name} quer continuar com você. Veja as propostas antes da 1ª etapa.`
+      : offers.length ? (wasFree ? `Você recebeu ${offers.length} ${offers.length > 1 ? 'propostas' : 'proposta'} para voltar a correr. Elas valem até a 1ª etapa.` : `A ${catTeam(w0.playerCat, playerTeam).name} não renovou com você. Escolha uma das propostas antes da 1ª etapa.`)
+      : `Nenhuma equipe te chamou para ${w.year + 1}. Você começa o ano sem equipe: clique em CONTINUAR etapa por etapa e espere uma vaga abrir.` });
   }
+  // dispensado e sem proposta nenhuma: começa o ano sem equipe (um reserva fica com a vaga)
+  if (!wasFree && dropped.has('player') && offers.length === 0) makeFree(w, r, myScore, { year: w.year + 1, round: 0 });
   w.offers = offers;
   w.history = [...w.history!, mySeason];
   w.stats = emptyStats();
@@ -1141,15 +1181,15 @@ function balance(w: CareerWorld, r: () => number, playerTeam: string, score: Rec
   for (let pass = 0; pass < 4; pass++) {
     for (let k = 0; k < CATS.length; k++) {
       const c = CATS[k];
-      const want = c === w.playerCat ? 21 : 22;
+      const want = seatsFor(w, c);
       const list = catDrivers(w, c);
       if (list.length > want) {
         // sobra: o mais fraco desce (ou sobe, se for a F4 com falta em cima)
         const sc = (d: WDriver) => score[d.id] ?? d.rating / 100;
         const extra = list.sort((a, b) => sc(a) - sc(b)).slice(0, list.length - want);
-        const other = [...CATS].sort((a, b) => Math.abs(CATS.indexOf(a) - k) - Math.abs(CATS.indexOf(b) - k)).find((x) => catDrivers(w, x).length < (x === w.playerCat ? 21 : 22));
+        const other = [...CATS].sort((a, b) => Math.abs(CATS.indexOf(a) - k) - Math.abs(CATS.indexOf(b) - k)).find((x) => catDrivers(w, x).length < seatsFor(w, x));
         if (!other) { w.drivers = w.drivers.filter((d) => !extra.includes(d)); continue; }
-        seat(w, other, extra, r, other === w.playerCat ? { [playerTeam]: 1 } : {});
+        seat(w, other, extra, r, other === w.playerCat && !w.free ? { [playerTeam]: 1 } : {});
       }
     }
   }
@@ -1159,7 +1199,7 @@ function balance(w: CareerWorld, r: () => number, playerTeam: string, score: Rec
 function repairSlots(w: CareerWorld) {
   for (const c of CATS) {
     const list = catDrivers(w, c);
-    const cap = (slot: string) => (c === w.playerCat && slot === w.playerTeam ? 1 : 2);
+    const cap = (slot: string) => (c === w.playerCat && slot === w.playerTeam && !w.free ? 1 : 2);
     const slots = Object.keys(w.cats[c].cars);
     const counts = teamCounts(list);
     for (const slot of Object.keys(counts)) {
@@ -1183,6 +1223,37 @@ export function movePlayerTeam(w0: CareerWorld, from: string, to: string): Caree
   if (there.length >= 2) there.sort((a, b) => a.rating - b.rating)[0].team = from;
   w.playerTeam = to;
   return w;
+}
+
+// ---------------------------------------------------------------------------------- sem equipe
+/**
+ * Põe alguém na vaga `slot` da categoria: o melhor dispensado do ano dessa categoria volta; se não houver,
+ * sobe um estreante. Devolve o piloto.
+ */
+export function fillSeat(w: CareerWorld, cat: RacingCategory, slot: string, r: () => number): WDriver {
+  const back = w.drivers.filter((d) => d.bench && d.cat === cat).sort((a, b) => b.rating - a.rating)[0];
+  if (back) { back.bench = false; back.team = slot; return back; }
+  const used = new Set(w.drivers.map((d) => d.name));
+  const nums = new Set(catDrivers(w, cat).map((d) => d.number));
+  const n = w.drivers.reduce((m, d) => Math.max(m, Number(d.id.replace(/\D/g, '')) || 0), 100) + 1;
+  const d = newDriver(r, `w${n}`, cat, used, nums, true);
+  d.team = slot;
+  w.drivers.push(d);
+  uniqueCodes(w);
+  return d;
+}
+
+/** O jogador fica sem equipe: um reserva assume a vaga dele (a categoria segue com 22 pilotos de IA). */
+export function makeFree(w: CareerWorld, r: () => number, score: number, since: { year: number; round: number }): WDriver {
+  w.free = { since, score: Math.max(0.05, Math.min(1, score)), idle: 0, offer: null };
+  const res = fillSeat(w, w.playerCat, w.playerTeam, r);
+  w.offers = [];
+  if (hasMarket(w)) {
+    const m = market(w);
+    m.salary = 0; m.mustChoose = false;
+    const neg = (m as { neg?: { injury: number } }).neg; if (neg) neg.injury = 0;
+  }
+  return res;
 }
 
 // ---------------------------------------------------------------------------------- salvar
@@ -1280,7 +1351,7 @@ export const SALARY_RACE: Record<RacingCategory, number> = { F4: 15_000, F3: 60_
  * Propostas do jogador com o mercado: renovação da própria equipe ("Quer continuar?"), interesse imparcial
  * (50% desempenho, 20% fãs, 15% pedido da torcida, 15% encaixe de prestígio), rótulo, luvas, salário e companheiro real.
  */
-function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; playerPos: number; from: RacingCategory; score: number; requested: string | null }, r: () => number): Offer[] {
+function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; playerPos: number; from: RacingCategory; score: number; requested: string | null; free?: boolean }, r: () => number): Offer[] {
   const k = CATS.indexOf(ctx.from);
   const myLevel = 1 + ctx.score * 4;
   const fans = driverFans(w, 'player');
@@ -1313,8 +1384,8 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     const g = decorate({ team: teams[Math.floor(r() * Math.min(4, teams.length))], cat: up, salary: SIGNING[up] * (0.6 + ctx.score * 0.8), why: `garantia: P${ctx.playerPos} na ${ctx.from}` });
     if (g) out.splice(out[0]?.own ? 1 : 0, 0, g);
   }
-  // ninguém fica sem equipe: a pior da categoria sempre tem uma vaga
-  if (!out.some((o) => !o.own)) {
+  // vaga garantida só para quem fez um ano razoável; quem foi mal (ou está parado) pode ficar sem equipe
+  if (!ctx.free && ctx.score >= 0.5 && !out.some((o) => !o.own)) {
     const c = w.playerCat;
     const t = Object.keys(w.cats[c].cars).filter((x) => x !== w.playerTeam).sort((a, b) => w.cats[c].cars[a] - w.cats[c].cars[b])[0];
     const d = decorate({ team: t, cat: c, salary: SIGNING[c] * 0.5, why: 'garantia: vaga aberta' });
@@ -1338,8 +1409,10 @@ export function acceptOffer(w0: CareerWorld, offer: Offer): CareerWorld {
   if (offer.own) { w.offers = []; return w; } // fica: só assina (luvas + salário)
   const before = hasMarket(w) ? snapshot(w) : null;
   w.playerCat = offer.cat; w.playerTeam = offer.team;
-  balance(w, r, offer.team);
-  makeRoomForPlayer(w, offer.team, r);
+  const wasFree = !!w.free;
+  w.free = undefined; // volta a correr
+  if (!wasFree) balance(w, r, offer.team);
+  makeRoomForPlayer(w, offer.team, r, wasFree);
   repairSlots(w);
   if (before) {
     settleMarket(w, before, { moved: new Set(), requested: offer.requested ? new Map([['player', brandAt(w, offer.cat, offer.team)]]) : new Map(), reinforced: new Set(), dropped: new Set(), invited: new Set(['player']), retired: [] });

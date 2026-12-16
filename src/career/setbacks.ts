@@ -2,13 +2,13 @@
  * Pontos negativos da carreira (validados pelo Victor): o jogo também tira.
  *  1. Patrocinador rompe antes do fim do contrato (sequência ruim).
  *  2. Demissão no meio do ano: diretoria abaixo de 15% por 3 etapas seguidas → a equipe te troca;
- *     você vai para a equipe mais pobre da categoria, com salário menor.
+ *     60% das vezes ninguém te quer e você fica sem equipe (free.ts); senão vai para a equipe mais pobre.
  *  3. Lesão depois de abandono: fica 1 ou 2 etapas fora; o reserva corre (você não pontua).
  *  7. Fãs caem em sequência ruim (3 etapas fora dos pontos).
  * 11. Novato promissor chega à sua categoria e disputa vaga e patrocinadores.
  */
 import type { RacingCategory } from './types';
-import { ROUNDS, catDrivers, movePlayerTeam, type CareerWorld, type SimRace } from './world';
+import { ROUNDS, catDrivers, makeFree, movePlayerTeam, type CareerWorld, type SimRace } from './world';
 import { hasMarket, market, nameOf, pushNews, relOf, VOCE } from './market';
 import { brlShort, dealsOfDriver, hasFin, fin, wealth } from './finance';
 import { sponsorById } from './sponsors';
@@ -73,6 +73,13 @@ export function afterPlayerRace(w: CareerWorld, order: SimRace['order'], r: () =
   if (s.lowDir >= 3 && left >= 2) {
     const slots = Object.keys(w.cats[cat].cars).filter((x) => x !== w.playerTeam);
     const to = slots.sort((a, b) => wealth(w, cat, a) - wealth(w, cat, b))[0];
+    // 16/12: nem sempre alguém te contrata na hora; sem equipe, a temporada segue no CONTINUAR
+    if (r() < 0.6) {
+      s.lowDir = 0;
+      pushNews(w, { cat, round: done, kind: 'voce', me: true, text: `Demitido: a ${team} dispensou ${VOCE} no meio do ano e nenhuma equipe quis te contratar. Você está sem equipe: clique em CONTINUAR etapa por etapa e espere uma proposta.` });
+      makeFree(w, r, Math.max(0.1, Math.min(0.6, 1 - (i < 0 ? 22 : i) / 22)), { year: w.year, round: done + 1 });
+      return w;
+    }
     if (to) {
       const w2 = movePlayerTeam(w, w.playerTeam, to);
       const s2 = setbacks(w2); s2.lowDir = 0;
