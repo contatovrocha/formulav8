@@ -15,7 +15,8 @@ import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDr
 import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket } from '../career/market';
-import { ensureFinance } from '../career/finance';
+import { ensureFinance, trackSponsorList } from '../career/finance';
+import { setTrackSponsors } from '../game/brands';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
 import { simulateRace } from '../career/world';
 import { PhotoPick } from './PhotoPick';
@@ -144,6 +145,8 @@ export default function App() {
   setRosterWorld(mode === 'champ' || step === 'modes' || step === 'career' ? world : null);
   // marcas que subiram/caíram ocupam vagas de outra categoria: nomes, cores e logos seguem a marca
   setBrandMap(world?.market?.brands);
+  // placas da pista: patrocinadoras da sua categoria (carreira); fora dela, só as marcas do dono
+  setTrackSponsors(mode === 'champ' && world ? trackSponsorList(world) : []);
   // mercado (fãs, diretoria, torcida): carreiras antigas ganham o mercado deduzido da temporada atual, uma vez
   useEffect(() => {
     if (!world || (hasMarket(world) && world.market?.fin)) return;

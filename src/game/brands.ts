@@ -86,3 +86,45 @@ export function sponsorBanner(): THREE.CanvasTexture {
   boards.set('banner', t);
   return t;
 }
+
+// ------------------------------------------------------------------ patrocinadoras fictícias (carreira)
+/** Placa de uma patrocinadora fictícia: forma + sigla e o nome, nas cores da empresa (desenhado em canvas). */
+export interface BoardSponsor { id: string; name: string; colors: [string, string]; shape: 'circle' | 'hex' | 'slash' | 'square' | 'wave' | 'star'; mark: string }
+let trackSponsors: BoardSponsor[] = [];
+/** A carreira informa quem patrocina a categoria do jogador; a pista mistura essas placas com as marcas do dono. */
+export function setTrackSponsors(list: BoardSponsor[]): void { trackSponsors = list.slice(0, 8); }
+export const getTrackSponsors = () => trackSponsors;
+
+export function sponsorBoardTexture(sp: BoardSponsor): THREE.CanvasTexture {
+  const key = 's:' + sp.id;
+  let t = boards.get(key);
+  if (t) return t;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 192;
+  const ctx = c.getContext('2d')!;
+  const [a, b] = sp.colors;
+  ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, 1024, 192);
+  ctx.fillStyle = a; ctx.fillRect(0, 0, 1024, 6); ctx.fillRect(0, 186, 1024, 6);
+  // logo: forma de 150 px à esquerda
+  const cx = 120, cy = 96, R = 72;
+  ctx.fillStyle = a; ctx.beginPath();
+  const poly = (pts: [number, number][]) => { pts.forEach(([x, y], i) => (i ? ctx.lineTo(cx + x * R, cy + y * R) : ctx.moveTo(cx + x * R, cy + y * R))); ctx.closePath(); };
+  if (sp.shape === 'circle') ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  else if (sp.shape === 'hex') poly([[0, -1], [0.87, -0.5], [0.87, 0.5], [0, 1], [-0.87, 0.5], [-0.87, -0.5]]);
+  else if (sp.shape === 'slash') poly([[-0.5, -0.85], [1, -0.85], [0.5, 0.85], [-1, 0.85]]);
+  else if (sp.shape === 'wave') poly([[-1, -0.4], [-0.5, -0.9], [0, -0.4], [0.5, -0.9], [1, -0.4], [1, 0.9], [-1, 0.9]]);
+  else if (sp.shape === 'star') poly(Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.45 : 1; const ang = -Math.PI / 2 + (i * Math.PI) / 5; return [Math.cos(ang) * r, Math.sin(ang) * r] as [number, number]; }));
+  else { ctx.roundRect(cx - R, cy - R, R * 2, R * 2, 18); }
+  ctx.fill();
+  ctx.fillStyle = b; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `900 ${sp.mark.length > 2 ? 48 : 60}px 'Barlow Condensed', Arial Narrow, sans-serif`;
+  ctx.fillText(sp.mark, cx, cy + 4);
+  // nome
+  ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff';
+  let size = 92; ctx.font = `italic 900 ${size}px 'Barlow Condensed', Arial Narrow, sans-serif`;
+  const name = sp.name.toUpperCase();
+  while (ctx.measureText(name).width > 780 && size > 40) { size -= 4; ctx.font = `italic 900 ${size}px 'Barlow Condensed', Arial Narrow, sans-serif`; }
+  ctx.fillText(name, 225, 100);
+  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.shared = true;
+  boards.set(key, t);
+  return t;
+}

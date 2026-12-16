@@ -423,3 +423,14 @@ export function biddingNews(w: CareerWorld, year: number, r: () => number): void
       : `${nameOf(w, t.id)} assina com a ${name} por ${brlShort(pay)} por ano.` });
   }
 }
+
+/** Patrocinadoras que aparecem nas placas da pista: as de maior contrato na categoria do jogador (e as dele). */
+export function trackSponsorList(w: CareerWorld): Sponsor[] {
+  if (!hasFin(w)) return [];
+  const cat = w.playerCat;
+  const keys = new Set(slotsOf(w, cat).map((s) => brandAt(w, cat, s)));
+  const ds = activeDeals(fin(w), w.year).filter((d) => (d.kind === 'team' && keys.has(d.key)) || d.key === 'player').sort((a, b) => (b.key === 'player' ? 1e12 : b.perYear) - (a.key === 'player' ? 1e12 : a.perYear));
+  const out: Sponsor[] = [];
+  for (const d of ds) { const sp = sponsorById(d.sp); if (sp && !out.includes(sp)) out.push(sp); if (out.length >= 8) break; }
+  return out;
+}

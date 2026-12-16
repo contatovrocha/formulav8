@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { applyReal } from './realAssets';
 import { mergeStaticByMaterial } from './drawCalls';
 import { applyPbr } from './visual';
-import { BRANDS, boardTexture, brandTexture, sponsorBanner } from './brands';
+import { BRANDS, boardTexture, brandTexture, getTrackSponsors, sponsorBanner, sponsorBoardTexture } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
 import { applyWidthAndWalls, layoutProfile, type ProfilePoint } from '../simulation/track/layoutProfile';
@@ -869,7 +869,10 @@ export class Track {
   private buildAdBoards(): void {
     const n = this.samples.length;
     const frame = new THREE.MeshStandardMaterial({ color: 0x1b1f26, metalness: 0.5, roughness: 0.5 });
-    const mats = BRANDS.map((b) => new THREE.MeshStandardMaterial({ map: boardTexture(b), roughness: 0.5, emissive: 0xffffff, emissiveMap: boardTexture(b), emissiveIntensity: 0.3 }));
+    // marcas do dono intercaladas com as patrocinadoras da categoria do jogador (carreira)
+    const texs: THREE.Texture[] = BRANDS.map((b) => boardTexture(b));
+    getTrackSponsors().forEach((sp, i) => texs.splice(Math.min(texs.length, 1 + i * 2), 0, sponsorBoardTexture(sp)));
+    const mats = texs.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.3 }));
     this.glow.push(...mats); // painéis de LED: acendem forte à noite
     const geo = new THREE.BoxGeometry(7, 1.5, 0.12);
     // cada face da caixa como geometria própria (para juntar as placas por material)
