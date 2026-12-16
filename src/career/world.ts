@@ -22,7 +22,7 @@ import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { afterPlayerRace, rookieArrives } from './setbacks';
-import { applyTeamMoves, archiveSeason, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
+import { applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -169,6 +169,41 @@ export interface CareerWorld {
   pitCrew?: Record<string, CrewSeason>;
   /** jogador sem equipe (free.ts): a temporada avança etapa por etapa no botão CONTINUAR */
   free?: FreeState;
+  /** resultado de cada etapa de todos os anos e categorias (chave 'ano|cat|etapa'), nunca apagado */
+  results?: Record<string, RoundRes>;
+  /** nome e equipe de quem correu cada ano/categoria (chave 'ano|cat'): id → [nome, equipe] */
+  resNames?: Record<string, Record<string, [string, string]>>;
+  /** 1 = etapas do ano em curso de antes do arquivo foram recuperadas */
+  resV?: 1;
+}
+
+/** Uma etapa guardada: chegada (ids), quem abandonou, grid da classificação e volta mais rápida. */
+export interface RoundRes { o: string[]; dnf?: string[]; g?: string[] | null; f?: string | null }
+export const resKey = (year: number, cat: RacingCategory, round: number) => `${year}|${cat}|${round}`;
+
+/** Guarda o resultado da etapa (e o nome/equipe de quem correu, para sempre). */
+export function saveResult(w: CareerWorld, cat: RacingCategory, round: number, race: { order: SimRace['order']; grid?: string[] | null; fastest?: string | null }): void {
+  const res = (w.results ??= {});
+  res[resKey(w.year, cat, round)] = { o: race.order.map((x) => x.id), ...(race.order.some((x) => !x.finished) ? { dnf: race.order.filter((x) => !x.finished).map((x) => x.id) } : {}), g: race.grid ?? null, ...(race.fastest ? { f: race.fastest } : {}) };
+  const names = ((w.resNames ??= {})[`${w.year}|${cat}`] ??= {});
+  for (const o of race.order) {
+    if (o.id === 'player') { names.player = ['player', w.free ? '' : teamName(w, cat, w.playerTeam)]; continue; }
+    const d = w.drivers.find((x) => x.id === o.id);
+    if (d) names[o.id] = [d.name, teamName(w, cat, d.team)];
+  }
+}
+const teamName = (w: CareerWorld, cat: RacingCategory, slot: string) => (slot ? (hasMarket(w) ? brandName(w, cat, slot) : catTeam(cat, slot).name) : '');
+
+/** Carreiras de antes do arquivo de etapas: recupera o que ainda existe do ano em curso (a sua categoria inteira e as últimas das outras). */
+export function backfillResults(w0: CareerWorld, champRaces?: { round: number; order: SimRace['order']; grid: string[] | null; fastest: string | null }[]): CareerWorld | null {
+  if (w0.resV) return null;
+  const w = structuredClone(w0);
+  w.resV = 1;
+  for (const c of CATS) {
+    const list = c === w.playerCat && !w.free && champRaces?.length ? champRaces : w.cats[c].races;
+    for (const r of list) if (!w.results?.[resKey(w.year, c, r.round)]) saveResult(w, c, r.round, r);
+  }
+  return w;
 }
 
 /** Proposta que chega no meio do ano (vaga aberta por uma demissão). */
@@ -292,6 +327,7 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
 export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>, stops?: { slot: string; tyres: number; issues: string[] }[], injured = false): { world: CareerWorld; prize: number } {
   let w = withExtras(structuredClone(w0));
   recordRace(w, w.playerCat, w.cats[w.playerCat].done, order, grid, best);
+  { const f = best ? Object.entries(best).filter(([, t]) => t != null).sort((a, b) => (a[1] as number) - (b[1] as number))[0]?.[0] ?? null : null; saveResult(w, w.playerCat, w.cats[w.playerCat].done, { order, grid, fastest: f }); }
   recordPitStops(w, w.playerCat, w.cats[w.playerCat].done, order, stops);
   const fast = best ? Object.entries(best).filter(([, t]) => t != null).sort((a, b) => (a[1] as number) - (b[1] as number))[0]?.[0] ?? null : null;
   awardStar(w, w.playerCat, { round: w.cats[w.playerCat].done, order, grid, fastest: fast });
@@ -855,6 +891,7 @@ export function advanceOthers(w: CareerWorld, playerDone: number): { world: Care
       marketAfterRace(next, cat, race);
       financeAfterRace(next, cat, race);
       st.races = [...st.races, race].slice(-3);
+      saveResult(next, cat, race.round, race);
       (fresh[cat] ??= []).push(race);
       st.done++;
     }

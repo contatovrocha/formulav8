@@ -18,7 +18,7 @@ import { ensureMarket, hasMarket } from '../career/market';
 import { ensureFinance, trackSponsorList } from '../career/finance';
 import { setTrackSponsors } from '../game/brands';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
-import { simulateRace, isFree, makeFree, rng } from '../career/world';
+import { simulateRace, isFree, makeFree, rng, backfillResults } from '../career/world';
 import { acceptMidOffer, advanceFree, declineOffer, freeSeasonOver, syncFreeAfterRace } from '../career/free';
 import { MidOfferModal } from './FreeAgent';
 import { PhotoPick } from './PhotoPick';
@@ -170,6 +170,12 @@ export default function App() {
     const a = ensureMarket(w, champ?.points);
     const b = ensureFinance(w);
     if (a || b) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
+  }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
+  // arquivo de etapas (16/12): carreiras antigas recuperam as etapas do ano em curso que ainda existem, uma vez
+  useEffect(() => {
+    if (!world || world.resV) return;
+    const w = backfillResults(world, champ?.races);
+    if (w) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
   }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Aceitar convite: só antes da 1ª corrida do ano (a equipe e a categoria mudam já). */
