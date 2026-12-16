@@ -22,7 +22,7 @@ import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { afterPlayerRace, rookieArrives } from './setbacks';
-import { applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
+import { applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, renewalOf, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -1033,7 +1033,7 @@ export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, numbe
   if (mk) { ensureFinance(w, r); financeSeasonEnd(w, playerPoints, teamMoves, r); }
   if (mk) archiveSeason(w, playerPoints, { ...cp }, teamMoves);
   const requests = mk ? fanRequests(w, playerPoints) : [];
-  const decision = Object.fromEntries([...w.drivers.map((d) => d.id), 'player'].map((id) => [id, mk ? renewal(relOf(w, id)) : 'renova'])) as Record<string, 'renova' | 'talvez' | 'dispensa'>;
+  const decision = Object.fromEntries([...w.drivers.map((d) => d.id), 'player'].map((id) => [id, mk ? renewalOf(w, id) : 'renova'])) as Record<string, 'renova' | 'talvez' | 'dispensa'>;
   const moves: Move[] = [];
   const newCat: Record<string, RacingCategory> = {};
   const teamAfter: Record<string, string> = {};

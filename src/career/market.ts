@@ -89,7 +89,12 @@ export function carRank(w: CareerWorld, cat: RacingCategory, slot: string): numb
   return Object.keys(cars).sort((a, b) => cars[b] - cars[a]).indexOf(slot) + 1;
 }
 /** Chegada esperada pelo carro: carro 5º mais forte → P9,5. */
-export const expectedPos = (w: CareerWorld, cat: RacingCategory, slot: string) => 2 * carRank(w, cat, slot) - 0.5;
+/**
+ * Posição que a diretoria espera do carro (16/12): a média real de chegada de cada carro nas simulações
+ * (melhor carro ~P6, pior ~P16, com abandonos e sorte). Antes era 2×ranking−0,5 (P1,5 para o melhor carro),
+ * e quem pilotava os melhores carros vivia "em risco" mesmo indo bem.
+ */
+export const expectedPos = (w: CareerWorld, cat: RacingCategory, slot: string) => 5.8 + (carRank(w, cat, slot) - 1) * 1.06;
 
 export const teamFans = (w: CareerWorld, cat: RacingCategory, slot: string) => market(w).teamFans[brandAt(w, cat, slot)] ?? 0;
 export const driverFans = (w: CareerWorld, id: string) => market(w).fans[id] ?? 0;
@@ -105,14 +110,58 @@ export function prestige(w: CareerWorld, cat: RacingCategory, slot: string): num
 
 export const relOf = (w: CareerWorld, id: string): Rel => market(w).rel[id] ?? { dir: 60, tor: 50, idol: 0 };
 export const isIdol = (r: Rel) => r.idol >= 2;
-/** Confiança da equipe no piloto: 70% diretoria + 30% torcida (+10 se ídolo). */
-export const confidence = (r: Rel) => RENEW.dir * r.dir + RENEW.tor * r.tor + (isIdol(r) ? RENEW.idolBonus : 0);
+/** Confiança da equipe no piloto: 70% diretoria + 30% torcida (+10 se ídolo) + crédito pelo histórico. */
+export const confidence = (r: Rel, bonus = 0) => RENEW.dir * r.dir + RENEW.tor * r.tor + (isIdol(r) ? RENEW.idolBonus : 0) + bonus;
 export type Renewal = 'renova' | 'talvez' | 'dispensa';
-export function renewal(r: Rel): Renewal {
-  const c = confidence(r);
-  if (c < RENEW.maybe || r.tor < RENEW.torMin) return 'dispensa';
+export function renewal(r: Rel, bonus = 0): Renewal {
+  const c = confidence(r, bonus);
+  // torcida contra só derruba quem não tem histórico que o segure
+  if (c < RENEW.maybe || (r.tor < RENEW.torMin && bonus < 10)) return 'dispensa';
   return c >= RENEW.sure ? 'renova' : 'talvez';
 }
+
+/**
+ * Crédito pelo histórico (pedido do Victor, 16/12, vale para todos os pilotos): a diretoria não olha só as
+ * últimas corridas. Soma, até +20 na confiança:
+ * - ranking geral de pilotos: top 3 +10, top 10 +6, top 25 +3;
+ * - subir de categoria junto com a equipe atual: +5 por subida (até +10);
+ * - equipe atual no top 10 do ranking geral de equipes: +4;
+ * - títulos nos últimos 3 anos: +4 cada (até +8).
+ */
+export const CREDIT_MAX = 20;
+let rankCache: { w: CareerWorld; cp: unknown; tp: unknown; n: number; d: Map<string, number>; t: Map<string, number> } | null = null;
+function ranks(w: CareerWorld) {
+  if (rankCache && rankCache.w === w && rankCache.cp === w.careerPts && rankCache.tp === w.teamPts && rankCache.n === w.drivers.length) return rankCache;
+  const cp = w.careerPts ?? {};
+  const ids = [...w.drivers.map((d) => d.id), 'player'].sort((a, b) => (cp[b] ?? 0) - (cp[a] ?? 0));
+  const tp = w.teamPts ?? {};
+  const keys = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => `${c}:${s}`)).sort((a, b) => (tp[b] ?? 0) - (tp[a] ?? 0));
+  rankCache = { w, cp: w.careerPts, tp: w.teamPts, n: w.drivers.length, d: new Map(ids.map((id, i) => [id, (cp[id] ?? 0) > 0 ? i + 1 : 999])), t: new Map(keys.map((k, i) => [k, (tp[k] ?? 0) > 0 ? i + 1 : 999])) };
+  return rankCache;
+}
+export function credit(w: CareerWorld, id: string): { v: number; parts: string[] } {
+  if (!hasMarket(w) || (id === 'player' && w.free)) return { v: 0, parts: [] };
+  const parts: string[] = [];
+  let v = 0;
+  const rk = ranks(w);
+  const rd = rk.d.get(id) ?? 999;
+  const a = rd <= 3 ? 10 : rd <= 10 ? 6 : rd <= 25 ? 3 : 0;
+  if (a) { v += a; parts.push(`${rd}º no ranking geral +${a}`); }
+  const cat = catOf(w, id); const slot = teamOf(w, id);
+  if (cat && slot) {
+    const team = brandName(w, cat, slot);
+    const ups = market(w).transfers.filter((t) => t.id === id && t.kind === 'equipe-sobe' && t.to?.team === team).length;
+    if (ups) { const b = Math.min(10, ups * 5); v += b; parts.push(`subiu ${ups}x com a equipe +${b}`); }
+    const rt = rk.t.get(`${cat}:${slot}`) ?? 999;
+    if (rt <= 10) { v += 4; parts.push(`equipe ${rt}º no ranking de equipes +4`); }
+  }
+  const titles = (w.rec?.[id]?.titles ?? []).filter((t) => t.year >= w.year - 3).length;
+  if (titles) { const b = Math.min(8, titles * 4); v += b; parts.push(`${titles} ${titles > 1 ? 'títulos' : 'título'} recente${titles > 1 ? 's' : ''} +${b}`); }
+  return { v: Math.min(CREDIT_MAX, v), parts };
+}
+/** Confiança e status de renovação com o crédito pelo histórico. */
+export const confOf = (w: CareerWorld, id: string) => confidence(relOf(w, id), credit(w, id).v);
+export const renewalOf = (w: CareerWorld, id: string) => renewal(relOf(w, id), credit(w, id).v);
 export const RENEWAL_LABEL: Record<Renewal, string> = { renova: 'Renova', talvez: 'Em risco', dispensa: 'Não renova' };
 
 export function fmtFans(n: number): string {
