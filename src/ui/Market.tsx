@@ -10,7 +10,7 @@ import type { Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
 import { CATS, ROUNDS, brl, catDrivers, catStandings, type CareerWorld, type Offer } from '../career/world';
 import {
-  RENEWAL_LABEL, carRank, confidence, driverFans, expectedPos, fanRequests, fmtFans, hasMarket, isIdol, market, planTeamMoves,
+  RENEWAL_LABEL, CREDIT_MAX, carRank, confOf, confidence, credit, renewalOf, driverFans, expectedPos, fanRequests, fmtFans, hasMarket, isIdol, market, planTeamMoves,
   prestige, relOf, renewal, teamFans, VOCE, type NewsItem, type SeasonArchive, type Transfer,
 } from '../career/market';
 import { useOpenCard } from './Cards';
@@ -40,8 +40,9 @@ const STATUS_CLASS = { renova: 'ok', talvez: 'mid', dispensa: 'bad' } as const;
 export function YouMarket({ world }: { world: CareerWorld }) {
   if (!hasMarket(world)) return null;
   const rel = relOf(world, 'player');
-  const st = renewal(rel);
-  const conf = confidence(rel);
+  const cr = credit(world, 'player');
+  const st = renewal(rel, cr.v);
+  const conf = confidence(rel, cr.v);
   const t = catTeam(world.playerCat, world.playerTeam);
   const m = market(world);
   return (
@@ -52,8 +53,9 @@ export function YouMarket({ world }: { world: CareerWorld }) {
       <div className="mk-meters">
         <Meter label="DIRETORIA" v={rel.dir} hint="Lenta: olha a temporada inteira (posição esperada pelo carro, colega de equipe)." />
         <Meter label="TORCIDA" v={rel.tor} hint="Rápida e emocional: vitórias, remontadas, pódios. Acima de 80% por 2 anos = ídolo." />
-        <Meter label="CONFIANÇA" v={Math.min(100, conf)} hint="70% diretoria + 30% torcida (+10 se ídolo). 60+ renova; 50 a 59 só se não acharem alguém melhor; abaixo de 50 ou torcida abaixo de 25 não renova." />
+        <Meter label="CONFIANÇA" v={Math.min(100, conf)} hint={`70% diretoria + 30% torcida (+10 se ídolo) + crédito pelo histórico (até +${CREDIT_MAX}). 60+ renova; 50 a 59 só se não acharem alguém melhor; abaixo de 50 não renova.`} />
       </div>
+      <p className="st-rule mk-credit">{cr.v ? <>Crédito pelo histórico <b>+{cr.v}</b> na confiança: {cr.parts.join(' · ')}.</> : 'Crédito pelo histórico: ainda nenhum. Ficar no top 25 do ranking geral, subir de categoria com a equipe, levá-la ao top 10 das equipes ou ganhar títulos aumenta a confiança da diretoria.'}</p>
       <div className="mk-facts">
         <span><Heart size={14} /> Seus fãs <b>{fmtFans(driverFans(world, 'player'))}</b></span>
         <span>Equipe <Stars n={prestige(world, world.playerCat, world.playerTeam)} /> · <b>{fmtFans(teamFans(world, world.playerCat, world.playerTeam))}</b> fãs</span>
@@ -166,7 +168,7 @@ export function MarketPanel({ world, playerPoints, driver, playerTeam }: { world
   const requests = fanRequests(world, playerPoints).filter((q) => q.cat === cat);
   const table = catStandings(world, cat, cat === world.playerCat ? playerPoints : undefined);
   const ids = [...catDrivers(world, cat).map((d) => d.id), ...(cat === world.playerCat ? ['player'] : [])];
-  const rows = ids.map((id) => ({ id, rel: relOf(world, id), pos: table.findIndex((s) => s.id === id) + 1 })).sort((a, b) => confidence(b.rel) - confidence(a.rel));
+  const rows = ids.map((id) => ({ id, rel: relOf(world, id), pos: table.findIndex((s) => s.id === id) + 1 })).sort((a, b) => confOf(world, b.id) - confOf(world, a.id));
   const transfers = m.transfers.filter((t) => t.year === year && t.kind !== 'estreia');
   const done = world.cats[world.playerCat].done;
   return (
@@ -197,7 +199,7 @@ export function MarketPanel({ world, playerPoints, driver, playerTeam }: { world
           {done === 0 && world.year > 2027 ? <p className="st-rule">Começo de ano: a diretoria parte de 60% e ajusta a cada corrida.</p> : null}
           <ol className="st-list mk-rel">
             {rows.map((r) => {
-              const w = who(r.id, driver, playerTeam); const s = renewal(r.rel);
+              const w = who(r.id, driver, playerTeam); const s = renewalOf(world, r.id);
               return (
                 <li key={r.id} className={`st-row click ${w.me ? 'me' : ''}`} onClick={() => openCard?.({ k: 'driver', id: r.id })}>
                   <span className="st-pos">{r.pos || '—'}</span>

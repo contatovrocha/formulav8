@@ -89,13 +89,13 @@ describe('sobe e desce por equipe', () => {
     expect(hit).toBe(true);
   });
 
-  it('não renovado: precisa escolher, e sempre há ao menos uma proposta', () => {
+  it('não renovado: sem renovação; com propostas precisa escolher, sem nenhuma começa sem equipe (16/12)', () => {
     const w = fresh(77);
     market(w).rel.player = { dir: 10, tor: 10, idol: 0 };
     const { world } = closeSeason(w, { player: 0 }, w.playerTeam);
-    expect(market(world).mustChoose).toBe(true);
     expect(world.offers!.some((o) => o.own)).toBe(false);
-    expect(world.offers!.length).toBeGreaterThan(0);
+    if (world.offers!.length) expect(market(world).mustChoose).toBe(true);
+    else expect(world.free).toBeTruthy();
   });
 });
 
