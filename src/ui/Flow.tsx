@@ -223,7 +223,7 @@ export function DriverSelect({ driver, team, onSave, onBack }: {
   const save = () => onSave({
     name: name.trim() || 'Novo Piloto', nationality: driver?.nationality ?? 'Brasil', number: Math.min(99, Math.max(1, number || 1)),
     category: driver?.category ?? 'F4', color: helmet, reputation: driver?.reputation ?? 10, points: driver?.points ?? 0,
-    createdAt: driver?.createdAt ?? new Date().toISOString(),
+    createdAt: driver?.createdAt ?? new Date().toISOString(), photo: driver?.photo,
   });
   return (
     <Shell title="SELEÇÃO DE PILOTO" step="2/3" onBack={onBack} className="studio dark" action={<Next onClick={save} />}>

@@ -66,7 +66,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
   return (
     <>
       <header className="fc-head" style={{ ['--tc' as string]: w.team.color }}>
-        <span className="fc-photo">{w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
+        <span className="fc-photo">{w.me && driver?.photo ? <img src={driver.photo} alt="" /> : w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
         <div>
           <small><Flag code={w.country} /> #{w.number}{d ? ` · ${d.age} anos · força ${Math.round(d.rating)}` : ''}</small>
           <h2>{w.me ? (driver?.name ?? 'Você') : w.name}</h2>

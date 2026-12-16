@@ -4,16 +4,18 @@
  * pedidos das torcidas, transferências por ano), notícias da rodada e as temporadas guardadas.
  */
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Heart, Megaphone, Newspaper, Star, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Heart, Megaphone, Newspaper, Star, TriangleAlert, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
 import { CATS, ROUNDS, brl, catDrivers, catStandings, type CareerWorld, type Offer } from '../career/world';
 import {
   RENEWAL_LABEL, carRank, confidence, driverFans, expectedPos, fanRequests, fmtFans, hasMarket, isIdol, market, planTeamMoves,
-  prestige, relOf, renewal, teamFans, type NewsItem, type SeasonArchive, type Transfer,
+  prestige, relOf, renewal, teamFans, VOCE, type NewsItem, type SeasonArchive, type Transfer,
 } from '../career/market';
 import { useOpenCard } from './Cards';
+import { personOf } from '../career/roster';
+import { photoUrl } from './media';
 import { who } from './Results';
 import { CAT_COLOR, Row } from './Standings';
 
@@ -113,17 +115,33 @@ export function OffersBoard({ world, canSign, onAccept, driver, playerTeam }: { 
 
 const NEWS_ICON: Partial<Record<NewsItem['kind'], typeof Newspaper>> = { torcida: Megaphone, idolo: Heart, cobranca: TriangleAlert };
 
-export function NewsList({ items, empty }: { items: NewsItem[]; empty?: string }) {
+/** Foto de quem é notícia: a sua (perfil) ou a do piloto; sem foto, nada. */
+function newsPhoto(id: string | undefined, driver: DriverProfile | null): string | null {
+  if (!id) return null;
+  if (id === 'player') return driver?.photo ?? null;
+  return personOf(id).photo ? photoUrl(id) : null;
+}
+export const newsText = (t: string, driver: DriverProfile | null) => t.split(VOCE).join(driver?.name ?? 'Você');
+
+/** Notícias: manchetes de campeão no topo, grandes e com foto; as outras com a foto de quem é destaque. */
+export function NewsList({ items, empty, driver = null }: { items: NewsItem[]; empty?: string; driver?: DriverProfile | null }) {
   if (!items.length) return <p className="st-empty">{empty ?? 'Sem notícias ainda.'}</p>;
+  // manchetes: a sua primeiro, depois F1 → F4; o resto na ordem recebida
+  const champ = items.filter((n) => n.kind === 'campeao').sort((a, b) => Number(!!b.me) - Number(!!a.me) || CATS.indexOf(b.cat ?? 'F4') - CATS.indexOf(a.cat ?? 'F4'));
+  const list = [...champ, ...items.filter((n) => n.kind !== 'campeao')];
   return (
     <ul className="mk-news">
-      {items.map((n, i) => {
+      {list.map((n, i) => {
         const I = NEWS_ICON[n.kind] ?? Newspaper;
+        const ph = newsPhoto(n.id, driver);
+        const big = n.kind === 'campeao';
         return (
-          <li key={i} className={`k-${n.kind} ${n.me ? 'me' : ''}`} style={n.cat ? { ['--cc' as string]: CAT_COLOR[n.cat] } : undefined}>
-            <I size={14} />
-            {n.cat && <span className="mk-ncat">{n.cat}</span>}
-            <p>{n.text}</p>
+          <li key={i} className={`k-${n.kind} ${n.me ? 'me' : ''} ${big ? 'big' : ''} ${ph ? 'ph' : ''}`} style={n.cat ? { ['--cc' as string]: CAT_COLOR[n.cat] } : undefined}>
+            {ph ? <img className="mk-nph" src={ph} alt="" loading="lazy" draggable={false} /> : <I size={14} />}
+            <div>
+              {big && <span className="mk-kicker"><Trophy size={13} /> CAMPEÃO {n.cat} · {n.year}</span>}
+              <p>{n.cat && !big && <span className="mk-ncat">{n.cat}</span>}{newsText(n.text, driver)}</p>
+            </div>
           </li>
         );
       })}
@@ -209,7 +227,7 @@ export function MarketPanel({ world, playerPoints, driver, playerTeam }: { world
         </section>
         <section className="st-card">
           <header><b>NOTÍCIAS</b><span>MAIS RECENTES</span></header>
-          <NewsList items={[...m.news].reverse().slice(0, 30)} />
+          <NewsList items={[...m.news].reverse().slice(0, 30)} driver={driver} />
         </section>
       </div>
     </>

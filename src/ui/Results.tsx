@@ -53,6 +53,7 @@ function TeamLogo({ team, tone = 'auto' }: { team: Team; tone?: 'auto' | 'white'
 }
 
 function Portrait({ w, driver }: { w: Who; driver: DriverProfile | null }) {
+  if (w.me && driver?.photo) return <img src={driver.photo} alt={driver.name} draggable={false} />;
   if (w.me) return <span className="pd-helmet"><Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /></span>;
   if (w.photo === false) return <span className="pd-helmet"><Helmet color={w.helmet ?? '#f4f4f2'} accent={w.team.accent} number={w.number} /></span>;
   return <img src={photoUrl(w.id)} alt={w.name} draggable={false} />;

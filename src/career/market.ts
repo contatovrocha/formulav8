@@ -14,12 +14,12 @@
  * - Notícias: destaques a cada corrida (estilo rodada de campeonato) e no fim do ano.
  */
 import type { RacingCategory } from './types';
-import { CATS, ROUNDS, catDrivers, catStandings, type CareerWorld, type SimRace, type WDriver } from './world';
+import { CATS, ROUNDS, catDrivers, catStandings, type CareerWorld, type SeasonLog, type SimRace, type WDriver } from './world';
 
 // ------------------------------------------------------------------------------------------- tipos
 export interface Rel { dir: number; tor: number; idol: number; warned?: number }
 export interface NewsItem { b: number; year: number; cat: RacingCategory | null; round: number | null; kind: NewsKind; text: string; id?: string; me?: boolean }
-export type NewsKind = 'vitoria' | 'remontada' | 'idolo' | 'cobranca' | 'equipe' | 'mercado' | 'torcida' | 'temporada' | 'voce';
+export type NewsKind = 'campeao' | 'vitoria' | 'remontada' | 'idolo' | 'cobranca' | 'equipe' | 'mercado' | 'torcida' | 'temporada' | 'voce';
 export interface Transfer {
   year: number; id: string; name: string;
   kind: 'equipe-sobe' | 'equipe-cai' | 'reforco' | 'dispensa' | 'convite' | 'troca' | 'torcida' | 'estreia' | 'aposentou' | 'voce';
@@ -78,6 +78,9 @@ const slotsOf = (w: CareerWorld, cat: RacingCategory) => Object.keys(w.cats[cat]
 const teamOf = (w: CareerWorld, id: string) => (id === 'player' ? w.playerTeam : w.drivers.find((d) => d.id === id)?.team ?? '');
 const catOf = (w: CareerWorld, id: string): RacingCategory | null => (id === 'player' ? w.playerCat : w.drivers.find((d) => d.id === id)?.cat ?? null);
 export const nameOf = (w: CareerWorld, id: string) => (id === 'player' ? 'Você' : w.drivers.find((d) => d.id === id)?.name ?? id);
+/** Nas notícias o jogador entra como {voce}: a tela troca pelo nome do piloto. */
+export const VOCE = '{voce}';
+const newsName = (w: CareerWorld, id: string) => (id === 'player' ? VOCE : nameOf(w, id));
 
 /** Posição do carro da vaga no ranking de carros da categoria (1 = melhor). */
 export function carRank(w: CareerWorld, cat: RacingCategory, slot: string): number {
@@ -118,9 +121,9 @@ export function fmtFans(n: number): string {
 }
 
 // ------------------------------------------------------------------------------------------- notícias
-export function pushNews(w: CareerWorld, n: Omit<NewsItem, 'b' | 'year'>): void {
+export function pushNews(w: CareerWorld, n: Omit<NewsItem, 'b' | 'year'> & { year?: number }): void {
   const m = market(w);
-  m.news.push({ ...n, b: m.batch, year: w.year });
+  m.news.push({ ...n, b: m.batch, year: n.year ?? w.year });
   if (m.news.length > 240) m.news = m.news.slice(-240);
 }
 /** Abre um lote novo de notícias (uma rodada). */
@@ -160,14 +163,48 @@ export function ensureMarket(w: CareerWorld, playerPoints?: Record<string, numbe
       const pos = table.findIndex((s) => s.id === id) + 1;
       const exp = expectedPos(w, cat, teamOf(w, id));
       const k = Math.min(1, done / 3);
-      const dir = 60 + (exp - pos) * 2.2 * k + wins * 3 + pods * 1;
-      const tor = 50 + wins * 12 + pods * 5 + gained * 0.8 + (exp - pos) * 1.2 * k;
+      let dir = 60 + (exp - pos) * 2.2 * k + wins * 3 + pods * 1;
+      let tor = 50 + wins * 12 + pods * 5 + gained * 0.8 + (exp - pos) * 1.2 * k;
+      if (id === 'player' && done === 0) { // começo de ano: a temporada passada dá o tom (campeão chega em alta)
+        const h = w.history?.[w.history.length - 1];
+        if (h && h.year === w.year - 1) {
+          dir = 62 + (h.pos === 1 ? 14 : h.pos <= 3 ? 8 : h.pos <= 6 ? 3 : 0);
+          tor = 55 + (h.pos === 1 ? 20 : h.pos <= 3 ? 10 : 0) + Math.min(10, h.wins * 2);
+          m.fans[id] = Math.round((m.fans[id] + FAN_DRIVER[cat][0] * (h.pos === 1 ? 3 : 1) * (1 + h.wins * 0.15)) / 10) * 10;
+        }
+      }
       m.rel[id] = { dir: Math.round(clamp(dir, 5, 95)), tor: Math.round(clamp(tor, 5, 95)), idol: 0 };
     }
   }
   newBatch(w);
+  // carreira que chega entre temporadas: as manchetes do fim do ano que passou
+  const last = w.log[w.log.length - 1];
+  if (last && last.year === w.year - 1 && w.cats[w.playerCat].done === 0) seasonHeadlines(w, last);
   pushNews(w, { cat: null, round: null, kind: 'mercado', text: `Mercado ${w.year} aberto: diretorias e torcidas já avaliam todos os pilotos. Veja quem renova, quem está em risco e o que as torcidas pedem na aba MERCADO.` });
   return true;
+}
+
+const AWARD_TXT: Record<string, string> = {
+  estrela: 'o troféu de Piloto Estrela do ano', posicoes: 'o troféu de Rei das Ultrapassagens', vice: 'o vice-campeonato', terceiro: 'o 3º lugar do campeonato',
+  construtores: 'o título de Construtores', podios: 'o troféu de Mais Pódios', pitstop: 'o troféu de Pit Stop Mais Rápido',
+};
+/** Manchetes do fim de ano: campeões (com foto), os prêmios do jogador e para onde ele vai. */
+export function seasonHeadlines(w: CareerWorld, log: SeasonLog): void {
+  const champs = (log.awards ?? []).filter((a) => a.kind === 'campeao').sort((a, b) => (a.id === 'player' ? -1 : b.id === 'player' ? 1 : CATS.indexOf(b.cat) - CATS.indexOf(a.cat)));
+  const h = w.history?.find((x) => x.year === log.year);
+  for (const a of champs) {
+    if (a.id === 'player') {
+      pushNews(w, { cat: a.cat, round: null, kind: 'campeao', year: log.year, id: 'player', me: true, text: `${VOCE} é campeão da ${a.cat} ${log.year}!${h ? ` ${h.pts} pontos, ${h.wins} ${h.wins === 1 ? 'vitória' : 'vitórias'} e ${h.podiums} ${h.podiums === 1 ? 'pódio' : 'pódios'} com a ${brandName(w, a.cat, h.team)}.` : ''}${log.teamChamp?.[a.cat] ? ` A ${log.teamChamp[a.cat]} também leva o título de equipes.` : ''}` });
+    } else {
+      pushNews(w, { cat: a.cat, round: null, kind: 'campeao', year: log.year, id: a.id, text: `${a.who} é campeão da ${a.cat} ${log.year}${a.note ? ` (${a.note})` : ''}. Equipe campeã: ${log.teamChamp?.[a.cat] ?? '—'}.` });
+    }
+  }
+  for (const a of (log.awards ?? []).filter((x) => x.mine && x.kind !== 'campeao')) {
+    const team = a.team ? ` com a ${a.who}` : '';
+    pushNews(w, { cat: a.cat, round: null, kind: 'voce', id: 'player', me: true, text: `${VOCE} leva ${AWARD_TXT[a.kind] ?? a.kind}${team}${a.note ? `: ${a.note.replace(' · você leva 10%', '')}` : ''}.` });
+  }
+  const p = log.player;
+  if (p.to !== p.cat) pushNews(w, { cat: p.to, round: null, kind: 'voce', id: 'player', me: true, text: CATS.indexOf(p.to) > CATS.indexOf(p.cat) ? `${VOCE} sobe para a ${p.to} em ${log.year + 1}.` : `${VOCE} cai para a ${p.to} em ${log.year + 1}.` });
 }
 
 // ------------------------------------------------------------------------------------------- a cada corrida
@@ -221,14 +258,14 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
     }
     if (r.tor >= 80 && (r as Rel & { hot?: number }).hot !== w.year && p <= 3) {
       (r as Rel & { hot?: number }).hot = w.year;
-      pushNews(w, { cat, round: race.round, kind: 'idolo', id, me: id === 'player', text: `Torcida da ${brandName(w, cat, slot)} em festa com ${nameOf(w, id)}: aprovação de ${Math.round(r.tor)}%.` });
+      pushNews(w, { cat, round: race.round, kind: 'idolo', id, me: id === 'player', text: `Torcida da ${brandName(w, cat, slot)} em festa com ${newsName(w, id)}: aprovação de ${Math.round(r.tor)}%.` });
     }
   }
   // manchetes da corrida
   const win = race.order[0];
   if (win?.finished) {
     const g = race.grid ? race.grid.indexOf(win.id) + 1 : 0;
-    pushNews(w, { cat, round: race.round, kind: 'vitoria', id: win.id, me: win.id === 'player', text: `${cat} · ${where}: ${nameOf(w, win.id)} vence${g > 1 ? ` largando de P${g}` : g === 1 ? ' da pole' : ''} (${brandName(w, cat, teamOf(w, win.id))}).` });
+    pushNews(w, { cat, round: race.round, kind: 'vitoria', id: win.id, me: win.id === 'player', text: `${cat} · ${where}: ${newsName(w, win.id)} vence${g > 1 ? ` largando de P${g}` : g === 1 ? ' da pole' : ''} (${brandName(w, cat, teamOf(w, win.id))}).` });
   }
   let best: { id: string; n: number; p: number } | null = null;
   race.order.forEach((o, i) => {
@@ -237,11 +274,11 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
     if (n >= 5 && (!best || n > best.n)) best = { id: o.id, n, p: i + 1 };
   });
   const b = best as { id: string; n: number; p: number } | null;
-  if (b) pushNews(w, { cat, round: race.round, kind: 'remontada', id: b.id, me: b.id === 'player', text: `${cat} · Remontada: ${nameOf(w, b.id)} ganhou ${b.n} posições e terminou em P${b.p}.` });
+  if (b) pushNews(w, { cat, round: race.round, kind: 'remontada', id: b.id, me: b.id === 'player', text: `${cat} · Remontada: ${newsName(w, b.id)} ganhou ${b.n} posições e terminou em P${b.p}.` });
   const mine = race.order.findIndex((o) => o.id === 'player');
   if (mine >= 0 && cat === w.playerCat) {
     const r = m.rel.player;
-    if (r) pushNews(w, { cat, round: race.round, kind: 'voce', id: 'player', me: true, text: `Você: P${mine + 1}${race.order[mine].finished ? '' : ' (abandono)'} · diretoria ${Math.round(r.dir)}% · torcida ${Math.round(r.tor)}% · ${fmtFans(m.fans.player ?? 0)} fãs.` });
+    if (r) pushNews(w, { cat, round: race.round, kind: 'voce', id: 'player', me: true, text: `${VOCE}: P${mine + 1}${race.order[mine].finished ? '' : ' (abandono)'} · diretoria ${Math.round(r.dir)}% · torcida ${Math.round(r.tor)}% · ${fmtFans(m.fans.player ?? 0)} fãs.` });
   }
 }
 

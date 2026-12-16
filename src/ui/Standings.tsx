@@ -16,7 +16,7 @@ import { CardsProvider, awardName, trophyUrl, useOpenCard } from './Cards';
 import type { AwardKind } from '../career/world';
 import { SCORING_RULES, bonusTag, scoreRace } from '../career/scoring';
 import { TEAM_SWAP, hasMarket, latestNews, planTeamMoves, teamTable } from '../career/market';
-import { NewsList } from './Market';
+import { NewsList, newsText } from './Market';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
 /** Sobe e desce por EQUIPE (média dos 2 carros, os dois até o 11º). Setas nos pilotos = a equipe deles. */
@@ -122,7 +122,7 @@ export function CareerTables({ world, playerPoints, races, driver, playerTeam, o
       {hasMarket(world) && latestNews(world).length > 0 && (
         <section className="st-card mk-headlines">
           <header><b>DESTAQUES DA RODADA</b><span>NOTÍCIAS · DIRETORIAS E TORCIDAS</span></header>
-          <NewsList items={latestNews(world).slice(0, 8)} />
+          <NewsList items={latestNews(world).slice(0, 8)} driver={driver} />
         </section>
       )}
       <div className="st-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
@@ -241,7 +241,7 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
       {log.news && log.news.length > 0 && (
         <section className="st-card mk-headlines">
           <header><b>MERCADO · FIM DE {log.year}</b><span>NOTÍCIAS</span></header>
-          <ul className="mk-news">{log.news.slice(0, 14).map((t, i) => <li key={i}><p>{t}</p></li>)}</ul>
+          <ul className="mk-news">{log.news.slice(0, 14).map((t, i) => <li key={i}><p>{newsText(t, driver)}</p></li>)}</ul>
         </section>
       )}
       {log.moves.some((m) => m.via) && <p className="st-rule">Convites: {log.moves.filter((m) => m.via).map((m) => `${m.name} (${m.from} → ${m.to})`).join(', ')}.</p>}

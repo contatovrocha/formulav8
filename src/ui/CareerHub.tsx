@@ -14,7 +14,7 @@ import { CAREER_AWARD, CAREER_PERF, CATS, ROUNDS, brl, catStandings, liveCareer,
 import { Shell } from './Flow';
 import { CAT_COLOR, Row, StarsCard, TeamRows } from './Standings';
 import { ArchivedSeason, MarketPanel, NewsList, OffersBoard, YouMarket } from './Market';
-import { hasMarket, market } from '../career/market';
+import { hasMarket, latestNews, market } from '../career/market';
 
 type Tab = 'eu' | 'propostas' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
@@ -79,7 +79,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
           </div>
           <YouMarket world={world} />
           {offersOpen && <p className="st-rule mk-hint">Você tem {world.offers!.length} {world.offers!.length === 1 ? 'proposta aberta' : 'propostas abertas'} até a 1ª etapa. <button className="mk-link" onClick={() => setTab('propostas')}>Ver propostas ›</button></p>}
-          {hasMarket(world) && <section className="st-card"><header><b>ÚLTIMAS NOTÍCIAS</b><span>DIRETORIAS E TORCIDAS</span></header><NewsList items={[...market(world).news].reverse().slice(0, 6)} /></section>}
+          {hasMarket(world) && <section className="st-card"><header><b>ÚLTIMAS NOTÍCIAS</b><span>DIRETORIAS E TORCIDAS</span></header><NewsList items={(world.cats[world.playerCat].done === 0 && latestNews(world).length ? latestNews(world) : [...market(world).news].reverse().slice(0, 8))} driver={driver} /></section>}
           <p className="st-rule">Como funciona: cada corrida paga um prêmio (F4 até {brl(350_000)}, F1 até {brl(9_200_000)}). No fim do ano há prêmio para o campeão, para quem mais ganhou posições e para a equipe com mais pódios. Ranking geral (pontos de carreira, conta a cada corrida) = pontos das temporadas + desempenho + troféus (tabela na aba Ranking geral) + bônus por subir (F3 +50, F2 +100, F1 +200). Quem vai bem recebe convites de equipes no fim do ano, e o campeão pode pular uma categoria.</p>
         </>
       )}
