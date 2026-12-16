@@ -5,6 +5,7 @@ import { MusicPlayer } from './ui/MusicPlayer';
 import { ConfirmHost } from './ui/Confirm';
 import './ui/styles.css';
 import './ui/screens.css';
+import './ui/board.css';
 import { prefetchRace } from './game/prefetch';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

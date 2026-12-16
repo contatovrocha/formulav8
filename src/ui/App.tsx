@@ -106,6 +106,8 @@ export default function App() {
       setStep('tables');
       return;
     }
+    if (pv === 'pneu') { setKind('race'); setStep('tyre'); return; }
+    if (pv === 'acerto') { setStep('setup'); return; }
     if (pv !== 'classificacao' && pv !== 'corrida') return;
     const ids = [...rivalsFor(team).map((r) => r.id)];
     ids.splice(4, 0, 'player');
@@ -281,7 +283,7 @@ export default function App() {
       } else if (mode === 'champ' && !champ && world && world.playerTeam !== team) setWorld(movePlayerTeam(world, world.playerTeam, team));
       setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
-  if (step === 'setup') return <SetupScreen setup={setup} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
+  if (step === 'setup') return <SetupScreen setup={setup} event={event} night={night} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
   if (step === 'intro') {
     return (
       <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
@@ -291,7 +293,7 @@ export default function App() {
     );
   }
   if (step === 'tyre') {
-    return <StartTyreScreen kind={kind} quali={kind === 'race' ? quali?.tyre ?? null : null} current={setup.tyre} wet={wet} onBack={() => setStep('menu')}
+    return <StartTyreScreen kind={kind} quali={kind === 'race' ? quali?.tyre ?? null : null} current={setup.tyre} wet={wet} event={event} night={night} onBack={() => setStep('menu')}
       onPick={(t) => { setSetup({ ...setup, tyre: t }); setRunKey((k) => k + 1); setStep('session'); }} />;
   }
   if (step === 'session') {

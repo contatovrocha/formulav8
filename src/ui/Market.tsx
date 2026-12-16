@@ -18,6 +18,7 @@ import { personOf } from '../career/roster';
 import { photoUrl } from './media';
 import { who } from './Results';
 import { CAT_COLOR, Row } from './Standings';
+import { Slash } from './Slash';
 
 const pct = (v: number) => `${Math.round(v)}%`;
 
@@ -25,8 +26,7 @@ export function Meter({ label, v, hint }: { label: string; v: number; hint?: str
   const tone = v < 30 ? 'bad' : v < 50 ? 'mid' : v >= 80 ? 'top' : 'ok';
   return (
     <div className={`mk-meter ${tone}`}>
-      <span><b>{label}</b><em>{pct(v)}</em></span>
-      <i><s style={{ width: `${Math.max(2, Math.min(100, v))}%` }} /></i>
+      <Slash v={v / 100} n={20} label={label} value={pct(v)} />
       {hint && <small>{hint}</small>}
     </div>
   );
@@ -247,7 +247,7 @@ export function ArchivedSeason({ s, cat, driver, playerTeam }: { s: SeasonArchiv
         <ul className="mk-moves">{s.moves.filter((mv) => mv.from === cat).map((mv, i) => <li key={i}>{CATS.indexOf(mv.to) > CATS.indexOf(mv.from) ? <ArrowUp size={14} className="up" /> : <ArrowDown size={14} className="down" />}<b>{mv.team}</b><small>{mv.from} → {mv.to}</small></li>)}</ul>
       </section>
       <section className="st-card"><header><b>RANKING GERAL</b><span>FIM DE {s.year}</span></header>
-        <ol className="st-list">{s.geral.map((g, i) => <Row key={g.id} pos={i + 1} id={g.id} right={`${g.pts}`} driver={driver} playerTeam={playerTeam} />)}</ol></section>
+        <ol className="gb-list">{s.geral.map((g, i) => <Row key={g.id} big={i < 3} unit="PTS" pos={i + 1} id={g.id} right={`${g.pts}`} driver={driver} playerTeam={playerTeam} />)}</ol></section>
     </div>
   );
 }

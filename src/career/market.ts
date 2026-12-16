@@ -27,7 +27,7 @@ export interface Transfer {
 }
 export interface SeasonArchive {
   year: number;
-  cats: Record<RacingCategory, { drivers: { id: string; name: string; team: string; pts: number }[]; teams: { name: string; pts: number; avg: number }[] }>;
+  cats: Record<RacingCategory, { drivers: { id: string; name: string; team: string; pts: number }[]; teams: { name: string; pts: number; avg: number; wins?: number; podiums?: number; drivers?: string[] }[] }>;
   geral: { id: string; name: string; pts: number }[];
   moves: { team: string; from: RacingCategory; to: RacingCategory }[];
 }
@@ -396,7 +396,7 @@ export function archiveSeason(w: CareerWorld, playerPoints: Record<string, numbe
     const t = catStandings(w, c, c === w.playerCat ? playerPoints : undefined);
     cats[c] = {
       drivers: t.map((s) => ({ id: s.id, name: nameOf(w, s.id), team: brandName(w, c, teamOf(w, s.id)), pts: s.pts })),
-      teams: teamTable(w, c, c === w.playerCat ? playerPoints : undefined).map((x) => ({ name: x.name, pts: x.sum, avg: x.avg })),
+      teams: teamTable(w, c, c === w.playerCat ? playerPoints : undefined).map((x) => ({ name: x.name, pts: x.sum, avg: x.avg, wins: x.wins, podiums: x.podiums, drivers: x.drivers })),
     };
   }
   const all = Object.entries(geral).sort((a, b) => b[1] - a[1]);

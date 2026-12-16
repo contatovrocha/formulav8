@@ -1,3 +1,4 @@
+import { Slash } from './Slash';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { V8Mark } from './Brand';
 import { Gamepad2, Pause, RotateCcw, Video, Flag, Radio } from 'lucide-react';
@@ -268,6 +269,10 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
           <div className="speedo">
             <div className="leds">{Array.from({ length: leds }, (_, i) => <i key={i} className={(tel?.rpmFrac ?? 0) * leds > i ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''} />)}</div>
             <div className="speed-row"><b>{Math.round(tel?.speed ?? 0)}</b><span>KM/H</span><strong>{tel?.gear ?? 'N'}</strong></div>
+            <div className="pedal-meters">
+              <Slash label="ACELERAÇÃO" v={tel?.throttle ?? 0} n={20} />
+              <Slash label="FREIO" v={tel?.brake ?? 0} n={20} color="#ff2a55" tip={false} />
+            </div>
           </div>
         </div>
       )}
