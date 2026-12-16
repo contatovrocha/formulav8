@@ -327,7 +327,8 @@ export function financeSeasonEnd(w: CareerWorld, playerPoints: Record<string, nu
       const invest = Math.max(0, cash * 0.5);
       cash -= invest;
       const inv = clamp(invest / INVEST_REF[c], 0, 1.5);
-      f.struct[key] = Math.round(clamp(st + ((inv / 1.5) * 100 * 0.65 + perf * 100 * 0.35 - st) * 0.16, 5, 100) * 10) / 10;
+      // retorno decrescente: o alvo puxa para o meio (ninguém fica imbatível para sempre)
+      f.struct[key] = Math.round(clamp(st + ((inv / 1.5) * 100 * 0.5 + perf * 100 * 0.3 + 50 * 0.2 - st) * 0.16, 5, 100) * 10) / 10;
       f.cash[key] = round10k(Math.max(cash, -OWNER[c] * 0.1));
       (f as FinState & { inv?: Record<string, number> }).inv = { ...((f as FinState & { inv?: Record<string, number> }).inv ?? {}), [key]: inv };
     });
@@ -365,7 +366,7 @@ export function carLevel(w: CareerWorld, cat: RacingCategory, slot: string, nois
   const key = brandAt(w, cat, slot);
   const st = (f.struct[key] ?? 50) / 100;
   const inv = Math.min(1, (f.inv?.[key] ?? 0.5) / 1.2);
-  return clamp(0.72 * st + 0.28 * inv + noise * 0.07, 0, 1);
+  return clamp(0.62 * st + 0.23 * inv + 0.08 + noise * 0.1, 0, 1);
 }
 
 // ------------------------------------------------------------------------------------------- salários
@@ -385,4 +386,30 @@ export function driverValue(w: CareerWorld, id: string): number {
   const f = fin(w);
   const age = id === 'player' ? 20 : w.drivers.find((d) => d.id === id)?.age ?? 25;
   return clamp(0.55 * (f.lastDriver[id] ?? 0.4) + 0.3 * logN(driverFans(w, id), FAN_DRIVER[c]) + 0.15 * (age <= 24 ? 1 : age <= 30 ? 0.6 : 0.2), 0, 1);
+}
+
+// ------------------------------------------------------------------------------------------- fãs e leilão
+/** Quem sobe chega pelo menos ao piso de fãs da nova categoria (o jogador, com folga de 50%). */
+export function fanFloor(w: CareerWorld): void {
+  if (!hasMarket(w)) return;
+  const m = market(w);
+  for (const d of w.drivers) if (d.cat && m.fans[d.id] != null) m.fans[d.id] = Math.max(m.fans[d.id], FAN_DRIVER[d.cat][0]);
+  if (m.fans.player != null) m.fans.player = Math.max(m.fans.player, Math.round(FAN_DRIVER[w.playerCat][0] * 1.5));
+}
+
+/** Disputa salarial: os melhores reforços do ano viram notícia ("recusa A e assina com B por R$"). */
+export function biddingNews(w: CareerWorld, year: number, r: () => number): void {
+  if (!hasFin(w)) return;
+  const moves = market(w).transfers.filter((t) => t.year === year && (t.kind === 'convite' || t.kind === 'troca' || t.kind === 'reforco') && t.to && t.id !== 'player');
+  const top = moves.map((t) => ({ t, v: driverValue(w, t.id) })).sort((a, b) => b.v - a.v).slice(0, 4);
+  for (const { t, v } of top) {
+    const to = t.to!;
+    const pay = round10k(salaryCap(w, to.cat, to.team) * (0.7 + 0.6 * v));
+    const losers = slotsOf(w, to.cat).filter((s) => s !== to.team && wealth(w, to.cat, s) < wealth(w, to.cat, to.team));
+    const lost = losers[Math.floor(r() * losers.length)];
+    const name = rawTeamName(w, to.cat, to.team);
+    pushNews(w, { cat: to.cat, round: null, kind: 'leilao', id: t.id, text: lost
+      ? `${nameOf(w, t.id)} recusa a ${rawTeamName(w, to.cat, lost)} e assina com a ${name} por ${brlShort(pay)} por ano.`
+      : `${nameOf(w, t.id)} assina com a ${name} por ${brlShort(pay)} por ano.` });
+  }
 }

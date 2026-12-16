@@ -19,6 +19,10 @@ import { Helmet } from './Flow';
 import { who } from './Results';
 import { trophyImg, wonTrophies, type CircuitTrophy } from '../career/trophies';
 import { TrophyViewer } from './TrophyViewer';
+import { brlShort, dealsOfTeam, fin, hasFin } from '../career/finance';
+import { sponsorById } from '../career/sponsors';
+import { SponsorLogo } from './Sponsor';
+import { brandAt as brandKeyAt } from '../career/market';
 
 /** Nome curto do prêmio (o nome principal do troféu). */
 export function awardName(kind: AwardKind, cat: RacingCategory): string {
@@ -209,7 +213,11 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
           <div><dt>CHASSI</dt><dd>{t.model} · {t.tag}</dd></div>
           <div><dt>CARRO HOJE</dt><dd>{rank}º da {cat}</dd></div>
           {hasMarket(world) && <div><dt>PRESTÍGIO · FÃS</dt><dd>{'★'.repeat(prestige(world, cat, slot))} · {fmtFans(teamFans(world, cat, slot))}</dd></div>}
+          {hasFin(world) && <div><dt>CAIXA · ESTRUTURA</dt><dd>{brlShort(fin(world).cash[brandKeyAt(world, cat, slot)] ?? 0)} · {Math.round(fin(world).struct[brandKeyAt(world, cat, slot)] ?? 0)}/100</dd></div>}
         </dl>
+        {hasFin(world) && dealsOfTeam(world, brandKeyAt(world, cat, slot)).length > 0 && (
+          <div className="tc-sponsors" aria-label="Patrocinadores">{dealsOfTeam(world, brandKeyAt(world, cat, slot)).map((d) => { const sp = sponsorById(d.sp); return sp ? <span key={d.id} title={`${sp.name} · ${brlShort(d.perYear)} por ano`}><SponsorLogo sp={sp} size={34} /><small>{sp.name}</small></span> : null; })}</div>
+        )}
         <div className="tc-car"><CarProfile key={`${slot}:${year}`} team={t} number={y?.drivers[0] ? num(y.drivers[0].id) : 1} /><span className="tc-car-logo"><TeamLogo team={t} size={56} /></span></div>
       </section>
       {y && (

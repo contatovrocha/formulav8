@@ -29,3 +29,21 @@ describe('patrocínio e caixa', () => {
     expect(ROUNDS.F1).toBeGreaterThan(0);
   });
 });
+
+describe('constância das equipes', () => {
+  it('as 3 equipes mais fortes da F1 quase nunca caem', () => {
+    let w = createWorld('fc', 'F4', 11);
+    ensureMarket(w); ensureFinance(w);
+    let top = 0, dropped = 0;
+    for (let y = 0; y < 100; y++) {
+      const f = fin(w);
+      const slots = Object.keys(w.cats.F1.cars);
+      const best = slots.map((s) => brandAt(w, 'F1', s)).sort((a, b) => (f.struct[b] ?? 0) - (f.struct[a] ?? 0)).slice(0, 3);
+      const { world } = closeSeason(w, {}, w.playerTeam);
+      w = world;
+      const nowF1 = new Set(Object.keys(w.cats.F1.cars).map((s) => brandAt(w, 'F1', s)));
+      top += 3; dropped += best.filter((b) => !nowF1.has(b)).length;
+    }
+    expect(dropped / top).toBeLessThan(0.03);
+  }, 60000);
+});

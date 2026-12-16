@@ -828,3 +828,7 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .sp-trow span{color:#9aa3ad}.sp-trow strong{color:#e9edf1}.sp-trow em{font-style:normal;color:#fff;font-weight:700}.sp-trow small{color:#9aa3ad;text-align:right}
 .sp-trow.me{background:#ffd84a14}
 @media (max-width:640px){.sp-sum{grid-template-columns:1fr}.sp-row{flex-wrap:wrap}.sp-trow{grid-template-columns:22px 1fr auto}.sp-trow small{display:none}}
+.tc-sponsors{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 4px}
+.tc-sponsors span{display:flex;align-items:center;gap:6px;background:#ffffff0a;border-radius:6px;padding:4px 8px 4px 4px}
+.tc-sponsors small{color:#cfd5dc;font-size:12px}
+.tc-sponsors .sp-logo{width:34px;height:34px;max-height:34px}

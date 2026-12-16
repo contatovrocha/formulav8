@@ -19,7 +19,7 @@ import { markChanged } from './cloud';
 import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
-import { ensureFinance, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow } from './finance';
+import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { applyTeamMoves, archiveSeason, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
@@ -1031,6 +1031,9 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   for (const c of CATS) {
     const st = w.cats[c];
     for (const t of TEAMS) {
+      // com o caixa: carro do ano = estrutura + investimento + pouca sorte (equipe grande fica grande)
+      const lv = carLevel(w, c, t.id, gauss(r));
+      if (lv != null) { st.cars[t.id] = 100 - CAR_SPREAD[c] * 8 * (1 - lv); continue; }
       const base = 100 - CAR_SPREAD[c] * 4;
       st.cars[t.id] = clamp(st.cars[t.id] + (base - st.cars[t.id]) * 0.15 + gauss(r) * CAR_SPREAD[c] * 1.6, 100 - CAR_SPREAD[c] * 8, 100);
     }
@@ -1066,7 +1069,7 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   let offers = offersFor(w0, w0.playerCat, playerTo, playerPos, score.player ?? 0, playerTeamNew, r, true);
   if (mk) {
     settleMarket(w, before, { moved, requested, reinforced, dropped, invited, retired, year: w.year + 1 });
-    if (hasFin(w)) sponsorWindow(w, 'pre', r, w.year + 1);
+    if (hasFin(w)) { fanFloor(w); biddingNews(w, w.year + 1, r); sponsorWindow(w, 'pre', r, w.year + 1); }
     offers = playerOffers(w, offers, { renewed: !dropped.has('player'), playerPos, from: w0.playerCat, score: score.player ?? 0, requested: requested.get('player') ?? null }, r);
     market(w).mustChoose = dropped.has('player');
     market(w).salary = undefined;
@@ -1244,7 +1247,8 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     const label: Offer['label'] = gap >= 2 ? 'Quase impossível' : interest >= 70 || o.own ? 'Possível' : 'Difícil';
     if (label === 'Quase impossível' && ctx.playerPos !== 1) return null;
     if (label === 'Difícil' && !o.why.startsWith('garantia') && r() < 0.5) return null; // metade das difíceis não se concretiza
-    const perRace = Math.round((SALARY_RACE[o.cat] * (0.7 + 0.15 * pr) * (0.8 + ctx.score * 0.4)) / 1000) * 1000;
+    // equipe rica paga mais (caixa)
+    const perRace = Math.round((SALARY_RACE[o.cat] * (0.7 + 0.15 * pr) * (0.8 + ctx.score * 0.4) * (0.75 + 0.5 * wealth(w, o.cat, o.team))) / 1000) * 1000;
     const salary = o.own ? Math.round(o.salary * 0.4 / 10_000) * 10_000 : Math.round(o.salary * (0.8 + 0.1 * pr) / 10_000) * 10_000;
     const mate = o.own ? catDrivers(w, o.cat).filter((d) => d.team === o.team).sort((a, b) => b.rating - a.rating)[0]?.id ?? null : mateOf(o.cat, o.team);
     return { ...o, interest, label, perRace, salary, mate, requested: req > 0 || undefined };
@@ -1290,6 +1294,7 @@ export function acceptOffer(w0: CareerWorld, offer: Offer): CareerWorld {
   repairSlots(w);
   if (before) {
     settleMarket(w, before, { moved: new Set(), requested: offer.requested ? new Map([['player', brandAt(w, offer.cat, offer.team)]]) : new Map(), reinforced: new Set(), dropped: new Set(), invited: new Set(['player']), retired: [] });
+    fanFloor(w);
     pushNews(w, { cat: offer.cat, round: null, kind: 'mercado', me: true, id: 'player', text: `{voce} assina com a ${catTeam(offer.cat, offer.team).name} (${offer.cat}).` });
   }
   const h = w.history![w.history!.length - 1];
