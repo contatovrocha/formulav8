@@ -503,7 +503,7 @@ export class RaceScene {
       if (key === 'escape' || key === 'p') opts.onPause();
       if (key === 'enter' || key === ' ') this.skipIntro();
     };
-    if (opts.audio) { this.engine = new EngineAudio(opts.audio, opts.volume); this.botAudio = new BotAudio(opts.audio, opts.volume, 11); this.fx = new FxAudio(opts.audio, opts.volume); }
+    if (opts.audio) { this.engine = new EngineAudio(opts.audio, opts.volume); this.botAudio = new BotAudio(opts.audio, opts.volume, this.mobile ? 4 : 6); this.fx = new FxAudio(opts.audio, opts.volume); }
     this.input.attach();
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -2553,7 +2553,13 @@ export class RaceScene {
     // torcida: proximidade da arquibancada e explosão na passagem do #26
     let best = 1e9, bestI = -1;
     this.track.standPoints.forEach((p, i) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < best) { best = d; bestI = i; } });
-    const crowd = THREE.MathUtils.clamp(1 - (best - 25) / 160, 0, 1);
+    const crowd = THREE.MathUtils.clamp(1 - (best - 20) / 180, 0, 1);
+    // lado da arquibancada em relação ao carro (para a torcida vir do lado certo)
+    let crowdPan = 0;
+    if (bestI >= 0) {
+      const sp = this.track.standPoints[bestI]; const d = Math.max(1, best);
+      crowdPan = THREE.MathUtils.clamp(-(((sp.x - s.x) / d) * Math.cos(s.heading) - ((sp.z - s.z) / d) * Math.sin(s.heading)) * 0.8, -0.8, 0.8);
+    }
     if (best < 50 && speed > 40 && bestI !== this.lastStand && this.phase === 'racing') {
       this.lastStand = bestI; this.fx?.roar(0.45 + 0.4 * crowd, 1.8); this.excite = Math.max(this.excite, 0.7);
     }
@@ -2584,7 +2590,7 @@ export class RaceScene {
     this.excite = Math.max(this.phase === 'lights' ? 0.4 : 0, this.excite - dt * 0.35);
     this.track.update(this.simTime, this.excite);
     this.scenery?.update(this.simTime);
-    this.fx?.update({ crowd, kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet, heli: this.heli ? this.heli.group.position.distanceTo(this.camera.position) : 9999 });
+    this.fx?.update({ crowd, crowdPan, cockpit: this.cameraMode === 'cockpit', kerb: this.onKerb ? 1 : 0, speed, scrape: speed > 5 ? this.scrape : 0, wet: this.wet, heli: this.heli ? this.heli.group.position.distanceTo(this.camera.position) : 9999 });
     this.scrape = Math.max(0, this.scrape - dt * 6);
   }
 

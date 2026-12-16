@@ -455,44 +455,58 @@ export class EngineAudio {
   }
 }
 
-interface BotVoice { src: AudioBufferSourceNode; filter: BiquadFilterNode; pan: StereoPannerNode; gain: GainNode }
+interface BotVoice {
+  a: AudioBufferSourceNode; b: AudioBufferSourceNode; ga: GainNode; gb: GainNode;
+  filter: BiquadFilterNode; pan: StereoPannerNode; gain: GainNode; bot: number;
+}
 export interface Listener { x: number; z: number; heading: number; speed: number }
 export interface BotSound { x: number; z: number; heading: number; speed: number; rpm: number }
 
 const SOUND_SPEED = 343; // m/s
+/** Dois loops da gravação real por rival (giro médio e alto), cruzados pelo tom. */
+const BOT_LOOPS = [1017.1, 1442.7];
 
 /**
- * Som dos rivais: cada carro tem seu loop afinado pelo giro. Mais perto = mais alto e mais
- * brilhante (o ar abafa os agudos com a distância); o lado acompanha a posição em relação
- * ao seu carro; e o tom muda com a velocidade relativa (Doppler): sobe quando o carro vem
- * na sua direção e cai quando se afasta — o "nhééém-óóóm" de quem passa.
+ * Som dos rivais: as mesmas puxadas da gravação V10 real do seu carro, afinadas pelo giro de
+ * cada rival. Só os rivais mais perto tocam (6 no PC, 4 no celular): cada voz segue sempre o
+ * carro mais próximo que estiver livre. Mais perto = mais alto e mais brilhante (o ar abafa os
+ * agudos com a distância); o lado acompanha a posição em relação ao seu carro; e o tom muda com
+ * a velocidade relativa (Doppler): sobe quando o carro vem na sua direção e cai quando se afasta,
+ * o "nhééém-óóóm" de quem passa.
  */
 export class BotAudio {
   private readonly out: GainNode;
   private readonly voices: BotVoice[] = [];
   private disposed = false;
-  private readonly base = BANDS[1].base;
   private readonly helmet: BiquadFilterNode;
+  private readonly order: number[] = [];
 
   setInterior(on: boolean): void {
-    this.helmet.frequency.setTargetAtTime(on ? 1500 : 20000, this.ctx.currentTime, 0.15);
+    // capacete abafa, mas o rival colado ainda tem que aparecer
+    this.helmet.frequency.setTargetAtTime(on ? 3200 : 20000, this.ctx.currentTime, 0.15);
   }
 
   constructor(private readonly ctx: AudioContext, volume: number, count: number) {
-    this.out = ctx.createGain(); this.out.gain.value = volume * 0.8;
-    // dentro do cockpit os rivais chegam abafados pelo capacete
+    this.out = ctx.createGain(); this.out.gain.value = volume * BOT_MASTER;
     this.helmet = ctx.createBiquadFilter(); this.helmet.type = 'lowpass'; this.helmet.frequency.value = 20000; this.helmet.Q.value = 0.5;
     this.out.connect(this.helmet).connect(ctx.destination);
-    void loadBuffer(ctx, 'mid').then((buf) => {
-      if (this.disposed || !buf) return;
+    void Promise.all([loadBuffer(ctx, 'v10-loops'), loadLoops()]).then(([buf, idx]) => {
+      if (this.disposed || !buf || !idx?.length) return;
+      const infos = BOT_LOOPS.map((p) => idx.reduce((m, l) => (Math.abs(l.pitch - p) < Math.abs(m.pitch - p) ? l : m)));
       for (let i = 0; i < count; i++) {
-        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const mk = (info: LoopInfo, g: GainNode) => {
+          const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+          s.loopStart = info.start; s.loopEnd = info.start + info.dur;
+          s.connect(g); s.start(ctx.currentTime, info.start + Math.random() * info.dur);
+          return s;
+        };
         const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 2000; filter.Q.value = 0.7;
+        const ga = ctx.createGain(); ga.gain.value = 0; const gb = ctx.createGain(); gb.gain.value = 0;
+        ga.connect(filter); gb.connect(filter);
         const pan = ctx.createStereoPanner();
         const gain = ctx.createGain(); gain.gain.value = 0;
-        src.connect(filter).connect(pan).connect(gain).connect(this.out);
-        src.start(ctx.currentTime, Math.random() * buf.duration);
-        this.voices.push({ src, filter, pan, gain });
+        filter.connect(pan).connect(gain).connect(this.out);
+        this.voices.push({ a: mk(infos[0], ga), b: mk(infos[1], gb), ga, gb, filter, pan, gain, bot: -1 });
       }
     });
   }
@@ -500,32 +514,68 @@ export class BotAudio {
   update(me: Listener, bots: BotSound[]): void {
     if (this.disposed || !this.voices.length) return;
     const t = this.ctx.currentTime;
+    const n = this.voices.length;
+    // os n rivais mais perto
+    const dist = bots.map((b) => Math.hypot(b.x - me.x, b.z - me.z));
+    this.order.length = 0;
+    for (let i = 0; i < bots.length; i++) if (dist[i] < BOT_RANGE) this.order.push(i);
+    this.order.sort((p, q) => dist[p] - dist[q]);
+    const near = this.order.slice(0, n);
+    // quem já tem voz continua com ela (sem trocar de "carro" no meio do som)
+    const taken = new Set<number>();
+    for (const v of this.voices) { if (near.includes(v.bot)) taken.add(v.bot); else v.bot = -1; }
+    for (const i of near) {
+      if (taken.has(i)) continue;
+      const v = this.voices.find((x) => x.bot < 0); if (!v) break;
+      v.bot = i; taken.add(i);
+      v.gain.gain.cancelScheduledValues(t); v.gain.gain.setValueAtTime(0, t); // entra do zero, sem estalo
+    }
     const lvx = Math.sin(me.heading) * me.speed, lvz = Math.cos(me.heading) * me.speed;
     const leftX = Math.cos(me.heading), leftZ = -Math.sin(me.heading);
-    bots.forEach((b, i) => {
-      const v = this.voices[i]; if (!v) return;
+    for (const v of this.voices) {
+      if (v.bot < 0) { v.gain.gain.setTargetAtTime(0, t, 0.08); continue; }
+      const b = bots[v.bot];
       const dx = b.x - me.x, dz = b.z - me.z;
-      const d = Math.max(1, Math.hypot(dx, dz));
+      const d = Math.max(1.5, Math.hypot(dx, dz));
       const ux = dx / d, uz = dz / d;
       const bvx = Math.sin(b.heading) * b.speed, bvz = Math.cos(b.heading) * b.speed;
       const towardMe = -(bvx * ux + bvz * uz);  // velocidade do rival vindo na minha direção
       const meToward = lvx * ux + lvz * uz;     // minha velocidade indo na direção dele
-      const doppler = Math.min(1.6, Math.max(0.6, (SOUND_SPEED + meToward) / (SOUND_SPEED - towardMe)));
-      const freq = 757 * (b.rpm / REDLINE) * (0.9 + 0.17 * Math.min(1, b.speed / 92)); // na escala da gravação V10
-      v.src.playbackRate.setTargetAtTime((freq / this.base) * doppler, t, 0.05);
-      const g = d > 300 ? 0 : Math.min(1, Math.pow(7 / d, 1.15)) * 0.55;
-      v.gain.gain.setTargetAtTime(g, t, 0.06);
-      v.filter.frequency.setTargetAtTime(600 + 9000 / (1 + d / 25), t, 0.08);
-      v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, -(ux * leftX + uz * leftZ) * 0.85)), t, 0.06);
-    });
+      const doppler = Math.min(1.5, Math.max(0.67, (SOUND_SPEED + meToward) / (SOUND_SPEED - towardMe)));
+      const freq = (b.rpm * (0.9 + 0.17 * Math.min(1, b.speed / 92)) / 60) * 5 * PITCH * doppler;
+      const [wa, wb] = botLoopWeights(freq);
+      v.a.playbackRate.setTargetAtTime(freq / BOT_LOOPS[0], t, 0.04);
+      v.b.playbackRate.setTargetAtTime(freq / BOT_LOOPS[1], t, 0.04);
+      v.ga.gain.setTargetAtTime(wa, t, 0.05); v.gb.gain.setTargetAtTime(wb, t, 0.05);
+      v.gain.gain.setTargetAtTime(botGain(d), t, 0.05);
+      v.filter.frequency.setTargetAtTime(500 + 11000 / (1 + d / 30), t, 0.08);
+      v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, -(ux * leftX + uz * leftZ) * 0.9)), t, 0.05);
+    }
   }
 
-  setVolume(v: number): void { this.out.gain.setTargetAtTime(v * 0.8, this.ctx.currentTime, 0.1); }
+  /** Qual rival cada voz segue agora (-1 = livre). Para testes. */
+  get assigned(): number[] { return this.voices.map((v) => v.bot); }
+
+  setVolume(v: number): void { this.out.gain.setTargetAtTime(v * BOT_MASTER, this.ctx.currentTime, 0.1); }
 
   dispose(): void {
     this.disposed = true;
     this.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     const voices = this.voices.slice();
-    setTimeout(() => { for (const v of voices) { try { v.src.stop(); v.src.disconnect(); } catch { /* ignore */ } } this.out.disconnect(); }, 200);
+    setTimeout(() => { for (const v of voices) { try { v.a.stop(); v.b.stop(); v.a.disconnect(); v.b.disconnect(); } catch { /* ignore */ } } this.out.disconnect(); }, 200);
   }
+}
+
+const BOT_MASTER = 1.1;
+const BOT_RANGE = 350; // m
+/** Volume pela distância: cheio até ~6 m (lado a lado), cai como 1/d (ar livre) até sumir. */
+export function botGain(d: number): number {
+  const g = Math.min(1, Math.pow(6 / Math.max(1, d), 1.05));
+  const fade = d > BOT_RANGE * 0.7 ? Math.max(0, (BOT_RANGE - d) / (BOT_RANGE * 0.3)) : 1;
+  return g * fade;
+}
+/** Peso dos dois loops do rival (potência constante entre os dois tons). */
+export function botLoopWeights(freq: number): [number, number] {
+  const u = Math.min(1, Math.max(0, Math.log(freq / BOT_LOOPS[0]) / Math.log(BOT_LOOPS[1] / BOT_LOOPS[0])));
+  return [Math.cos((u * Math.PI) / 2), Math.sin((u * Math.PI) / 2)];
 }

@@ -1,8 +1,16 @@
 /**
  * Sons de pista que não são o motor: torcida (murmúrio + explosão na passagem), zebra,
  * raspão no guard-rail, batida, chuva e rádio da equipe (voz do navegador com clique de
- * squelch e chiado de rádio em banda estreita). Tudo sintetizado, sem arquivos externos.
+ * squelch e chiado de rádio em banda estreita). A torcida usa dois loops de vozes sintetizadas
+ * (public/audio/crowd-*.wav, gerados por assets-src/audio/torcida-build.py); o resto é
+ * sintetizado aqui. Enquanto os loops carregam, fica o ruído filtrado antigo.
  */
+function loadCrowd(ctx: BaseAudioContext, name: string): Promise<AudioBuffer | null> {
+  return fetch(`./audio/crowd-${name}.wav`)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+    .then((b) => ctx.decodeAudioData(b))
+    .catch(() => null);
+}
 function noiseBuffer(ctx: BaseAudioContext, seconds: number, pink: boolean): AudioBuffer {
   const len = Math.floor(ctx.sampleRate * seconds);
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -21,6 +29,8 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number, pink: boolean): Aud
 
 export interface FxState {
   crowd: number;    // 0..1 proximidade da arquibancada mais perto
+  crowdPan?: number; // -1..1 lado da arquibancada (esquerda/direita do carro)
+  cockpit?: boolean; // dentro do capacete a torcida chega abafada
   kerb: number;     // 0..1 em cima da zebra
   speed: number;    // m/s
   scrape: number;   // 0..1 raspando no muro
@@ -32,6 +42,10 @@ export class FxAudio {
   private readonly out: GainNode;
   private readonly crowdGain: GainNode;
   private readonly roarGain: GainNode;
+  private readonly crowdPan: StereoPannerNode;
+  private readonly crowdLp: BiquadFilterNode;
+  private readonly noiseCrowd: GainNode;
+  private real = false;
   private readonly kerbGain: GainNode;
   private readonly kerbOsc: OscillatorNode;
   private readonly scrapeGain: GainNode;
@@ -50,17 +64,25 @@ export class FxAudio {
     this.white = noiseBuffer(ctx, 2, false);
     const pink = noiseBuffer(ctx, 4, true);
 
-    // torcida: murmúrio contínuo (ruído rosa em banda de voz, com "ondas" lentas)
-    this.crowdGain = ctx.createGain(); this.crowdGain.gain.value = 0;
+    // torcida: murmúrio contínuo + explosão (grito) na passagem, vindo do lado da arquibancada
+    this.crowdPan = ctx.createStereoPanner();
+    this.crowdLp = ctx.createBiquadFilter(); this.crowdLp.type = 'lowpass'; this.crowdLp.frequency.value = 20000;
+    this.crowdLp.connect(this.crowdPan).connect(this.out);
+    this.crowdGain = ctx.createGain(); this.crowdGain.gain.value = 0; this.crowdGain.connect(this.crowdLp);
+    this.roarGain = ctx.createGain(); this.roarGain.gain.value = 0; this.roarGain.connect(this.crowdLp);
+    // reserva enquanto os loops carregam: ruído rosa em banda de voz
+    this.noiseCrowd = ctx.createGain(); this.noiseCrowd.gain.value = 0.5; this.noiseCrowd.connect(this.crowdGain);
     const crowdBp = ctx.createBiquadFilter(); crowdBp.type = 'bandpass'; crowdBp.frequency.value = 700; crowdBp.Q.value = 0.6;
-    const crowdLp = ctx.createBiquadFilter(); crowdLp.type = 'lowpass'; crowdLp.frequency.value = 2400;
-    this.loop(pink, 1).connect(crowdBp).connect(crowdLp).connect(this.crowdGain).connect(this.out);
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.23; const lfoG = ctx.createGain(); lfoG.gain.value = 0.25;
-    lfo.connect(lfoG).connect(this.crowdGain.gain); lfo.start(); this.sources.push(lfo);
-    // explosão da torcida (gritos, mais brilhante)
-    this.roarGain = ctx.createGain(); this.roarGain.gain.value = 0;
+    this.loop(pink, 1).connect(crowdBp).connect(this.noiseCrowd);
+    const noiseRoar = ctx.createGain(); noiseRoar.gain.value = 0.5;
     const roarBp = ctx.createBiquadFilter(); roarBp.type = 'bandpass'; roarBp.frequency.value = 1300; roarBp.Q.value = 0.5;
-    this.loop(pink, 0.93).connect(roarBp).connect(this.roarGain).connect(this.out);
+    this.loop(pink, 0.93).connect(roarBp).connect(noiseRoar).connect(this.roarGain);
+    void Promise.all([loadCrowd(ctx, 'murmur'), loadCrowd(ctx, 'cheer')]).then(([m, c]) => {
+      if (!m || !c || this.disposed) return;
+      this.loop(m, 1).connect(this.crowdGain); this.loop(c, 1).connect(this.roarGain);
+      this.noiseCrowd.gain.setTargetAtTime(0, ctx.currentTime, 0.3); noiseRoar.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
+      this.real = true;
+    });
 
     // zebra: batida rítmica grave que acompanha a velocidade
     this.kerbOsc = ctx.createOscillator(); this.kerbOsc.type = 'square'; this.kerbOsc.frequency.value = 30;
@@ -112,7 +134,10 @@ export class FxAudio {
   update(st: FxState): void {
     const t = this.ctx.currentTime;
     const duck = this.speaking ? 0.55 : 1;
-    this.crowdGain.gain.setTargetAtTime((0.05 + 0.45 * st.crowd) * duck, t, 0.3);
+    // longe da arquibancada só um fundo; na frente dela a torcida aparece por cima do motor
+    this.crowdGain.gain.setTargetAtTime((0.06 + 1.1 * st.crowd * st.crowd) * duck * (this.real ? 1 : 0.5), t, 0.25);
+    this.crowdPan.pan.setTargetAtTime((st.crowdPan ?? 0) * Math.min(1, st.crowd * 1.5), t, 0.2);
+    this.crowdLp.frequency.setTargetAtTime(st.cockpit ? 3500 : 20000, t, 0.2);
     this.kerbOsc.frequency.setTargetAtTime(Math.max(12, Math.min(95, st.speed / 1.2)), t, 0.03);
     this.kerbGain.gain.setTargetAtTime(st.kerb * Math.min(1, st.speed / 30) * 0.5, t, 0.02);
     this.scrapeGain.gain.setTargetAtTime(st.scrape * 0.35, t, 0.02);
@@ -125,9 +150,10 @@ export class FxAudio {
   /** Explosão da torcida (0..1): largada, passagem em frente à arquibancada, bandeirada. */
   roar(amount: number, seconds = 2.2): void {
     const g = this.roarGain.gain; const t = this.ctx.currentTime;
-    if (0.6 * amount < g.value * 0.8) return; // não abafa um grito maior em andamento
+    const peak = 1.1 * amount;
+    if (peak < g.value * 0.8) return; // não abafa um grito maior em andamento
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
-    g.linearRampToValueAtTime(0.6 * amount, t + 0.25);
+    g.linearRampToValueAtTime(peak, t + 0.3);
     g.setTargetAtTime(0, t + 0.25 + seconds * 0.4, seconds * 0.35);
   }
 
@@ -211,7 +237,10 @@ export class FxAudio {
 
   setVolume(v: number): void { this.volume = v; this.out.gain.setTargetAtTime(v * 0.7, this.ctx.currentTime, 0.1); }
 
+  private disposed = false;
+
   dispose(): void {
+    this.disposed = true;
     for (const s of this.sources) { try { s.stop(); } catch { /* já parado */ } }
     this.out.disconnect();
   }
