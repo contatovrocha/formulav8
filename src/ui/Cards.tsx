@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ShowroomScene } from '../game/ShowroomScene';
 import { Face, TeamLogo, band } from './GridBoard';
-import { RENEWAL_LABEL, driverFans, fmtFans, hasMarket, isIdol, market, prestige, relOf, renewal, teamFans, teamTable } from '../career/market';
+import { RENEWAL_LABEL, credit, renewalOf, driverFans, fmtFans, hasMarket, isIdol, market, prestige, relOf, teamFans, teamTable } from '../career/market';
 import { X, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
@@ -98,7 +98,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
           <Stat l="FÃS" v={fmtFans(driverFans(world, id))} s="30% seguem o piloto quando ele troca de equipe" />
           <Stat l="DIRETORIA" v={`${Math.round(r.dir)}%`} s="lenta: a temporada inteira" />
           <Stat l="TORCIDA" v={`${Math.round(r.tor)}%`} s={isIdol(r) ? 'ÍDOLO DA EQUIPE' : 'rápida e emocional'} />
-          <Stat l="RENOVAÇÃO" v={RENEWAL_LABEL[renewal(r)]} s="70% diretoria + 30% torcida" />
+          <Stat l="RENOVAÇÃO" v={RENEWAL_LABEL[renewalOf(world, id)]} s={(() => { const c = credit(world, id); return c.v ? `diretoria + torcida + histórico (+${c.v})` : '70% diretoria + 30% torcida'; })()} />
         </>; })()}
       </div>
       {won.length > 0 && (
