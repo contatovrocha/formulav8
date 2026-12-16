@@ -23,6 +23,7 @@ import { hasMarket, latestNews, market } from '../career/market';
 import { fin, hasFin } from '../career/finance';
 import { SponsorPanel } from './Sponsor';
 import { FreeAgentPanel } from './FreeAgent';
+import { RoundModal, RoundsList, roundOf } from './Rounds';
 
 type Tab = 'eu' | 'propostas' | 'patrocinio' | 'mercado' | 'temporada' | 'geral' | 'historico' | 'calendario';
 
@@ -42,6 +43,9 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const [gate, setGate] = useState(false);
   const [year, setYear] = useState<number>(world.year);
   const [cat, setCat] = useState<RacingCategory>(world.playerCat);
+  const [calOpen, setCalOpen] = useState<number | null>(null);
+  /** abre uma temporada inteira (histórico, campeões) */
+  const openYear = (y: number, c?: RacingCategory) => { setYear(y); if (c) setCat(c); setTab('temporada'); window.scrollTo({ top: 0 }); };
   const st = world.stats;
   const table = catStandings(world, world.playerCat, playerPoints);
   const myPos = table.findIndex((s) => s.id === 'player') + 1;
@@ -153,6 +157,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
           <nav className="st-tabs">
             {CATS.map((c) => <button key={c} className={c === cat ? 'on' : ''} style={{ ['--cc' as string]: CAT_COLOR[c] }} onClick={() => setCat(c)}><b>{c}</b><small>{c === world.playerCat ? 'VOCÊ' : 'SIMULADA'} · {world.cats[c].done}/{ROUNDS[c]}</small></button>)}
           </nav>
+          <RoundsList key={`${year}${cat}`} world={world} year={year} cat={cat} driver={driver} />
           {year !== world.year ? (arch ? <ArchivedSeason s={arch} cat={cat} driver={driver} playerTeam={playerTeam} /> : (
             <section className="st-card"><header><b>TEMPORADA {year}</b><span>RESUMO</span></header>
               <p className="st-rule">Esta temporada é de antes do arquivo completo: ficaram guardados os campeões{oldLog?.teamChamp ? ' e as equipes campeãs' : ''}. Do fim de 2027 em diante, cada ano guarda pilotos, equipes, ranking geral e quem subiu e caiu.</p>
@@ -198,7 +203,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
               const t = catTeam(h.cat, h.team); const b2 = band(t);
               const moved = h.to === h.cat ? 'FICOU' : `${h.via === 'convite' ? 'CONVITE' : CATS.indexOf(h.to) > CATS.indexOf(h.cat) ? 'SUBIU' : 'CAIU'} → ${h.to}`;
               return (
-                <article key={h.year} className={`ch-season ${b2.dark ? 'ink' : ''} ${h.pos === 1 ? 'champ' : ''}`} style={{ ['--c1' as string]: b2.c1, ['--c2' as string]: b2.c2, ['--cc' as string]: CAT_COLOR[h.cat] }}>
+                <article key={h.year} role="button" tabIndex={0} title={`Abrir a temporada ${h.year}`} onClick={() => openYear(h.year, h.cat)} onKeyDown={(e) => { if (e.key === 'Enter') openYear(h.year, h.cat); }} className={`ch-season ch-click ${b2.dark ? 'ink' : ''} ${h.pos === 1 ? 'champ' : ''}`} style={{ ['--c1' as string]: b2.c1, ['--c2' as string]: b2.c2, ['--cc' as string]: CAT_COLOR[h.cat] }}>
                   <header><b>{h.year}</b><span className="ch-cat">{h.cat}</span><TeamLogo team={t} size={22} /><em>{t.name}</em></header>
                   <div className="ch-sbig"><b>P{h.pos}</b><span>{h.pts} PTS</span>{h.pos === 1 && <Trophy size={22} />}</div>
                   <ul><li><b>{h.wins}</b>vitórias</li><li><b>{h.podiums}</b>pódios</li><li><b>+{h.gained}</b>posições</li><li><b>{brl(h.earned)}</b>ganhos</li></ul>
@@ -210,7 +215,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
           <h3 className="ch-h">CAMPEÕES <em>POR ANO</em></h3>
           {world.log.length ? (
             <div className="ch-champs">{[...world.log].reverse().map((l) => (
-              <article key={l.year}><b>{l.year}</b><ul>{[...CATS].reverse().map((c) => <li key={c} style={{ ['--cc' as string]: CAT_COLOR[c] }}><span>{c}</span>{l.champions[c] ?? '—'}</li>)}</ul></article>
+              <article key={l.year} className="ch-click" role="button" tabIndex={0} title={`Abrir a temporada ${l.year}`} onClick={() => openYear(l.year)} onKeyDown={(e) => { if (e.key === 'Enter') openYear(l.year); }}><b>{l.year}</b><ul>{[...CATS].reverse().map((c) => <li key={c} style={{ ['--cc' as string]: CAT_COLOR[c] }} onClick={(e) => { e.stopPropagation(); openYear(l.year, c); }}><span>{c}</span>{l.champions[c] ?? '—'}</li>)}</ul></article>
             ))}</div>
           ) : <p className="st-empty ch-emptybox">Nenhuma temporada terminada ainda.</p>}
         </>
@@ -220,14 +225,15 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
         <>
           <h3 className="ch-h">CALENDÁRIO {world.playerCat} <em>{season.length} ETAPAS · {world.year}</em></h3>
           <div className="ch-cal">{season.map((e, i) => (
-            <article key={e.round} className={i < round ? 'done' : i === round ? 'next' : ''}>
+            <article key={e.round} className={`${i < world.cats[world.playerCat].done ? 'done' : i === world.cats[world.playerCat].done ? 'next' : ''} ${roundOf(world, world.year, world.playerCat, i) ? 'ch-click' : ''}`} onClick={() => { if (roundOf(world, world.year, world.playerCat, i)) setCalOpen(i); }}>
               <span className="ch-calph" style={{ backgroundImage: `url(${circuitPhoto(e.layout)})` }} />
               <span className="ch-calr">ETAPA {String(e.round).padStart(2, '0')}</span>
               <b><FlagImg code={CIRCUIT_COUNTRY[e.layout]} /> {e.short}</b>
               <small>{e.date}{e.night ? ' · noite' : ''}</small>
-              <em>{i < round ? 'FEITA' : i === round ? 'PRÓXIMA' : ''}</em>
+              <em>{roundOf(world, world.year, world.playerCat, i) ? 'VER RESULTADO ›' : i < world.cats[world.playerCat].done ? 'FEITA' : i === world.cats[world.playerCat].done ? 'PRÓXIMA' : ''}</em>
             </article>
           ))}</div>
+          {calOpen != null && <RoundModal world={world} year={world.year} cat={world.playerCat} round={calOpen} driver={driver} onClose={() => setCalOpen(null)} />}
         </>
       )}
     </Shell>
