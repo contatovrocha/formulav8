@@ -832,3 +832,5 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .tc-sponsors span{display:flex;align-items:center;gap:6px;background:#ffffff0a;border-radius:6px;padding:4px 8px 4px 4px}
 .tc-sponsors small{color:#cfd5dc;font-size:12px}
 .tc-sponsors .sp-logo{width:34px;height:34px;max-height:34px}
+.inj-box{max-width:620px;margin:40px auto;padding:24px;background:#e5484d14;border-left:4px solid #e5484d;border-radius:6px;display:grid;gap:12px;color:#e9edf1;font-size:15px;line-height:1.5}
+.inj-box b{color:#ff7a7e}.inj-box .btn-red{justify-self:start;margin-top:6px}

@@ -164,7 +164,17 @@ export function sponsorWindow(w: CareerWorld, phase: 'pre' | 'mid', r: () => num
   if (phase === 'pre') {
     f.deals = f.deals.filter((d) => d.until >= year && (d.kind === 'team' ? !!whereBrand(w, d.key) : !!catOf(w, d.key)));
     f.offers = [];
-  } else f.offers = f.offers.filter((o) => o.year === year);
+  } else {
+    f.offers = f.offers.filter((o) => o.year === year);
+    // meio do ano: equipe no fundo da tabela pode perder patrocinador (fidelidade baixa sai antes)
+    for (const c of CATS) { const pt = teamPerfNow(w, c);
+      for (const sl of slotsOf(w, c)) { if ((pt[sl] ?? 1) >= 0.2) continue; const key = brandAt(w, c, sl);
+        for (const d of activeDeals(f, year).filter((x) => x.kind === 'team' && x.key === key && x.until > year)) {
+          const sp = sponsorById(d.sp); if (!sp || isOwnerBrand(key) && sp.tier === 'master' || r() > 0.3 / (sp.loyalty + 1)) continue;
+          d.until = year;
+          pushNews(w, { cat: c, round: null, kind: 'patrocinio', me: c === w.playerCat && sl === w.playerTeam || undefined, text: `${sp.name} anuncia que deixa a ${rawTeamName(w, c, sl)} no fim do ano por causa dos resultados.` });
+        } } }
+  }
   const live = activeDeals(f, year);
   const perfT: Partial<Record<RacingCategory, Record<string, number>>> = {};
   const perfD: Partial<Record<RacingCategory, Record<string, number>>> = {};

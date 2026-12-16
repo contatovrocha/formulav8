@@ -21,6 +21,7 @@ import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
+import { afterPlayerRace, rookieArrives } from './setbacks';
 import { applyTeamMoves, archiveSeason, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, relOf, renewal, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
@@ -265,8 +266,8 @@ function recordRace(w: CareerWorld, cat: RacingCategory, round: number, order: S
 }
 
 /** Corrida do jogador: números do ano e o prêmio em dinheiro. Convites que sobraram expiram. */
-export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>, stops?: { slot: string; tyres: number; issues: string[] }[]): { world: CareerWorld; prize: number } {
-  const w = withExtras(structuredClone(w0));
+export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid: string[], best?: Record<string, number | null>, stops?: { slot: string; tyres: number; issues: string[] }[], injured = false): { world: CareerWorld; prize: number } {
+  let w = withExtras(structuredClone(w0));
   recordRace(w, w.playerCat, w.cats[w.playerCat].done, order, grid, best);
   recordPitStops(w, w.playerCat, w.cats[w.playerCat].done, order, stops);
   const fast = best ? Object.entries(best).filter(([, t]) => t != null).sort((a, b) => (a[1] as number) - (b[1] as number))[0]?.[0] ?? null : null;
@@ -279,14 +280,15 @@ export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid:
   const salary = hasMarket(w) ? market(w).salary ?? 0 : 0;
   const sp = playerSponsorIncome(w, i === 0 && !!order[0]?.finished);
   const base = i >= 0 ? racePrize(w.playerCat, i + 1, order[i].finished) : 0;
-  const prize = base + salary + sp.personal + sp.team + sp.bonus;
+  // lesionado: só o salário (o reserva corre; patrocínio e prêmio não vêm)
+  const prize = injured ? salary : base + salary + sp.personal + sp.team + sp.bonus;
   if (hasFin(w)) {
     market(w).fin!.income = { prize: base, salary, ...sp };
     // janela do meio do ano: quem está surpreendendo atrai empresas
     if (w.cats[w.playerCat].done === Math.floor(ROUNDS[w.playerCat] / 2)) sponsorWindow(w, 'mid', Math.random, w.year);
   }
   w.money! += prize; w.stats!.earned += prize; w.offers = [];
-  if (hasMarket(w)) market(w).mustChoose = false;
+  if (hasMarket(w)) { market(w).mustChoose = false; w = afterPlayerRace(w, order, Math.random, injured); }
   return { world: w, prize };
 }
 
@@ -1114,7 +1116,7 @@ export function closeSeason(w0: CareerWorld, playerPoints: Record<string, number
   let offers = offersFor(w0, w0.playerCat, playerTo, playerPos, score.player ?? 0, playerTeamNew, r, true);
   if (mk) {
     settleMarket(w, before, { moved, requested, reinforced, dropped, invited, retired, year: w.year + 1 });
-    if (hasFin(w)) { fanFloor(w); biddingNews(w, w.year + 1, r); sponsorWindow(w, 'pre', r, w.year + 1); }
+    if (hasFin(w)) { fanFloor(w); biddingNews(w, w.year + 1, r); rookieArrives(w, w.playerCat); sponsorWindow(w, 'pre', r, w.year + 1); }
     offers = playerOffers(w, offers, { renewed: !dropped.has('player'), playerPos, from: w0.playerCat, score: score.player ?? 0, requested: requested.get('player') ?? null }, r);
     market(w).mustChoose = dropped.has('player');
     market(w).salary = undefined;

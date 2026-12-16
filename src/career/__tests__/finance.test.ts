@@ -47,3 +47,21 @@ describe('constância das equipes', () => {
     expect(dropped / top).toBeLessThan(0.03);
   }, 60000);
 });
+
+import { recordPlayerRace } from '../world';
+import { injuredFor, setbacks } from '../setbacks';
+describe('pontos negativos', () => {
+  const base = () => { const w = createWorld('fc', 'F4', 5); ensureMarket(w); ensureFinance(w); return w; };
+  const dnfOrder = (w: ReturnType<typeof base>) => [{ id: 'player', finished: false }, ...Object.values(w.drivers).filter((d) => d.cat === 'F4').map((d) => ({ id: d.id, finished: true }))];
+  it('abandonos podem lesionar e a etapa lesionada só paga salário', () => {
+    let w = base(); let hurt = false;
+    for (let k = 0; k < 5 && !hurt; k++) { const o = dnfOrder(w); w = recordPlayerRace(w, o, o.map((x) => x.id)).world; hurt = injuredFor(w) > 0; }
+    expect(setbacks(w).badRun).toBeGreaterThan(0);
+    if (hurt) { const before = injuredFor(w); const o = dnfOrder(w); const r = recordPlayerRace(w, o, o.map((x) => x.id), undefined, [], true); expect(injuredFor(r.world)).toBe(before - 1); }
+  });
+  it('diretoria baixa por 3 etapas demite e muda de equipe', () => {
+    let w = base(); const from = w.playerTeam;
+    for (let k = 0; k < 3; k++) { (w.market!.rel.player ??= { dir: 10, tor: 50, idol: 0 }).dir = 10; const o = dnfOrder(w); w = recordPlayerRace(w, o, o.map((x) => x.id)).world; if (w.playerTeam !== from) break; }
+    expect(w.playerTeam).not.toBe(from);
+  });
+});

@@ -16,6 +16,8 @@ import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket } from '../career/market';
 import { ensureFinance } from '../career/finance';
+import { injuredFor, injuredRaceOrder } from '../career/setbacks';
+import { simulateRace } from '../career/world';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
@@ -28,7 +30,7 @@ import { CarModal, CircuitsModal, GridModal, PeopleModal, SeriesModal, SponsorMo
 import { setMusicAllowed } from './MusicPlayer';
 import { RaceView, type IntroCard } from './RaceView';
 import { ResultsScreen2 } from './Results';
-import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, StartTyreScreen, type Mode } from './Flow';
+import { CarSelect, DriverSelect, ModesScreen, RoundIntro, SetupScreen, Shell, StartTyreScreen, type Mode } from './Flow';
 
 type Step = 'menu' | 'modes' | 'car' | 'driver' | 'setup' | 'intro' | 'session' | 'results' | 'tables' | 'season' | 'career' | 'tyre';
 type Modal = null | 'driver' | 'calendar' | 'settings';
@@ -248,11 +250,28 @@ export default function App() {
         const rec = recordPlayerRace(world, order, raceGrid, Object.fromEntries(r.rows.map((x) => [x.id, x.best])), (r.stops ?? []).map((x) => ({ slot: TEAMS[x.team]?.id ?? '', tyres: x.tyres, issues: x.issues })));
         setLastPrize(rec.prize);
         const adv = advanceOthers(rec.world, next.round);
+        if (rec.world.playerTeam !== world.playerTeam) { next.team = rec.world.playerTeam; setChamp(next); saveChamp(next); setTeam(rec.world.playerTeam); }
         setWorld(adv.world);
         setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: raceGrid, fastest: fastestId }] });
       }
     }
     setStep('results');
+  }
+
+  /** Lesionado: a etapa acontece sem você (o reserva corre) e vai direto para as tabelas. */
+  function skipInjured() {
+    if (!world) return;
+    const base = champ ?? { team: world.playerTeam, round: 0, points: {} };
+    const sim = simulateRace(world, world.playerCat, base.round);
+    const { order, grid: g } = injuredRaceOrder(sim);
+    const next = applyRace({ ...base, team: world.playerTeam }, order, g, null);
+    const rec = recordPlayerRace(world, order, g, undefined, [], true);
+    setLastPrize(rec.prize);
+    const adv = advanceOthers(rec.world, next.round);
+    setChamp(next); saveChamp(next);
+    setWorld(adv.world);
+    setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: g, fastest: null }] });
+    setMode('champ'); setStep('tables');
   }
 
   function afterResults() {
@@ -295,6 +314,17 @@ export default function App() {
       setStep('driver'); }} audio={settings.sound ? audio : null} volume={settings.volume} />;
   if (step === 'driver') return <DriverSelect driver={driver} team={teamObj} onBack={() => setStep('car')} onSave={(d) => { saveCareer(d); setDriver(d); setStep('setup'); }} />;
   if (step === 'setup') return <SetupScreen setup={setup} event={event} night={night} onChange={setSetup} onBack={() => setStep('driver')} onNext={() => setStep('intro')} />;
+  if (step === 'intro' && mode === 'champ' && world && injuredFor(world) > 0) {
+    return (
+      <Shell title="LESIONADO" onBack={() => setStep('menu')}>
+        <div className="inj-box">
+          <p>Você está se recuperando da batida e fica fora de <b>{injuredFor(world)} {injuredFor(world) > 1 ? 'etapas' : 'etapa'}</b>.</p>
+          <p>Um reserva corre pela sua equipe. Você não marca pontos nesta etapa e recebe só o salário. Se o reserva for bem, a diretoria vai notar.</p>
+          <button className="btn-red" onClick={skipInjured}>VER A ETAPA SEM VOCÊ</button>
+        </div>
+      </Shell>
+    );
+  }
   if (step === 'intro') {
     return (
       <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
