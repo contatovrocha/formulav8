@@ -16,6 +16,7 @@ import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket, reanchorMarket } from '../career/market';
 import { ensureFinance, trackSponsorList } from '../career/finance';
+import { askEstimate, makeAsk } from '../career/asks';
 import { setTrackSponsors } from '../game/brands';
 import { bodyFor } from '../game/carBody';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
@@ -64,7 +65,7 @@ export default function App() {
   const [champ, setChamp] = useState<Championship | null>(() => loadChamp());
   // carreira de 4 categorias (F4 → F1): pilotos, equipes e categorias simuladas, salvos no navegador
   const [world, setWorldState] = useState<CareerWorld | null>(() => loadWorld());
-  const setWorld = (w: CareerWorld | null) => { setWorldState(w); saveWorld(w); };
+  const setWorld = (w: CareerWorld | null) => { setWorldState(w); if (!new URLSearchParams(location.search).get('previa')) saveWorld(w); }; // prévia nunca grava
   const [fresh, setFresh] = useState<Partial<Record<RacingCategory, SimRace[]>>>({});
   const [seasonLog, setSeasonLog] = useState<SeasonLog | null>(null);
   const [lastPrize, setLastPrize] = useState<number | null>(null);
@@ -145,6 +146,21 @@ export default function App() {
       order.splice(2, 0, { id: 'player', finished: true });
       setFresh({ ...adv.fresh, F4: [{ round: 3, order }] });
       setStep('tables');
+      return;
+    }
+    if (pv === 'pedidos') { // pedidos de patrocínio em vários estados (só na memória)
+      let w = createWorld('fc', 'F4', 2027);
+      ensureMarket(w); ensureFinance(w, () => 0.5);
+      const est = (d: Parameters<typeof askEstimate>[1]) => askEstimate(w, d).ref;
+      w = makeAsk(w, { to: 'mercado', for: 'piloto', scope: 'temporada', amount: Math.round(est({ to: 'mercado', for: 'piloto', scope: 'temporada' }) * 0.8) });
+      w = makeAsk(w, { to: 'mercado', for: 'equipe', scope: 'corrida', round: 2, amount: Math.round(est({ to: 'mercado', for: 'equipe', scope: 'corrida' }) * 1.9) });
+      w = makeAsk(w, { to: 'equipe', for: 'piloto', scope: 'temporada', amount: est({ to: 'equipe', for: 'piloto', scope: 'temporada' }) * 4 });
+      const order = catDrivers(w, 'F4').map((d) => ({ id: d.id, finished: true }));
+      order.splice(1, 0, { id: 'player', finished: true });
+      w = recordPlayerRace(w, order, order.map((o) => o.id)).world;
+      w = advanceOthers(w, 1).world;
+      w = makeAsk(w, { to: 'equipe', for: 'equipe', scope: 'corrida', round: 3, amount: est({ to: 'equipe', for: 'equipe', scope: 'corrida' }) });
+      setWorldState(w); setChamp({ team: 'fc', round: 1, points: { player: 18 } }); setMode('champ'); setStep('career');
       return;
     }
     if (pv === 'avisos') { showNotices(DEMO_NOTICES); return; }

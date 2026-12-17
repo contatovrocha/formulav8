@@ -13,6 +13,7 @@ import { calendarFor } from './calendar';
 import { brandName, confOf, hasMarket, isIdol, market, relOf, RENEWAL_LABEL, renewalOf } from './market';
 import { hasFin, fin, brlShort } from './finance';
 import { trophyImg } from './trophies';
+import { askNotices } from './asks';
 import { formatLap } from '../game/format';
 import { injuredFor } from './setbacks';
 import type { RacingCategory } from './types';
@@ -191,6 +192,7 @@ export function raceNotices(ctx: {
       if (nw.length) add('sponsor', { kind: 'sponsor', celebrate: true, title: nw.length > 1 ? `${nw.length} propostas de patrocínio` : 'Proposta de patrocínio',
         text: `${nw.map((o) => `${o.sp}: ${brlShort(o.perYear)}/ano`).join(' · ')}. Veja em Carreira → Patrocínio.` });
     }
+    for (const { id: k, ...n } of askNotices(b, a, (x) => x)) add(k, n);
     if (injuredFor(a) > 0 && injuredFor(b) === 0) add('hurt', { kind: 'injury', bad: true, title: 'Lesionado', text: `A batida te tirou de ${injuredFor(a)} ${injuredFor(a) > 1 ? 'etapas' : 'etapa'}. Um reserva corre no seu lugar.` });
   }
 
