@@ -57,6 +57,8 @@ export interface MarketState {
   interest?: Interest[];
   /** 2 = diretoria recalculada pela tabela do ano (16/12) */
   relV?: 2;
+  /** 1 = temporadas fechadas antes do Prêmio Lendário existir já foram conferidas (17/12) */
+  legendR?: 1;
   /** Lenda da Casa: marcas de equipe (chave de brandAt) onde cada piloto é lenda para sempre */
   legend?: Record<string, string[]>;
 }

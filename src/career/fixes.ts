@@ -7,7 +7,9 @@
  * de rodar de novo.
  */
 import type { Championship } from './weekend';
-import { racePrize, type CareerWorld } from './world';
+import { CAREER_AWARD, CATS, PRIZE, drec, racePrize, type CareerWorld } from './world';
+import { LEGEND, TEAM_SWAP, brandAt, brandName, hasMarket, market, pushNews } from './market';
+import type { RacingCategory } from './types';
 
 const DEPLOY = Date.parse('2026-12-16T12:00:00Z');
 
@@ -52,4 +54,65 @@ export function redoFirstRace(c: Championship, w: CareerWorld | null): { champ: 
     nw.money -= prize; if (nw.stats) nw.stats.earned = Math.max(0, nw.stats.earned - prize);
   }
   return { champ, world: nw };
+}
+
+/**
+ * Prêmio Lendário retroativo (pedido do Victor, 17/12): as temporadas que ele fechou antes do prêmio
+ * existir são conferidas uma vez. Com o arquivo do ano (market.seasons): equipe subiu, ≥58% dos pontos
+ * dela e, sozinho, pontos/2 ≥ 80% da média da 1ª equipe que não subiu. Anos de antes do arquivo (sem
+ * sobe/desce por equipe ainda): vale se a equipe dele foi campeã de construtores (a maior média, que hoje
+ * subiria), ele fez ≥58% dos pontos dela e pontos/2 ≥ 80% da média da própria equipe (a de corte é menor).
+ * A meta do campeonato usa o ranking do carro de hoje naquela categoria (o daquele ano não foi guardado).
+ */
+export interface RetroLegend { year: number; cat: RacingCategory; team: string; share: number; pos: number; pts: number; teamPts: number; meta: number | null; won: boolean }
+export function retroLegend(w: CareerWorld): RetroLegend[] | null {
+  if (!hasMarket(w)) return null;
+  const m = market(w);
+  if (m.legendR) return null;
+  m.legendR = 1;
+  const out: (RetroLegend & { slot: string | null })[] = [];
+  const done = new Set<number>();
+  for (const s of m.seasons ?? []) {
+    for (const lo of ['F4', 'F3', 'F2'] as const) {
+      const c = s.cats?.[lo]; if (!c) continue;
+      const me = c.drivers.findIndex((d) => d.id === 'player'); if (me < 0) continue;
+      done.add(s.year);
+      const team = c.drivers[me].team;
+      if (!s.moves.some((mv) => mv.team === team && mv.from === lo && CATS.indexOf(mv.to) > CATS.indexOf(lo))) continue;
+      const sum = c.drivers.filter((d) => d.team === team).reduce((a, d) => a + d.pts, 0);
+      const pts = c.drivers[me].pts;
+      const share = sum > 0 ? pts / sum : 0;
+      const cut = c.teams[TEAM_SWAP[lo]]?.avg ?? 0;
+      out.push({ year: s.year, cat: lo, team, share, pos: me + 1, pts, teamPts: sum, meta: null, won: share >= LEGEND.share && pts / 2 >= cut * LEGEND.alone, slot: null });
+    }
+  }
+  for (const h of w.history ?? []) {
+    if (done.has(h.year) || h.cat === 'F1' || h.free) continue;
+    const log = w.log.find((l) => l.year === h.year);
+    const cons = log?.awards?.find((a) => a.kind === 'construtores' && a.cat === h.cat && a.team === h.team);
+    const sum = cons ? Number(/(\d+) pts/.exec(cons.note ?? '')?.[1] ?? 0) : 0;
+    if (!sum) continue;
+    const share = h.pts / sum;
+    const cars = w.cats[h.cat].cars;
+    const rank = Object.keys(cars).sort((a, b) => cars[b] - cars[a]).indexOf(h.team) + 1;
+    const meta = rank > 0 ? 2 * rank - 0.5 : null;
+    const won = share >= LEGEND.share && h.pts / 2 >= (sum / 2) * LEGEND.alone && (meta == null || h.pos <= meta - LEGEND.beat);
+    out.push({ year: h.year, cat: h.cat, team: brandName(w, h.cat, h.team), share, pos: h.pos, pts: h.pts, teamPts: sum, meta, won, slot: h.team });
+  }
+  for (const r of out) {
+    if (!r.won) continue;
+    const rec = drec(w, 'player');
+    if (rec.awards.some((a) => a.year === r.year && a.kind === 'lenda')) continue;
+    rec.awards.push({ year: r.year, cat: r.cat, kind: 'lenda' });
+    const pct = Math.round(r.share * 100);
+    const log = w.log.find((l) => l.year === r.year);
+    if (log) (log.awards ??= []).push({ cat: r.cat, kind: 'lenda', who: 'Você', id: 'player', value: PRIZE.lenda[r.cat], mine: true, note: `${pct}% dos pontos da ${r.team} · P${r.pos}${r.meta ? ` com meta P${Math.round(r.meta)}` : ''} · entregue depois (17/12)` });
+    w.money = (w.money ?? 0) + PRIZE.lenda[r.cat];
+    const cp = (w.careerPts ??= {}); cp.player = Math.round((cp.player ?? 0) + CAREER_AWARD.lenda[r.cat]);
+    let brand: string | null = r.slot && w.cats[r.cat].cars[r.slot] != null ? brandAt(w, r.cat, r.slot) : null;
+    for (const cat of CATS) for (const slot of Object.keys(w.cats[cat].cars)) if (!brand && brandName(w, cat, slot) === r.team) brand = brandAt(w, cat, slot);
+    if (brand) { const l = ((m.legend ??= {}).player ??= []); if (!l.includes(brand)) l.push(brand); }
+    pushNews(w, { cat: r.cat, round: null, kind: 'idolo', id: 'player', me: true, text: `PRÊMIO LENDÁRIO (temporada ${r.year}): você levou a ${r.team} praticamente sozinho (${pct}% dos pontos). A ${r.team} nunca vai esquecer.` });
+  }
+  return out.map(({ slot: _s, ...r }) => r);
 }
