@@ -10,8 +10,8 @@ import { RIVALS, TEAMS, teamById, type Team } from '../career/teams';
 import { SEASON, type RaceEvent } from '../career/calendar';
 import { CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { LAYOUTS } from '../game/Track';
-import { CIRCUIT_COUNTRY, COUNTRY_NAME, DRIVER_COUNTRY, Flag, SPONSORS, circuitPhoto, countryOf, photoUrl, teamTone } from './media';
-import { Helmet, TrackMap } from './Flow';
+import { CIRCUIT_COUNTRY, COUNTRY_NAME, DRIVER_COUNTRY, Flag, SPONSORS, circuitPhoto, countryOf, myPhoto, photoUrl, teamTone } from './media';
+import { TrackMap } from './Flow';
 import { V8Mark } from './Brand';
 
 export function InfoModal({ tag, title, onClose, children, size = 'md', className = '' }: {
@@ -72,7 +72,7 @@ function PlayerCard({ driver, team }: { driver: DriverProfile | null; team: Team
   return (
     <div className="dcard me" style={{ ['--c1' as string]: c1, ['--c2' as string]: c2 }}>
       <span className="dcard-name"><small>{driver ? firstName(driver.name) || 'Piloto' : 'Seu'}</small><b>{driver ? lastName(driver.name) : 'Piloto'}</b></span>
-      <span className="dcard-helmet"><Helmet color={driver?.color ?? '#f4f4f2'} accent={team.color} number={driver?.number ?? 27} /></span>
+      <img src={myPhoto(driver)} alt={driver?.name ?? 'Você'} loading="lazy" draggable={false} />
       <span className="dcard-foot"><Flag code={countryOf(driver?.nationality)} /><em>{driver?.number ?? 27}</em><i>VOCÊ</i></span>
     </div>
   );
@@ -127,15 +127,17 @@ export function PeopleModal({ tab: tab0 = 'drivers', driver, team, onClose }: { 
       {tab === 'drivers' && open && <DriverDetail id={open} onBack={() => setOpen(null)} />}
       {tab === 'teams' && (
         <Strip className="pp-strip">
-          {order.map((t, k) => <TeamCard key={t.id} team={t} pos={k + 1} mine={t.id === team.id} />)}
+          {order.map((t, k) => <TeamCard key={t.id} team={t} pos={k + 1} mine={t.id === team.id} driver={driver} />)}
         </Strip>
       )}
     </InfoModal>
   );
 }
 
-function TeamCard({ team: t, pos, mine }: { team: Team; pos: number; mine: boolean }) {
+function TeamCard({ team: t, pos, mine, driver }: { team: Team; pos: number; mine: boolean; driver: DriverProfile | null }) {
   const ds = RIVALS.filter((r) => r.team === t.id);
+  // na sua equipe você assume o 2º carro: sua foto no lugar do 2º piloto
+  const me = mine ? <figure key="me"><img src={myPhoto(driver)} alt="" loading="lazy" /><figcaption><Flag code={countryOf(driver?.nationality)} /> {driver ? lastName(driver.name) : 'Você'}</figcaption></figure> : null;
   const ink = (() => { const n = parseInt(t.card[0].slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62 ? '#111' : '#fff'; })();
   return (
     <div className={`tcard ${mine ? 'mine' : ''}`} style={{ ['--c1' as string]: t.card[0], ['--c2' as string]: t.card[1], ['--fg' as string]: ink }}>
@@ -143,9 +145,10 @@ function TeamCard({ team: t, pos, mine }: { team: Team; pos: number; mine: boole
       <div className="tcard-logo">{t.id === 'fc' ? <V8Mark size={44} /> : <img src={`./brands/${t.sponsor}.png`} alt="" className={t.logoTone === 'color' ? '' : t.logoTone} />}</div>
       <h3>{t.name}<small>{t.tag} · {t.model}</small></h3>
       <div className="tcard-drivers">
-        {ds.map((r) => (
+        {(me ? ds.slice(0, 1) : ds).map((r) => (
           <figure key={r.id}><img src={photoUrl(r.id)} alt="" loading="lazy" /><figcaption><Flag code={DRIVER_COUNTRY[r.id]} /> {lastName(r.name)}</figcaption></figure>
         ))}
+        {me}
       </div>
       <div className="tcard-stats">
         {([['MOTOR', t.stats.motor], ['AERO', t.stats.aero], ['FREIO', t.stats.freio]] as const).map(([l, v]) => (

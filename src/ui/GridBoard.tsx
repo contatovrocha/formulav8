@@ -11,7 +11,7 @@ import type { Team } from '../career/teams';
 import type { DriverProfile } from '../career/types';
 import { Helmet } from './Flow';
 import { V8Mark, Logo } from './Brand';
-import { photoUrl, teamTone } from './media';
+import { myPhoto, photoUrl, teamTone } from './media';
 
 const lum = (hex: string) => { const h = hex.replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
 
@@ -31,8 +31,7 @@ export interface Person { id: string; name: string; team: Team; number: number; 
 
 /** Foto do piloto (a sua de perfil, a dele, ou capacete quando não tem foto). */
 export function Face({ w, driver }: { w: Person; driver: DriverProfile | null }) {
-  if (w.me && driver?.photo) return <img src={driver.photo} alt="" draggable={false} loading="lazy" />;
-  if (w.me) return <span className="gb-helmet"><Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /></span>;
+  if (w.me) return <img src={myPhoto(driver)} alt="" draggable={false} loading="lazy" />;
   if (w.photo === false) return <span className="gb-helmet"><Helmet color={w.helmet ?? '#f4f4f2'} accent={w.team.accent} number={w.number} /></span>;
   return <img src={photoUrl(w.id)} alt="" draggable={false} loading="lazy" />;
 }

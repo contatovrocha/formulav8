@@ -15,7 +15,7 @@ import { CATS, catStandings, liveCareer, type AwardKind, type CareerWorld } from
 import { loadChamp } from '../career/weekend';
 import { formatLap } from '../game/format';
 import { bodyFor } from '../game/carBody';
-import { Flag, photoUrl } from './media';
+import { Flag, myPhoto, photoUrl } from './media';
 import { Helmet } from './Flow';
 import { who } from './Results';
 import { trophyImg, wonTrophies, type CircuitTrophy } from '../career/trophies';
@@ -77,7 +77,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
   return (
     <>
       <header className="fc-head" style={{ ['--tc' as string]: w.team.color }}>
-        <span className="fc-photo">{w.me && driver?.photo ? <img src={driver.photo} alt="" /> : w.me ? <Helmet color={driver?.color ?? '#f4f4f2'} accent={w.team.color} number={w.number} /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
+        <span className="fc-photo">{w.me ? <img src={myPhoto(driver)} alt="" /> : w.photo === false ? <Helmet color={w.helmet ?? '#fff'} accent={w.team.accent} number={w.number} /> : <img src={photoUrl(id)} alt="" />}</span>
         <div>
           <small><Flag code={w.country} /> #{w.number}{d ? ` · ${d.age} anos · força ${Math.round(d.rating)}` : ''}</small>
           <h2>{w.me ? (driver?.name ?? 'Você') : w.name}</h2>

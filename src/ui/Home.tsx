@@ -11,7 +11,7 @@ import { SEASON, type RaceEvent } from '../career/calendar';
 import { type DriverProfile } from '../career/types';
 import { formatLap } from '../game/format';
 import { Logo } from './Brand';
-import { CIRCUIT_COUNTRY, Flag, SPONSORS, countryOf, circuitPhoto, photoUrl, teamTone } from './media';
+import { CIRCUIT_COUNTRY, Flag, SPONSORS, countryOf, circuitPhoto, myPhoto, photoUrl, teamTone } from './media';
 import type { CloudUser } from '../career/cloud';
 
 export type HomeOpen =
@@ -78,6 +78,8 @@ export function Home({ driver, team, bestLap, nextRound, nextEvent, showroom, on
       <div className="hm-tiles">
         <button className="hm-tile hm-car" onClick={() => open({ k: 'car' })} style={{ ['--c1' as string]: c1, ['--c2' as string]: c2 }}>
           <span className="hm-car-3d" onClick={(e) => e.stopPropagation()}>{showroom}</span>
+          {/* você, piloto da equipe atual */}
+          <span className="hm-me" aria-hidden><img src={myPhoto(driver)} alt="" draggable={false} /></span>
           <span className="hm-tile-text"><small>MEU CARRO</small><b>{team.name}</b>
             <em>{driver ? <><Flag code={countryOf(driver.nationality)} /> {driver.name} · #{driver.number}{bestLap ? ` · ${formatLap(bestLap)}` : ''}</> : team.model}</em></span>
           <span className="hm-go"><ChevronRight size={18} /></span>
