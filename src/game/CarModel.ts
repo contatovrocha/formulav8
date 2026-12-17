@@ -23,6 +23,8 @@ export interface CarLook {
   sponsor?: BrandId;
   /** Carro da equipe (id do time em career/teams.ts): carroceria própria em public/models/teams. */
   model?: string;
+  /** Carroceria que substitui a da equipe (F1 e F2 correm com o EVO-29: bodyFor em evoGlb.ts). */
+  body?: string;
 }
 
 export interface WheelDisplay {
@@ -250,9 +252,10 @@ export class CarModel {
 
     const kind = opts.lod ? 'lod' : 'full';
     // carro da equipe; enquanto ele não carrega (ou sem desenho próprio), o EVO-26
-    const team = carGlb(kind, look.model);
+    const bodyId = look.body ?? look.model;
+    const team = carGlb(kind, bodyId);
     const src = team ?? evoGlb(kind);
-    this.glbKey = team && team.anchors ? look.model! : 'evo';
+    this.glbKey = team && team.anchors ? bodyId! : 'evo';
     const an = src?.anchors;
     if (an) this.mirrorPos = { ...MIRROR, cx: an.mirror[0], cy: an.mirror[1], zBack: an.mirror[2] };
     if (!src) {

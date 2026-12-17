@@ -17,6 +17,7 @@ import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket, reanchorMarket } from '../career/market';
 import { ensureFinance, trackSponsorList } from '../career/finance';
 import { setTrackSponsors } from '../game/brands';
+import { bodyFor } from '../game/carBody';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
 import { simulateRace, isFree, makeFree, rng, backfillResults } from '../career/world';
 import { acceptMidOffer, advanceFree, declineOffer, freeSeasonOver, syncFreeAfterRace } from '../career/free';
@@ -167,7 +168,8 @@ export default function App() {
 
   // carreira: a equipe aparece com o nome/cores da categoria do jogador (F3/F2/F1 têm equipes próprias)
   const teamObj = mode === 'champ' && world ? catTeam(world.playerCat, team) : teamById(team);
-  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id }), [teamObj, driver]);
+  const bodyCat = mode === 'champ' && world ? world.playerCat : undefined;
+  const look = useMemo(() => ({ color: teamObj.color, accent: teamObj.accent, number: driver?.number ?? 27, sponsor: teamObj.sponsor, model: teamObj.id, body: bodyFor(bodyCat) }), [teamObj, driver, bodyCat]);
   const rounds = ROUNDS[world?.playerCat ?? 'F4'];
   const year = world?.year ?? 2027;
   const champSeason = useMemo(() => calendarFor(rounds).map((e) => ({ ...e, date: e.date.replace('2027', String(year)) })), [rounds, year]);
@@ -244,7 +246,7 @@ export default function App() {
   const opponents = () => (mode === 'champ' && world ? catDrivers(world, world.playerCat).map((d) => {
     const t = catTeam(world.playerCat, d.team);
     const g = paceGaps(world, d);
-    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating, pitAvg: teamPitAvg(world, world.playerCat, d.team) };
+    return { id: d.id, code: d.code, look: { color: t.color, accent: t.accent, number: d.number, sponsor: t.sponsor, model: t.id, body: bodyFor(world.playerCat) }, pace: 0.958 - 0.013 * (g.teamGap + g.driverGap) + DIFFICULTY_OFFSET[settings.difficulty], spread: t.spread, teamGap: g.teamGap, driverGap: g.driverGap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id), age: d.age, rating: d.rating, pitAvg: teamPitAvg(world, world.playerCat, d.team) };
   }) : rivalsFor(team).map((r) => {
     const t = teamById(r.team);
     return { id: r.id, code: r.code, look: { color: t.color, accent: t.accent, number: r.number, sponsor: t.sponsor, model: t.id }, pace: botPace(r, settings.difficulty), spread: t.spread, teamGap: t.gap, driverGap: r.gap, difficulty: DIFFICULTY_OFFSET[settings.difficulty], team: TEAMS.findIndex((x) => x.id === t.id) };

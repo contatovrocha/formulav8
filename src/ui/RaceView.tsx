@@ -69,7 +69,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
     // barra de progresso de verdade: arquivos (até 40%), montagem da pista (45%), rivais/shaders (até 100%)
     let done = 0;
     const step = <T,>(pr: Promise<T>): Promise<T> => pr.then((v) => { done++; if (alive) setProgress(0.4 * done / 5); return v; });
-    void Promise.all([step(import('../game/RaceScene')), step(import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.model, ...session.opponents.map((o) => o.look.model)].filter((x): x is string => !!x))], mobileDevice() ? [look.model].filter((x): x is string => !!x) : undefined))), step(import('../game/Scenery').then((m) => m.loadProps())), step(import('../game/people').then((m) => m.loadPeople())), step(import('../game/humans').then((m) => m.loadHumans()))]).then(async ([{ RaceScene: Scene }]) => {
+    void Promise.all([step(import('../game/RaceScene')), step(import('../game/evoGlb').then((m) => m.preloadEvo([...new Set([look.body ?? look.model, ...session.opponents.map((o) => o.look.body ?? o.look.model)].filter((x): x is string => !!x))], mobileDevice() ? [look.body ?? look.model].filter((x): x is string => !!x) : undefined))), step(import('../game/Scenery').then((m) => m.loadProps())), step(import('../game/people').then((m) => m.loadPeople())), step(import('../game/humans').then((m) => m.loadHumans()))]).then(async ([{ RaceScene: Scene }]) => {
       if (!alive || !mountRef.current) return;
       await new Promise((r) => requestAnimationFrame(r));
       if (!alive || !mountRef.current) return;

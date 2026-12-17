@@ -15,6 +15,7 @@ import type { CarSetup, TyreCompound } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
 import { formatLap } from '../game/format';
 import { prefetchSky } from '../game/prefetch';
+import { bodyFor } from '../game/carBody';
 import { pointsFor, standings, type Championship } from '../career/weekend';
 import { playRevIn, stopRevIn } from '../game/audio/RevIn';
 import { COMPOUNDS } from '../simulation/tyres';
@@ -138,9 +139,9 @@ export function CarSelect({ team, number, driver, onChange, onNext, onBack, audi
     const dx = e.clientX - d.x;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - d.y)) go(dx < 0 ? 1 : -1);
   };
-  const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor, model: t.id };
   // carreira: o companheiro é o piloto da sua categoria nessa equipe (pode não ter foto: capacete)
   const cw = rosterWorld();
+  const look = { color: t.color, accent: t.accent, number, sponsor: t.sponsor, model: t.id, body: mapTeam && cw ? bodyFor(cw.playerCat) : undefined };
   const wm = cw ? cw.drivers.filter((d) => d.cat === cw.playerCat && d.team === t.id).sort((a, b) => b.rating - a.rating)[0] : undefined;
   const mates = RIVALS.filter((r) => r.team === t.id);
   const lead = wm ? { id: wm.id, name: wm.name, number: wm.number, country: wm.country, photo: !!wm.photo, helmet: wm.helmet } : mates[0] ? { ...mates[0], country: DRIVER_COUNTRY[mates[0].id], photo: true } : undefined;
