@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './ui/App';
 import { MusicPlayer } from './ui/MusicPlayer';
 import { ConfirmHost } from './ui/Confirm';
+import { NoticeHost } from './ui/Notices';
 import './ui/styles.css';
 import './ui/screens.css';
 import './ui/board.css';
@@ -12,6 +13,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
     <MusicPlayer />
+    <NoticeHost />
     <ConfirmHost />
   </React.StrictMode>,
 );
