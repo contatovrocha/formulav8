@@ -164,6 +164,8 @@ export interface Telemetry {
   aero: number;          // 0..1 aerodinâmica ativa aberta (modo reta)
   /** auxílio de frenagem agindo agora (freando ou tirando o pé) */
   assist?: boolean;
+  /** depois da tecla F: true = auxílio ligado, false = desligado, null = sem aviso */
+  assistToggle?: boolean | null;
   /** pneus: composto e, por roda (FL, FR, RL, RR), °C, desgaste 0..1, quão longe da janela (−1 frio … +1 quente) e travada/patinando */
   tyres: { label: string; color: string; wheels: { t: number; wear: number; win: number; slide: boolean }[] };
   /** combustível (só na corrida): fração do tanque, modo de mistura, previsão no fim (fração; <0 não termina) e limp mode */
@@ -184,6 +186,8 @@ export interface RaceSceneOptions {
   onTelemetry: (t: Telemetry) => void;
   onLap: (lap: LapEvent) => void;
   onToggleCamera: () => void;
+  /** tecla F: auxílio de frenagem ligado/desligado (salvo nos Ajustes) */
+  onBrakeAssist?: (on: boolean) => void;
   onPause: () => void;
   onFinish: (r: SessionResult) => void;
   quality: Quality;
@@ -333,6 +337,8 @@ export class RaceScene {
   guardOn = 0;
   /** auxílio de frenagem agindo (0..1, para o HUD) */
   assistOn = 0;
+  /** aviso na tela depois da tecla F (até este instante de simTime) */
+  private assistMsgUntil = -1;
   private kerbGripPhase = 0;
   private contactCool = 0;
   /** Suspensão (mola + amortecedor) da carroceria: altura e rolagem extras vindas da zebra/batidas. */
@@ -498,6 +504,7 @@ export class RaceScene {
     this.input.onKey = (key) => {
       if (key === 'c') opts.onToggleCamera();
       if (key === 'm') this.cycleFuelMode();
+      if (key === 'f') this.toggleBrakeAssist();
       if (key === 'b') this.togglePit();
       if (key === 'n') this.cancelPit();
       if (this.pitReq && (key === '1' || key === '2' || key === '3' || key === '4')) { const o = this.pitOptions()[+key - 1]; if (o) this.choosePitTyre(o); }
@@ -2900,6 +2907,18 @@ export class RaceScene {
   }
 
   /** Tecla M: troca o modo de mistura (padrão → ataque → economia). */
+  /** Ajustes mudados com o jogo pausado: vale na hora. */
+  setBrakeAssist(on: boolean): void { this.session.brakeAssist = on; }
+
+  /** Tecla F (pedido do Victor, 17/12): liga/desliga o auxílio de frenagem no meio da corrida. */
+  toggleBrakeAssist(): void {
+    const on = this.session.brakeAssist === false;
+    this.session.brakeAssist = on;
+    this.assistMsgUntil = this.simTime + 2.5;
+    this.say('assist', on ? 'Auxílio de frenagem ligado.' : 'Auxílio de frenagem desligado. Freada é com você.', true);
+    this.opts.onBrakeAssist?.(on);
+  }
+
   cycleFuelMode(): void {
     if (!this.fuel) return;
     const order: FuelMode[] = ['standard', 'push', 'lift'];
@@ -3202,6 +3221,7 @@ export class RaceScene {
         slipstream: this.slip,
         aero: this.aeroOpen,
         assist: this.assistOn > 0.05,
+        assistToggle: this.simTime < this.assistMsgUntil ? this.session.brakeAssist !== false : null,
         tyres: {
           label: this.tyres.spec.label, color: this.tyres.spec.color,
           wheels: this.tyres.wheels.map((w) => ({ t: w.temp, wear: w.wear, win: THREE.MathUtils.clamp((w.temp - this.tyres.spec.window) / this.tyres.spec.halfWidth, -1, 1), slide: w.locked || w.spinning })),
