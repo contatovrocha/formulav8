@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { advanceOthers, backfillStars, closeSeason, createWorld, recordPlayerRace, seasonStars, starFeat, starOf, starScores, CATS, catDrivers } from '../world';
+import { advanceOthers, backfillStars, closeSeason, createWorld, recordPlayerRace, seasonStars, restarPlayerRaces, starFeat, starOf, starScores, CATS, catDrivers } from '../world';
 
 describe('Piloto Estrela', () => {
   test('cada etapa de cada categoria tem um Piloto Estrela, com troféu na ficha', () => {
@@ -77,5 +77,29 @@ describe('Piloto Estrela: ponta a ponta', () => {
     const order = [best, ...mid, worst].map((id) => ({ id, finished: true }));
     const sc = starScores(w, 'F4', { order, grid });
     expect(sc.map((x) => x.score)).toEqual([...sc.map((x) => x.score)].sort((a, b) => b - a));
+  });
+});
+
+describe('Piloto Estrela: corrida perfeita', () => {
+  test('pole + vitória + volta mais rápida vence até quem ganhou 16 posições; o save antigo é corrigido uma vez', () => {
+    const w = createWorld('fc', 'F4', 2027);
+    const ids = catDrivers(w, 'F4').map((d) => d.id);
+    const grid = ['player', ...ids.slice(0, 16), ids[16], ...ids.slice(17)];
+    const order = ['player', ids[16], ...ids.slice(0, 16), ...ids.slice(17)].map((id) => ({ id, finished: true }));
+    // sem a volta mais rápida, o feito histórico (+16) leva
+    expect(starScores(w, 'F4', { order, grid })[0].id).toBe(ids[16]);
+    const sc = starScores(w, 'F4', { order, grid, fastest: 'player' });
+    expect(sc[0].id).toBe('player');
+    expect(sc[0].note).toContain('corrida perfeita');
+    // save feito com a regra anterior: a estrela da etapa 0 foi para o rival
+    const old = structuredClone(w);
+    old.cats.F4.done = 1; delete old.starsR;
+    old.stars = [{ year: old.year, cat: 'F4', round: 0, id: ids[16], score: 90, note: 'x', where: 'y' }];
+    old.rec ??= {};
+    const r = restarPlayerRaces(old, { round: 1, points: {}, races: [{ round: 0, order, grid, fastest: 'player' }] });
+    expect(starOf(r, 'F4', 0)!.id).toBe('player');
+    expect(r.rec!.player.awards.filter((a) => a.kind === 'estrela').length).toBe(1);
+    expect((r.rec![ids[16]]?.awards ?? []).some((a) => a.kind === 'estrela')).toBe(false);
+    expect(restarPlayerRaces(r, null).stars!.length).toBe(1);
   });
 });

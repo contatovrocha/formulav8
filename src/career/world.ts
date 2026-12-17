@@ -161,6 +161,8 @@ export interface CareerWorld {
   stars?: StarPick[];
   /** 1 = estrelas das etapas já corridas antes do prêmio existir foram entregues */
   starsV?: 1;
+  /** Destaques da categoria do jogador recalculados com a regra da corrida perfeita (17/12). */
+  starsR?: 1;
   /** versão da pontuação: 2 = todos pontuam + bônus, 3 = vitória vale mais que qualquer bônus; sem o campo, tabela antiga */
   scoring?: 2 | 3;
   /** fãs, diretoria, torcida, marcas das equipes, notícias, transferências e temporadas guardadas (market.ts) */
@@ -527,7 +529,7 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
     }
     cats[cat] = { cars, points: {}, done: 0, races: [] };
   }
-  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V, starsV: 1 };
+  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V, starsV: 1, starsR: 1 };
   // assentos: F1 mantém as duplas originais; nas outras, melhores pilotos nos melhores carros (com sorte)
   for (const cat of CATS) if (cat !== 'F1') seat(w, cat, drivers.filter((d) => d.cat === cat), r);
   // a vaga do jogador: um piloto da equipe dele na categoria dele troca de lugar com alguém de fora
@@ -732,15 +734,17 @@ export function starScores(w: CareerWorld, cat: RacingCategory, race: { order: S
     if (race.fastest === o.id) bits.push('volta mais rápida');
     const feat = starFeat(pos, g >= 0 ? g + 1 : null);
     if (feat) bits.push(feat);
-    if (g === 0 && pos === 1) bits.push('ponta a ponta');
+    if (g === 0 && pos === 1) bits.push(race.fastest === o.id ? 'corrida perfeita (pole + vitória + volta mais rápida)' : 'ponta a ponta');
     out.push({ id: o.id, score, note: bits.join(' · '), feat: !!feat || undefined });
   });
   out.sort((a, b) => b.score - a.score);
   // Regra do ponta a ponta: quem larga na pole e vence é o Piloto Estrela, a não ser que alguém tenha
   // feito um feito histórico (ver starFeat); aí o melhor feito histórico fica com a estrela.
   const win = race.order[0];
+  // Pole + vitória + volta mais rápida (corrida perfeita): ninguém tira, nem com feito histórico.
   if (race.grid && win?.finished && race.grid[0] === win.id) {
-    const best = out.find((x) => x.feat) ?? out.find((x) => x.id === win.id);
+    const perfect = race.fastest === win.id;
+    const best = (perfect ? undefined : out.find((x) => x.feat)) ?? out.find((x) => x.id === win.id);
     if (best) { out.splice(out.indexOf(best), 1); out.unshift(best); }
   }
   return out.map(({ feat: _f, ...x }) => x);
@@ -772,6 +776,39 @@ function giveStar(w: CareerWorld, pick: StarPick) {
 function awardStar(w: CareerWorld, cat: RacingCategory, race: { round: number; order: SimRace['order']; grid?: string[] | null; fastest?: string | null }) {
   const top = starScores(w, cat, race)[0];
   if (top) giveStar(w, { year: w.year, cat, round: race.round, id: top.id, score: top.score, note: top.note, where: whereOf(cat, race.round) });
+}
+
+/**
+ * Uma vez por save (17/12): refaz o Piloto Estrela das etapas do ano já corridas na categoria do
+ * jogador com a regra atual (corrida perfeita e ponta a ponta acima de feito histórico). Onde a
+ * corrida está guardada é exato; onde só há o histórico, quem fez pole + vitória + volta mais rápida
+ * fica com a estrela. O troféu muda de ficha junto.
+ */
+export function restarPlayerRaces<C extends ChampLike>(w0: CareerWorld, c: C | null): CareerWorld {
+  const w = withExtras(structuredClone(w0));
+  if (w.starsR === 1) return w;
+  const cat = w.playerCat;
+  const move = (round: number, pick: Omit<StarPick, 'year' | 'cat' | 'round' | 'where'>) => {
+    const old = starOf(w, cat, round);
+    if (old?.id === pick.id && !old.est) return;
+    if (old) {
+      w.stars = w.stars!.filter((s) => s !== old);
+      const aw = drec(w, old.id).awards;
+      const i = aw.findIndex((a) => a.kind === 'estrela' && a.year === w.year && a.cat === cat && a.round === round);
+      if (i >= 0) aw.splice(i, 1);
+    }
+    giveStar(w, { year: w.year, cat, round, where: whereOf(cat, round), ...pick });
+  };
+  for (let k = 0; k < w.cats[cat].done; k++) {
+    const race = c?.races?.find((r) => r.round === k);
+    if (race) { const top = starScores(w, cat, race)[0]; if (top) move(k, { id: top.id, score: top.score, note: top.note }); continue; }
+    const h = c?.history?.find((x) => x.round === k);
+    if (h?.quali === 1 && h.finish === 1 && h.items?.some((i) => i.k === 'fastest')) {
+      move(k, { id: 'player', score: h.pts, note: 'P1 · corrida perfeita (pole + vitória + volta mais rápida)' });
+    }
+  }
+  w.starsR = 1;
+  return w;
 }
 
 /** Ranking do ano: quantas vezes cada piloto foi Piloto Estrela da etapa (desempate: soma das notas). */
