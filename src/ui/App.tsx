@@ -11,7 +11,7 @@ import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../care
 import { SEASON, calendarFor } from '../career/calendar';
 import { acceptOffer, recordPlayerRace, teamPitAvg, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
-import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
+import { ROUNDS, backfillStars, restarPlayerRaces, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
 import { ensureMarket, hasMarket, reanchorMarket } from '../career/market';
@@ -76,10 +76,11 @@ export default function App() {
   }, [champ, world]);
   // pontuação nova (todos pontuam + bônus): converte uma vez as etapas já corridas do save
   useEffect(() => {
-    if (!world || (world.scoring === 3 && world.starsV === 1 && world.stats?.bestGain)) return;
+    if (!world || (world.scoring === 3 && world.starsV === 1 && world.starsR === 1 && world.stats?.bestGain)) return;
     let w = world, ch = champ;
     if (w.scoring !== 3) { const m = rescoreSeason(w, ch); w = m.world; ch = m.champ; }
     if (w.starsV !== 1) w = backfillStars(w, ch); // Piloto Estrela das etapas já corridas
+    if (w.starsR !== 1) w = restarPlayerRaces(w, ch); // regra da corrida perfeita nas etapas já corridas
     if (!w.stats?.bestGain) w = fillTieData(w, ch); // dados do desempate do ano
     setWorld(w);
     if (ch && ch !== champ) { setChamp(ch); saveChamp(ch); }
