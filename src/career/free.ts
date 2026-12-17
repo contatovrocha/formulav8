@@ -120,13 +120,13 @@ function legendCall(w: CareerWorld, r: () => number): MidOffer | null {
     d.bench = true; d.team = '';
     const team = catTeam(at.c, at.s).name;
     if (hasMarket(w)) {
-      market(w).transfers.push({ year: w.year, id: d.id, name: d.name, kind: 'dispensa', from: { cat: at.c, team: brandName(w, at.c, at.s) }, to: null, note: 'abriu a vaga para a Lenda da Casa' });
-      pushNews(w, { cat: at.c, round: w.cats[at.c].done - 1, kind: 'idolo', id: 'player', me: true, text: `A ${team} abre a vaga de ${d.name} para chamar de volta a sua Lenda da Casa: ${VOCE}.` });
+      market(w).transfers.push({ year: w.year, id: d.id, name: d.name, kind: 'dispensa', from: { cat: at.c, team: brandName(w, at.c, at.s) }, to: null, note: 'abriu a vaga para o piloto lendário' });
+      pushNews(w, { cat: at.c, round: w.cats[at.c].done - 1, kind: 'idolo', id: 'player', me: true, text: `A ${team} abre a vaga de ${d.name} para chamar de volta o seu piloto lendário: ${VOCE}.` });
     }
     const perRace = Math.round((SALARY_RACE[at.c] * 1.2) / 1000) * 1000;
     const salary = Math.round((SIGNING[at.c] * 0.6) / 10_000) * 10_000;
     void r;
-    return { cat: at.c, slot: at.s, perRace, salary, fired: d.id, why: `Lenda da Casa: a ${team} te chama de volta`, round: w.cats[at.c].done };
+    return { cat: at.c, slot: at.s, perRace, salary, fired: d.id, why: `Lendário: a ${team} te chama de volta`, round: w.cats[at.c].done };
   }
   return null;
 }

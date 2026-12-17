@@ -1489,7 +1489,7 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
       const big = SPONSOR_DB.filter((x) => (x.tier === 'master' || x.tier === 'oficial') && TIER_CATS[x.tier].includes(w.playerCat));
       const pick: string[] = [];
       while (pick.length < 3 && pick.length < big.length) { const c = big[Math.floor(r() * big.length)].id; if (!pick.includes(c)) pick.push(c); }
-      list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: ctx.boost === 'lenda' ? 'renovação extraordinária da Lenda da Casa' : 'renovação extraordinária: a equipe subiu com você', own: true, extra: ctx.boost, sponsors: pick });
+      list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: ctx.boost === 'lenda' ? 'renovação extraordinária do Prêmio Lendário' : 'renovação extraordinária: a equipe subiu com você', own: true, extra: ctx.boost, sponsors: pick });
     } else list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: 'renovação', own: true });
   }
   // equipes que ficaram de olho durante o ano: a proposta vem (a marca pode ter mudado de categoria)
@@ -1506,7 +1506,7 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     if (!at || (!ctx.free && at.c === w.playerCat && at.s === w.playerTeam) || list.some((o) => o.cat === at.c && o.team === at.s)) continue;
     const i = base.findIndex((x) => x.cat === at.c && x.team === at.s);
     if (i >= 0) base.splice(i, 1);
-    list.push({ team: at.s, cat: at.c, salary: SIGNING[at.c] * (0.8 + ctx.score * 0.8) * 2, why: 'Lenda da Casa: a equipe te quer de volta' });
+    list.push({ team: at.s, cat: at.c, salary: SIGNING[at.c] * (0.8 + ctx.score * 0.8) * 2, why: 'Lendário: a equipe te quer de volta' });
   }
   list.push(...base);
   let out = list.map(decorate).filter((o): o is Offer => !!o);

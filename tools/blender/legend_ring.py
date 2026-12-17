@@ -1,5 +1,5 @@
 """
-Troféu "Lenda da Casa" v2 (17/12, referência do Victor): anel prateado aberto no topo com faixa interna
+Troféu do Prêmio Lendário v3 (17/12, referência do Victor): anel prateado aberto no topo com faixa interna
 verde, que nasce de um pé em V com a marca V8 dourada; no centro, um pneu de corrida (no lugar da bola) preso
 numa haste fina; base preta com aro prata e placa prateada com o nome do piloto, a equipe e a dedicatória.
 
@@ -100,80 +100,95 @@ def text(name, s, size, z, y, m, bold=True):
     return ob
 
 
+def engraved(name):
+    """prata escovada com desenho gravado (relevo procedural, como os painéis da referência)."""
+    m = mat(name, (0.8, 0.81, 0.84, 1), 1.0, 0.22)
+    nt = m.node_tree; b = nt.nodes['Principled BSDF']
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    vor = nt.nodes.new('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 120
+    br = nt.nodes.new('ShaderNodeTexBrick'); br.inputs['Scale'].default_value = 90
+    mx = nt.nodes.new('ShaderNodeMath'); mx.operation = 'MULTIPLY'
+    bump = nt.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.35
+    nt.links.new(tc.outputs['Object'], vor.inputs['Vector']); nt.links.new(tc.outputs['Object'], br.inputs['Vector'])
+    nt.links.new(vor.outputs['Distance'], mx.inputs[0]); nt.links.new(br.outputs['Fac'], mx.inputs[1])
+    nt.links.new(mx.outputs['Value'], bump.inputs['Height']); nt.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    return m
+
+
 def build(name, team, dedic, with_text=True):
     clear()
-    silver = mat('Prata', SILVER, 1.0, 0.12)
-    brushed = mat('PrataEscovada', (0.78, 0.79, 0.82, 1), 1.0, 0.32)
-    gold = mat('Ouro', GOLD, 1.0, 0.18)
-    black = mat('PretoPiano', BLACK, 0.0, 0.14, coat=1.0)
-    rubber = mat('Borracha', (0.012, 0.012, 0.014, 1), 0.0, 0.82)
-    ink = mat('Gravado', (0.04, 0.04, 0.05, 1), 0.3, 0.4)
-    green = mat('VerdeVidro', (0.02, 0.32, 0.2, 1), 0.3, 0.1)
+    silver = mat('Prata', SILVER, 1.0, 0.07)
+    gold = mat('Ouro', GOLD, 1.0, 0.16)
+    black = mat('PretoPiano', BLACK, 0.0, 0.1, coat=1.0)
+    rubber = mat('Borracha', (0.012, 0.012, 0.014, 1), 0.0, 0.8)
+    ink = mat('Gravado', (0.05, 0.05, 0.06, 1), 0.3, 0.4)
+    green = mat('VerdeVidro', (0.02, 0.42, 0.26, 1), 0.1, 0.05)
     g = green.node_tree.nodes['Principled BSDF']
-    if 'Transmission Weight' in g.inputs: g.inputs['Transmission Weight'].default_value = 0.6
-    if 'Emission Color' in g.inputs: g.inputs['Emission Color'].default_value = (0.02, 0.35, 0.22, 1); g.inputs['Emission Strength'].default_value = 0.25
+    if 'Transmission Weight' in g.inputs: g.inputs['Transmission Weight'].default_value = 0.5
+    if 'Emission Color' in g.inputs: g.inputs['Emission Color'].default_value = (0.02, 0.45, 0.28, 1); g.inputs['Emission Strength'].default_value = 0.35
+    eng = engraved('PrataGravada')
     lmat = logo_mat()
 
-    # --- base: corpo preto levemente cônico, aro prata, placa prata na frente
-    cyl('Base_Corpo', 0.40, 0.36, 0.0, 0.26, black)
-    cyl('Base_Aro', 0.37, 0.37, 0.26, 0.022, silver)
-    cyl('Base_Topo', 0.355, 0.33, 0.282, 0.025, black)
-    plate = [(-0.27, 0.035), (0.27, 0.035), (0.27, 0.225), (-0.27, 0.225)]
-    prism('Placa', plate, -0.405, -0.375, brushed, bevel=0.006)
+    # --- base: pedestal preto redondo, aro prata no topo, placa prata larga na frente
+    cyl('Base_Corpo', 0.47, 0.43, 0.0, 0.24, black)
+    cyl('Base_Aro', 0.435, 0.435, 0.24, 0.022, silver)
+    cyl('Base_Topo', 0.42, 0.40, 0.262, 0.018, black)
+    cyl('Base_Disco', 0.30, 0.28, 0.28, 0.014, silver)
+    plate = [(-0.33, 0.035), (0.33, 0.035), (0.33, 0.205), (-0.33, 0.205)]
+    prism('Placa', plate, -0.468, -0.44, silver, bevel=0.008)
     if with_text:
-        text('Placa_Nome', name.upper(), 0.064, 0.168, -0.4065, ink)
-        text('Placa_Equipe', f'LENDA DA CASA · {team.upper()}', 0.034, 0.112, -0.4065, ink)
-        text('Placa_Dedic', dedic, 0.024, 0.074, -0.4065, ink)
+        text('Placa_Nome', name.upper(), 0.06, 0.15, -0.4695, ink)
+        text('Placa_Equipe', f'PRÊMIO LENDÁRIO · {team.upper()}', 0.03, 0.1, -0.4695, ink)
+        text('Placa_Dedic', dedic, 0.021, 0.066, -0.4695, ink)
 
-    # --- anel aberto no topo (perfil retangular largo), faixa verde por dentro
-    cz, R = 0.82, 0.48
-    band = [(R - 0.07, -0.07), (R, -0.075), (R, 0.075), (R - 0.07, 0.07)]
-    # lado esquerdo sobe até o topo e passa um pouco; lado direito para antes (abertura em degrau, como a referência)
-    sweep('Anel_Esq', band, 270, 104, cz, silver, taper=lambda t: 1 - 0.55 * max(0, t - 0.7) / 0.3)
-    sweep('Anel_Dir', band, 270, 452, cz, silver, taper=lambda t: 1 - 0.45 * max(0, t - 0.75) / 0.25)
-    inner = [(R - 0.105, -0.035), (R - 0.07, -0.04), (R - 0.07, 0.04), (R - 0.105, 0.035)]
-    sweep('Faixa_Esq', inner, 240, 130, cz, green)
-    sweep('Faixa_Dir', inner, 300, 410, cz, green)
-    # painéis escovados (onde a referência tem o desenho gravado)
-    face = [(R - 0.065, -0.078), (R - 0.005, -0.078), (R - 0.005, -0.076), (R - 0.065, -0.076)]
-    sweep('Painel_Esq', face, 205, 160, cz, brushed, seg=40)
-    sweep('Painel_Dir', face, 335, 380, cz, brushed, seg=40)
+    # --- anel: dois braços largos e polidos que nascem de uma ponta em V e se cruzam no topo
+    cz, R = 0.93, 0.52
+    band = [(R - 0.085, -0.05), (R - 0.03, -0.068), (R, -0.06), (R, 0.06), (R - 0.03, 0.068), (R - 0.085, 0.05)]
+    sweep('Anel_Esq', band, 258, 91, cz, silver)
+    behind = [(r - 0.018, y + 0.028) for r, y in band]
+    sweep('Anel_Dir', band, 282, 432, cz, silver)
+    sweep('Anel_Dir_Ponta', behind, 430, 455, cz, silver, seg=30)
+    # faixa verde por dentro dos dois braços
+    inner = [(R - 0.1, -0.032), (R - 0.083, -0.036), (R - 0.083, 0.036), (R - 0.1, 0.032)]
+    sweep('Faixa_Esq', inner, 246, 128, cz, green)
+    sweep('Faixa_Dir', inner, 294, 412, cz, green)
+    # painéis gravados na frente da parte de baixo dos braços
+    face = [(R - 0.07, -0.0705), (R - 0.012, -0.064), (R - 0.012, -0.062), (R - 0.07, -0.0685)]
+    sweep('Painel_Esq', face, 250, 175, cz, eng, seg=60)
+    sweep('Painel_Dir', face, 290, 365, cz, eng, seg=60)
+    # ponta em V: os braços descem e se juntam num bico sobre a base
+    a0, a1 = math.radians(258), math.radians(282)
+    lx, lz = math.cos(a0) * (R - 0.04), cz + math.sin(a0) * (R - 0.04)
+    rx, rz = math.cos(a1) * (R - 0.04), cz + math.sin(a1) * (R - 0.04)
+    prism('Bico_V', [(lx - 0.06, lz + 0.02), (rx + 0.06, rz + 0.02), (0.0, 0.296)], -0.065, 0.065, silver)
+    prism('Bico_Miolo', [(-0.075, lz - 0.005), (0.075, lz - 0.005), (0.0, 0.33)], -0.072, -0.065, black, bevel=0.002)
+    logo_plane('Logo_Bico', -0.0735, lz - 0.045, 0.085, -1, lmat)
 
-    # --- pé em V que liga o anel à base, com a marca V8 dourada
-    vz = cz - R
-    prism('Pe_V', [(-0.26, vz + 0.09), (0.26, vz + 0.09), (0.06, 0.305), (-0.06, 0.305)], -0.08, 0.08, silver)
-    prism('Pe_Miolo', [(-0.10, vz + 0.045), (0.10, vz + 0.045), (0.0, vz - 0.03)], -0.086, -0.08, black, bevel=0.002)
-    lp = logo_plane('Logo_Pe', -0.0875, vz + 0.02, 0.11, -1, lmat)
-
-    # --- haste fina e o pneu no centro
-    cyl('Haste', 0.009, 0.009, vz + 0.05, (cz - 0.02 - 0.25) - (vz + 0.05) + 0.03, silver, seg=24)
-    tc = cz - 0.02
-    rt, w = 0.25, 0.15
-    # perfil do pneu (r, x): flanco → banda com 3 sulcos → flanco
-    prof = [(0.15, -w / 2), (0.18, -w / 2 - 0.008), (0.225, -w / 2 - 0.006), (rt - 0.004, -w / 2 + 0.006)]
-    for k, x in enumerate((-0.038, -0.012, 0.012, 0.038)):
-        prof += [(rt, x - 0.011), (rt, x - 0.004), (rt - 0.006, x - 0.003), (rt - 0.006, x + 0.003), (rt, x + 0.004)] if k else [(rt, x - 0.006)]
-    prof += [(rt, w / 2 - 0.01), (rt - 0.004, w / 2 - 0.006), (0.225, w / 2 + 0.006), (0.18, w / 2 + 0.008), (0.15, w / 2)]
-    tyre = revolve('Pneu', [(r, x) for r, x in prof], rubber, seg=128, loc=(0, 0, tc))
-    # faixa colorida no flanco (como pneu de corrida) e roda dourada
+    # --- haste fina e o pneu no centro (no lugar da bola)
+    rt, w = 0.2, 0.13
+    tc = cz - 0.03
+    cyl('Haste', 0.007, 0.007, lz, (tc - rt) - lz + 0.02, silver, seg=24)
+    prof = [(0.1, -w / 2), (0.122, -w / 2 - 0.006), (0.152, -w / 2 - 0.005), (rt - 0.004, -w / 2 + 0.005)]
+    for k, x in enumerate((-0.03, -0.01, 0.01, 0.03)):
+        prof += [(rt, x - 0.008), (rt, x - 0.003), (rt - 0.005, x - 0.002), (rt - 0.005, x + 0.002), (rt, x + 0.003)] if k else [(rt, x - 0.005)]
+    prof += [(rt, w / 2 - 0.008), (rt - 0.004, w / 2 - 0.005), (0.152, w / 2 + 0.005), (0.122, w / 2 + 0.006), (0.1, w / 2)]
+    revolve('Pneu', prof, rubber, seg=128, loc=(0, 0, tc))
     for s in (-1, 1):
-        revolve(f'Faixa_Flanco_{s}', [(0.19, s * (w / 2 + 0.0095)), (0.202, s * (w / 2 + 0.0095))], gold, seg=96, loc=(0, 0, tc))
-    revolve('Roda', [(0.15, -w / 2 + 0.01), (0.14, -0.05), (0.05, -0.03), (0.03, -0.02), (0.03, 0.02), (0.05, 0.03), (0.14, 0.05), (0.15, w / 2 - 0.01)], gold, seg=96, loc=(0, 0, tc))
+        revolve(f'Faixa_Flanco_{s}', [(0.128, s * (w / 2 + 0.0075)), (0.137, s * (w / 2 + 0.0075))], gold, seg=96, loc=(0, 0, tc))
+    revolve('Roda', [(0.1, -w / 2 + 0.008), (0.093, -0.04), (0.035, -0.024), (0.022, -0.016), (0.022, 0.016), (0.035, 0.024), (0.093, 0.04), (0.1, w / 2 - 0.008)], silver, seg=96, loc=(0, 0, tc))
     for k in range(10):
         a = 2 * math.pi * k / 10
-        prism(f'Raio_{k}', [(math.cos(a) * 0.035 - math.sin(a) * 0.01, tc + math.sin(a) * 0.035 + math.cos(a) * 0.01),
-                            (math.cos(a) * 0.115 - math.sin(a) * 0.016, tc + math.sin(a) * 0.115 + math.cos(a) * 0.016),
-                            (math.cos(a) * 0.115 + math.sin(a) * 0.016, tc + math.sin(a) * 0.115 - math.cos(a) * 0.016),
-                            (math.cos(a) * 0.035 + math.sin(a) * 0.01, tc + math.sin(a) * 0.035 - math.cos(a) * 0.01)], -0.035, -0.02, gold, bevel=0.002)
-    cyl('Cubo', 0.022, 0.022, tc - 0.0, 0.0, gold, seg=32)
-    bpy.data.objects.remove(bpy.data.objects['Cubo'])
-    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.024, depth=0.09, location=(0, 0, tc), rotation=(math.pi / 2, 0, 0))
-    bpy.context.active_object.data.materials.append(silver)
-    # pneu girado de leve para mostrar a banda de rodagem
+        prism(f'Raio_{k}', [(math.cos(a) * 0.025 - math.sin(a) * 0.007, tc + math.sin(a) * 0.025 + math.cos(a) * 0.007),
+                            (math.cos(a) * 0.093 - math.sin(a) * 0.011, tc + math.sin(a) * 0.093 + math.cos(a) * 0.011),
+                            (math.cos(a) * 0.093 + math.sin(a) * 0.011, tc + math.sin(a) * 0.093 - math.cos(a) * 0.011),
+                            (math.cos(a) * 0.025 + math.sin(a) * 0.007, tc + math.sin(a) * 0.025 - math.cos(a) * 0.007)], -0.028, -0.016, gold, bevel=0.0015)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.018, depth=0.07, location=(0, 0, tc), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.name = 'Cubo'
+    bpy.context.active_object.data.materials.append(gold)
     for o in bpy.context.scene.objects:
-        if o.name.startswith(('Pneu', 'Faixa_Flanco', 'Roda', 'Raio', 'Cylinder')):
-            o.rotation_euler.z += math.radians(32)
-    return cz + R + 0.05
+        if o.name.startswith(('Pneu', 'Faixa_Flanco', 'Roda', 'Raio', 'Cubo')):
+            o.rotation_euler.z += math.radians(28)
+    return cz + R + 0.04
 
 
 def main():
@@ -191,6 +206,7 @@ def main():
         os.makedirs(a.blend, exist_ok=True); bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(a.blend, 'trofeu_lenda.blend'), compress=True)
     setup_render(h, samples=a.samples)
+    w = bpy.context.scene.world.node_tree.nodes['Background']; w.inputs['Color'].default_value = (0.35, 0.33, 0.3, 1); w.inputs['Strength'].default_value = 0.8  # reflexos claros no prata
     cam = bpy.context.scene.camera
     cam.location = Vector((0.9, -4.6, h * 0.55)); cam.rotation_euler = (Vector((0, 0, h * 0.5)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
     bpy.context.scene.render.filepath = os.path.join(a.renders, 'lenda.png')

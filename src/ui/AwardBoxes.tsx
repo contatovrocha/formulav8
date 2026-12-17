@@ -1,6 +1,6 @@
 /**
  * Fim de temporada (pedido do Victor, 17/12): antes do resumo, uma caixa por prêmio do ano. Tocar abre a
- * caixa com faíscas e o troféu. Depois de abrir todas, CONTINUAR. Se houver Lenda da Casa, ela vem por
+ * caixa com faíscas e o troféu. Depois de abrir todas, CONTINUAR. Se houver Prêmio Lendário, ele vem por
  * último numa tela especial: troféu 3D girando com o seu nome na placa, faíscas douradas e o que muda.
  */
 import { useMemo, useState } from 'react';
@@ -14,7 +14,7 @@ import { TrophyViewer } from './TrophyViewer';
 export function AwardSparks({ n = 28, gold = false }: { n?: number; gold?: boolean }) {
   const list = useMemo(() => Array.from({ length: n }, (_, i) => ({
     l: (i * 37) % 100, d: ((i * 53) % 100) / 60, s: 3 + ((i * 7) % 5), x: ((i * 29) % 60) - 30,
-    c: gold ? ['#ffd27a', '#ffb547', '#fff1c9'][i % 3] : ['#ffd27a', '#ff5a1f', '#ffb547', '#ffffff'][i % 4],
+    c: gold ? ['#ffffff', '#ff5a1f'][i % 2] : ['#ffffff', '#ff5a1f', '#ff8a4c', '#d8dde4'][i % 4],
   })), [n, gold]);
   return (
     <div className="aw-sparks" aria-hidden="true">
@@ -32,7 +32,7 @@ const LEGEND_PERKS = [
 ];
 
 export function AwardBoxes({ awards, name, team, year, onDone }: { awards: Award[]; name: string; team: string; year: number; onDone: () => void }) {
-  // a Lenda abre por último
+  // o Lendário abre por último
   const list = useMemo(() => [...awards].sort((a, b) => Number(a.kind === 'lenda') - Number(b.kind === 'lenda')), [awards]);
   const [open, setOpen] = useState<number[]>([]);
   const [legend, setLegend] = useState(false);
@@ -42,11 +42,11 @@ export function AwardBoxes({ awards, name, team, year, onDone }: { awards: Award
   if (legend && lenda) {
     return (
       <div className="aw-screen aw-legend">
-        <AwardSparks n={44} gold />
-        <div className="aw-l-trophy"><TrophyViewer id="lenda" plate={[name.toUpperCase(), `LENDA DA CASA · ${team.toUpperCase()}`, `Pelo ano ${year} em que levou a ${team} para cima`]} /></div>
+        <AwardSparks n={44} />
+        <div className="aw-l-trophy"><TrophyViewer id="lenda" plate={[name.toUpperCase(), `PRÊMIO LENDÁRIO · ${team.toUpperCase()}`, `Pelo ano ${year} em que levou a ${team} para cima`]} /></div>
         <div className="aw-l-text">
           <span className="aw-kicker">PRÊMIO RARO · {lenda.cat}</span>
-          <h1>Lenda da Casa</h1>
+          <h1>Prêmio Lendário</h1>
           <p className="aw-l-why">Você levou a <b>{team}</b> para a categoria de cima praticamente sozinho: {lenda.note}.</p>
           <ul>{LEGEND_PERKS.map((t) => <li key={t}><Sparkles size={15} /> {t}</li>)}</ul>
           <p className="aw-l-money">Prêmio: <b>{brl(lenda.value)}</b></p>
@@ -66,7 +66,7 @@ export function AwardBoxes({ awards, name, team, year, onDone }: { awards: Award
           return (
             <li key={i} className={`${isOpen ? 'open' : ''} ${a.kind === 'lenda' ? 'rare' : ''}`}>
               <button onClick={() => !isOpen && setOpen([...open, i])} aria-label={isOpen ? awardName(a.kind, a.cat) : 'Abrir caixa de prêmio'}>
-                {isOpen ? (src ? <img src={src} alt="" draggable={false} /> : <Gift size={56} />) : <span className="aw-lid"><Gift size={48} /><em>{a.kind === 'lenda' ? 'CAIXA RARA' : 'ABRIR'}</em></span>}
+                {isOpen ? (src ? <img src={src} alt="" draggable={false} /> : <Gift size={56} />) : <span className="aw-lid"><Gift size={48} /><em>{a.kind === 'lenda' ? 'LENDÁRIO' : 'ABRIR'}</em></span>}
               </button>
               {isOpen && <><b>{awardName(a.kind, a.cat)}</b><small>{a.cat}{a.note ? ` · ${a.note}` : ''}</small><em>{brl(a.value)}</em></>}
             </li>
