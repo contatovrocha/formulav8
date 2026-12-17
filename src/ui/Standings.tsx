@@ -19,9 +19,9 @@ import { TEAM_SWAP, hasMarket, latestNews, planTeamMoves, teamTable } from '../c
 import { NewsList, newsText } from './Market';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
-/** Sobe e desce por EQUIPE (média dos 2 carros, os dois até o 11º). Setas nos pilotos = a equipe deles. */
+/** Sobe e desce por EQUIPE (média dos 2 carros: só a média decide). Setas nos pilotos = a equipe deles. */
 const RULE: Record<RacingCategory, string> = {
-  F4: `Sobem ${TEAM_SWAP.F4} equipes para a F3 (média dos 2 carros, os dois até o 11º)`,
+  F4: `Sobem ${TEAM_SWAP.F4} equipes para a F3 (maiores médias dos 2 carros)`,
   F3: `Sobem ${TEAM_SWAP.F3} equipes · descem as ${TEAM_SWAP.F4} piores médias`,
   F2: `Sobe ${TEAM_SWAP.F2} equipe · descem as ${TEAM_SWAP.F3} piores médias`,
   F1: `Desce a ${TEAM_SWAP.F2} pior média de equipe para a F2`,
@@ -52,7 +52,7 @@ export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat
         const z = zones[t.slot];
         return (
           <TeamGridRow key={t.slot} pos={i + 1} team={tm} big={i < 3} zone={z ?? null} me={cat === world.playerCat && t.slot === world.playerTeam} onClick={() => open?.({ k: 'team', cat, slot: t.slot })}
-            sub={`soma ${t.sum} · ${t.podiums} ${t.podiums === 1 ? 'pódio' : 'pódios'}${t.ok ? '' : ' · fora do top 11'}`} value={String(t.avg).replace('.', ',')} unit="MÉDIA" />
+            sub={`soma ${t.sum} · ${t.podiums} ${t.podiums === 1 ? 'pódio' : 'pódios'}`} value={String(t.avg).replace('.', ',')} unit="MÉDIA" />
         );
       })}
     </ol>

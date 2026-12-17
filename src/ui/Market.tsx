@@ -194,7 +194,7 @@ export function MarketPanel({ world, playerPoints, driver, playerTeam }: { world
       <div className="st-grid mk-grid" style={{ ['--cc' as string]: CAT_COLOR[cat] }}>
         <section className="st-card">
           <header><b>SE A TEMPORADA ACABASSE HOJE</b><span>SOBE E DESCE POR EQUIPE</span></header>
-          <p className="st-rule">Média da equipe = pontos dos 2 pilotos ÷ 2, com os dois até o 11º lugar. Sobem 3 da F4, 2 da F3 e 1 da F2; descem as piores médias. Desempate: média, soma, prêmios do ano, pit stop médio, vitórias, pódios. Quem sobe começa com um dos 3 carros mais fracos; quem cai, com um dos 3 mais fortes.</p>
+          <p className="st-rule">Média da equipe = pontos dos 2 pilotos ÷ 2: só a média decide. Sobem 3 da F4, 2 da F3 e 1 da F2; descem as piores médias. Desempate: média, soma, prêmios do ano, pit stop médio, vitórias, pódios. Quem sobe começa com um dos 3 carros mais fracos; quem cai, com um dos 3 mais fortes.</p>
           <ul className="mk-moves">
             {moves.filter((mv) => mv.lo === cat || mv.hi === cat).map((mv, i) => (
               <li key={i}>
