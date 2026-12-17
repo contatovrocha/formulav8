@@ -237,7 +237,7 @@ export function credit(w: CareerWorld, id: string): { v: number; parts: string[]
     const rt = rk.t.get(`${cat}:${slot}`) ?? 999;
     if (rt <= 10) { v += 4; parts.push(`equipe ${rt}º no ranking de equipes +4`); }
   }
-  if (legendHere(w, id)) { v += 10; parts.push('Lenda da Casa +10'); }
+  if (legendHere(w, id)) { v += 10; parts.push('Prêmio Lendário +10'); }
   const titles = (w.rec?.[id]?.titles ?? []).filter((t) => t.year >= w.year - 3).length;
   if (titles) { const b = Math.min(8, titles * 4); v += b; parts.push(`${titles} ${titles > 1 ? 'títulos' : 'título'} recente${titles > 1 ? 's' : ''} +${b}`); }
   return { v: Math.min(CREDIT_MAX, v), parts };
@@ -741,6 +741,6 @@ export function crownLegend(w: CareerWorld, p: LegendPick): void {
   m.teamFans[p.brand] = Math.round((m.teamFans[p.brand] ?? 0) * 1.25);
   if (p.mate && p.share >= 0.75) { const rm = (m.rel[p.mate] ??= { dir: 60, tor: 50, idol: 0 }); rm.dir = Math.min(rm.dir, 35); rm.tor = Math.min(rm.tor, 30); }
   const pct = Math.round(p.share * 100);
-  pushNews(w, { cat: p.cat, round: null, kind: 'idolo', id: p.id, me: p.id === 'player', text: `LENDA DA CASA: ${newsName(w, p.id)} levou a ${p.team} para cima praticamente sozinho (${pct}% dos pontos, P${p.pos} com meta P${Math.round(p.meta)}). A ${p.team} nunca vai esquecer.` });
+  pushNews(w, { cat: p.cat, round: null, kind: 'idolo', id: p.id, me: p.id === 'player', text: `PRÊMIO LENDÁRIO: ${newsName(w, p.id)} levou a ${p.team} para cima praticamente sozinho (${pct}% dos pontos, P${p.pos} com meta P${Math.round(p.meta)}). A ${p.team} nunca vai esquecer.` });
   if (p.mate && p.share >= 0.75) pushNews(w, { cat: p.cat, round: null, kind: 'cobranca', id: p.mate, me: p.mate === 'player', text: `A diretoria da ${p.team} cobra ${newsName(w, p.mate)}: só ${100 - pct}% dos pontos da equipe no ano da subida.` });
 }

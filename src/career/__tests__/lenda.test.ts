@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ROUNDS, advanceOthers, catStandings, closeSeason, createWorld } from '../world';
 import { ensureMarket, legendHere, legendOf, market, renewalOf } from '../market';
 
-describe('Lenda da Casa', () => {
+describe('Prêmio Lendário', () => {
   it('é rara (menos de 2% dos pilotos por temporada) e quem ganha vira lenda da marca, com renovação garantida', () => {
     let n = 0, seasons = 0, checked = false;
     for (const seed of [1, 8, 15, 22, 29, 36, 43, 50, 57, 64, 71, 78, 85, 92]) {

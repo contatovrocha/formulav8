@@ -135,7 +135,7 @@ export default function App() {
             { cat: 'F4', kind: 'posicoes', who: 'Você', id: 'player', value: 500_000, mine: true, note: '41 posições' },
             { cat: 'F4', kind: 'lenda', who: 'Você', id: 'player', value: 1_500_000, mine: true, note: `78% dos pontos da ${tn} · P2 com meta P4` }];
           const own = end.log.offers?.find((o) => o.own);
-          if (own) { own.extra = 'lenda'; own.sponsors = ['meridia', 'voltara', 'nexo']; own.why = 'renovação extraordinária da Lenda da Casa'; }
+          if (own) { own.extra = 'lenda'; own.sponsors = ['meridia', 'voltara', 'nexo']; own.why = 'renovação extraordinária do Prêmio Lendário'; }
         }
         setSeasonLog(end.log); setWorldState(end.world); setChamp({ team: 'fc', round: 0, points: {} });
         setStep(pv === 'carreira' ? 'career' : 'season'); return;
