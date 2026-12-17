@@ -162,7 +162,7 @@ export interface CareerWorld {
   /** 1 = estrelas das etapas já corridas antes do prêmio existir foram entregues */
   starsV?: 1;
   /** Destaques da categoria do jogador recalculados com a regra da corrida perfeita (17/12). */
-  starsR?: 1;
+  starsR?: 1 | 2;
   /** versão da pontuação: 2 = todos pontuam + bônus, 3 = vitória vale mais que qualquer bônus; sem o campo, tabela antiga */
   scoring?: 2 | 3;
   /** fãs, diretoria, torcida, marcas das equipes, notícias, transferências e temporadas guardadas (market.ts) */
@@ -529,7 +529,7 @@ export function createWorld(playerTeam: string, playerCat: RacingCategory = 'F4'
     }
     cats[cat] = { cars, points: {}, done: 0, races: [] };
   }
-  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V, starsV: 1, starsR: 1 };
+  const w: CareerWorld = { v: 1, seed, year: 2027, playerCat, playerTeam, drivers, cats, log: [], scoring: SCORING_V, starsV: 1, starsR: 2 };
   // assentos: F1 mantém as duplas originais; nas outras, melhores pilotos nos melhores carros (com sorte)
   for (const cat of CATS) if (cat !== 'F1') seat(w, cat, drivers.filter((d) => d.cat === cat), r);
   // a vaga do jogador: um piloto da equipe dele na categoria dele troca de lugar com alguém de fora
@@ -786,7 +786,7 @@ function awardStar(w: CareerWorld, cat: RacingCategory, race: { round: number; o
  */
 export function restarPlayerRaces<C extends ChampLike>(w0: CareerWorld, c: C | null): CareerWorld {
   const w = withExtras(structuredClone(w0));
-  if (w.starsR === 1) return w;
+  if (w.starsR === 2) return w;
   const cat = w.playerCat;
   const move = (round: number, pick: Omit<StarPick, 'year' | 'cat' | 'round' | 'where'>) => {
     const old = starOf(w, cat, round);
@@ -799,15 +799,16 @@ export function restarPlayerRaces<C extends ChampLike>(w0: CareerWorld, c: C | n
     }
     giveStar(w, { year: w.year, cat, round, where: whereOf(cat, round), ...pick });
   };
-  for (let k = 0; k < w.cats[cat].done; k++) {
-    const race = c?.races?.find((r) => r.round === k);
+  const n = Math.max(c?.round ?? 0, w.cats[cat].done); // o campeonato conta as etapas do jogador
+  for (let k = 0; k < n; k++) {
+    const race = c?.races?.find((r) => r.round === k) ?? w.cats[cat].races.find((r) => r.round === k && r.grid);
     if (race) { const top = starScores(w, cat, race)[0]; if (top) move(k, { id: top.id, score: top.score, note: top.note }); continue; }
     const h = c?.history?.find((x) => x.round === k);
     if (h?.quali === 1 && h.finish === 1 && h.items?.some((i) => i.k === 'fastest')) {
       move(k, { id: 'player', score: h.pts, note: 'P1 · corrida perfeita (pole + vitória + volta mais rápida)' });
     }
   }
-  w.starsR = 1;
+  w.starsR = 2;
   return w;
 }
 
