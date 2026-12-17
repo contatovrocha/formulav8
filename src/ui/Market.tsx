@@ -10,7 +10,7 @@ import type { Team } from '../career/teams';
 import { catTeam } from '../career/catTeams';
 import { CATS, ROUNDS, brl, catDrivers, catStandings, type CareerWorld, type Offer } from '../career/world';
 import {
-  RENEWAL_LABEL, CREDIT_MAX, carRank, confOf, confidence, credit, renewalOf, driverFans, expectedPos, fanRequests, fmtFans, hasMarket, isIdol, market, planTeamMoves,
+  RENEWAL_LABEL, CREDIT_MAX, INTEREST_LABEL, brandName, champMeta, interestsNow, seasonTable, seasonTarget, teamClimbs, carRank, confOf, confidence, credit, renewalOf, driverFans, expectedPos, fanRequests, fmtFans, hasMarket, isIdol, market, planTeamMoves,
   prestige, relOf, renewal, teamFans, VOCE, type NewsItem, type SeasonArchive, type Transfer,
 } from '../career/market';
 import { useOpenCard } from './Cards';
@@ -56,10 +56,15 @@ export function YouMarket({ world }: { world: CareerWorld }) {
         <Meter label="CONFIANÇA" v={Math.min(100, conf)} hint={`70% diretoria + 30% torcida (+10 se ídolo) + crédito pelo histórico (até +${CREDIT_MAX}). 60+ renova; 50 a 59 só se não acharem alguém melhor; abaixo de 50 não renova.`} />
       </div>
       <p className="st-rule mk-credit">{cr.v ? <>Crédito pelo histórico <b>+{cr.v}</b> na confiança: {cr.parts.join(' · ')}.</> : 'Crédito pelo histórico: ainda nenhum. Ficar no top 25 do ranking geral, subir de categoria com a equipe, levá-la ao top 10 das equipes ou ganhar títulos aumenta a confiança da diretoria.'}</p>
+      {(() => {
+        const done = world.cats[world.playerCat].done;
+        const tg = !world.free && done ? seasonTarget(world, world.playerCat, 'player', seasonTable(world, world.playerCat), done, teamClimbs(world, seasonTable(world, world.playerCat))) : null;
+        return tg ? <p className="st-rule mk-credit">A diretoria olha o ano: <b>{tg.parts.join(' · ')}</b>. A cada etapa ela caminha para {Math.round(tg.v)}%.</p> : null;
+      })()}
       <div className="mk-facts">
         <span><Heart size={14} /> Seus fãs <b>{fmtFans(driverFans(world, 'player'))}</b></span>
         <span>Equipe <Stars n={prestige(world, world.playerCat, world.playerTeam)} /> · <b>{fmtFans(teamFans(world, world.playerCat, world.playerTeam))}</b> fãs</span>
-        <span>Carro <b>{carRank(world, world.playerCat, world.playerTeam)}º</b> da {world.playerCat} · meta P{Math.round(expectedPos(world, world.playerCat, world.playerTeam))}</span>
+        <span>Carro <b>{carRank(world, world.playerCat, world.playerTeam)}º</b> da {world.playerCat} · meta no campeonato <b>P{Math.round(champMeta(world, world.playerCat, world.playerTeam))}</b> · chegada média P{Math.round(expectedPos(world, world.playerCat, world.playerTeam))}</span>
         {m.salary ? <span>Salário <b>{brl(m.salary)}</b> por etapa</span> : null}
       </div>
     </section>
@@ -106,11 +111,21 @@ export function OffersBoard({ world, canSign, onAccept, driver, playerTeam }: { 
   const must = hasMarket(world) && market(world).mustChoose;
   return (
     <section className="st-card mk-offers">
-      <header><b>PROPOSTAS PARA {world.year}</b><span>{canSign ? 'ABERTAS ATÉ A 1ª ETAPA' : offers.length ? 'FECHADAS' : 'NENHUMA AGORA'}</span></header>
+      <header><b>{!offers.length && interestsNow(world).length ? `EQUIPES DE OLHO EM VOCÊ PARA ${world.year + 1}` : `PROPOSTAS PARA ${world.year}`}</b><span>{canSign ? 'ABERTAS ATÉ A 1ª ETAPA' : offers.length ? 'FECHADAS' : interestsNow(world).length ? `${interestsNow(world).length} INTERESSADA${interestsNow(world).length > 1 ? 'S' : ''}` : 'NENHUMA AGORA'}</span></header>
       {must && <p className="mk-warn"><TriangleAlert size={15} /> A sua equipe não renovou. Você precisa escolher uma destas propostas antes de correr.</p>}
+      {!offers.length && interestsNow(world).length ? (
+        <ul className="mk-olist">{interestsNow(world).map((i) => { const t = catTeam(i.cat, i.slot); return (
+          <li key={`${i.cat}:${i.slot}`} className="mk-offer" style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[i.cat] }}>
+            <div className="mk-ohead">
+              <span className="se-ocat">{i.cat}</span>
+              <div><b>{brandName(world, i.cat, i.slot)}</b><small>desde a etapa {i.round + 1} · {i.why} · a proposta chega no fim do ano</small></div>
+              <span className={`mk-badge ${i.level === 2 ? 'ok' : 'mid'}`}>{INTEREST_LABEL[i.level].toUpperCase()}</span>
+            </div>
+          </li>); })}</ul>
+      ) : null}
       {offers.length ? (
         <ul className="mk-olist">{offers.map((o) => <OfferItem key={`${o.cat}:${o.team}:${o.own ? 'own' : ''}`} world={world} o={o} canSign={canSign} onAccept={onAccept} driver={driver} playerTeam={playerTeam} />)}</ul>
-      ) : <p className="st-rule">As propostas chegam no fim da temporada e ficam aqui até a 1ª etapa do ano seguinte. Rótulos: Possível (interesse 70+), Difícil (50 a 69, metade não se concretiza), Quase impossível (pular 2 categorias, só o campeão). Interesse = 50% desempenho + 20% fãs + 15% pedido da torcida + 15% encaixe de prestígio. O top 3 de cada categoria sempre recebe ao menos uma proposta da categoria de cima.</p>}
+      ) : <p className="st-rule">As propostas chegam no fim da temporada e ficam aqui até a 1ª etapa do ano seguinte. Rótulos: Possível (interesse 70+), Difícil (50 a 69, metade não se concretiza), Quase impossível (pular 2 categorias, só o campeão). Interesse = 50% desempenho + 20% fãs + 15% pedido da torcida + 15% encaixe de prestígio. O top 3 de cada categoria sempre recebe ao menos uma proposta da categoria de cima. Durante o ano, quem supera a meta do campeonato atrai olheiros: as equipes interessadas aparecem aqui e viram proposta no fim do ano.</p>}
     </section>
   );
 }

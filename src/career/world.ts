@@ -22,7 +22,7 @@ import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { afterPlayerRace, rookieArrives } from './setbacks';
-import { applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, renewalOf, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
+import { interestsNow, applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, renewalOf, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -1400,10 +1400,11 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     const fanN = Math.max(0, Math.min(100, (Math.log10(Math.max(1, fans)) / Math.log10(Math.max(10, teamFans(w, o.cat, o.team)))) * 100));
     const req = ctx.requested && brandAt(w, o.cat, o.team) === ctx.requested ? 100 : 0;
     const fit = Math.max(0, 100 - Math.abs(pr - myLevel) * 25);
-    const interest = Math.round(0.5 * perf + 0.2 * fanN + 0.15 * req + 0.15 * fit);
+    const watched = o.why.startsWith('interesse') ? (o.why.includes('quer') ? 20 : 10) : 0; // olheiros do meio do ano
+    const interest = Math.min(100, Math.round(0.5 * perf + 0.2 * fanN + 0.15 * req + 0.15 * fit) + watched);
     const label: Offer['label'] = gap >= 2 ? 'Quase impossível' : interest >= 70 || o.own ? 'Possível' : 'Difícil';
     if (label === 'Quase impossível' && ctx.playerPos !== 1) return null;
-    if (label === 'Difícil' && !o.why.startsWith('garantia') && r() < 0.5) return null; // metade das difíceis não se concretiza
+    if (label === 'Difícil' && !o.why.startsWith('garantia') && !o.why.startsWith('interesse') && r() < 0.5) return null; // metade das difíceis não se concretiza
     // equipe rica paga mais (caixa)
     const perRace = Math.round((SALARY_RACE[o.cat] * (0.7 + 0.15 * pr) * (0.8 + ctx.score * 0.4) * (0.75 + 0.5 * wealth(w, o.cat, o.team))) / 1000) * 1000;
     const salary = o.own ? Math.round(o.salary * 0.4 / 10_000) * 10_000 : Math.round(o.salary * (0.8 + 0.1 * pr) / 10_000) * 10_000;
@@ -1412,6 +1413,14 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
   };
   const list: Offer[] = [];
   if (ctx.renewed) list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: 'renovação', own: true });
+  // equipes que ficaram de olho durante o ano: a proposta vem (a marca pode ter mudado de categoria)
+  if (!ctx.free) for (const it of interestsNow(w)) {
+    const at = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => ({ c, s }))).find(({ c, s }) => brandAt(w, c, s) === it.brand);
+    if (!at || (at.c === w.playerCat && at.s === w.playerTeam) || CATS.indexOf(at.c) < k) continue;
+    const i = base.findIndex((b) => b.cat === at.c && b.team === at.s);
+    if (i >= 0) base.splice(i, 1);
+    list.push({ team: at.s, cat: at.c, salary: SIGNING[at.c] * (0.6 + ctx.score * 0.8), why: `interesse desde a etapa ${it.round + 1}${it.level === 2 ? ' (quer você)' : ''}` });
+  }
   list.push(...base);
   let out = list.map(decorate).filter((o): o is Offer => !!o);
   // garantia: top 3 da categoria sempre recebe ao menos uma proposta da categoria de cima (conferida depois do sorteio das difíceis)

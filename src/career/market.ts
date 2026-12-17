@@ -14,7 +14,8 @@
  * - Notícias: destaques a cada corrida (estilo rodada de campeonato) e no fim do ano.
  */
 import type { RacingCategory } from './types';
-import { CATS, ROUNDS, catDrivers, catStandings, seasonPitAvg, type CareerWorld, type SeasonLog, type SimRace, type WDriver } from './world';
+import { scoreRace } from './scoring';
+import { CATS, ROUNDS, catDrivers, catStandings, liveCareer, seasonPitAvg, type CareerWorld, type SeasonLog, type SimRace, type WDriver } from './world';
 
 // ------------------------------------------------------------------------------------------- tipos
 export interface Rel { dir: number; tor: number; idol: number; warned?: number }
@@ -52,7 +53,13 @@ export interface MarketState {
   salary?: number;
   /** o jogador não foi renovado: precisa aceitar uma proposta antes da 1ª etapa */
   mustChoose?: boolean;
+  /** equipes de olho no jogador durante o ano (viram proposta no fim do ano) */
+  interest?: Interest[];
+  /** 2 = diretoria recalculada pela tabela do ano (16/12) */
+  relV?: 2;
 }
+/** Interesse de uma equipe no jogador no meio do ano: 1 = observa, 2 = quer (proposta certa no fim do ano). */
+export interface Interest { year: number; cat: RacingCategory; slot: string; brand: string; level: 1 | 2; round: number; why: string }
 
 export const TEAM_SWAP: Record<'F4' | 'F3' | 'F2', number> = { F4: 3, F3: 2, F2: 1 };
 export const RENEW = { dir: 0.7, tor: 0.3, idolBonus: 10, sure: 60, maybe: 50, torMin: 25 };
@@ -95,6 +102,79 @@ export function carRank(w: CareerWorld, cat: RacingCategory, slot: string): numb
  * e quem pilotava os melhores carros vivia "em risco" mesmo indo bem.
  */
 export const expectedPos = (w: CareerWorld, cat: RacingCategory, slot: string) => 5.8 + (carRank(w, cat, slot) - 1) * 1.06;
+
+/**
+ * Meta no CAMPEONATO (16/12, pedido do Victor): onde a diretoria espera que o piloto termine a tabela do ano.
+ * Cada carro tem 2 pilotos: o 2º melhor carro "deve" ficar perto de P4 na tabela (2×ranking − 0,5).
+ * A meta de chegada por corrida (expectedPos) é outra coisa: a média de chegada com abandonos e sorte.
+ */
+export const champMeta = (w: CareerWorld, cat: RacingCategory, slot: string) => 2 * carRank(w, cat, slot) - 0.5;
+
+/** Tabela do ano da categoria a partir das etapas guardadas (vale para todas, a do jogador inclusive). */
+export function seasonTable(w: CareerWorld, cat: RacingCategory, extra?: Pick<SimRace, 'round' | 'order' | 'grid'>): { id: string; pts: number }[] {
+  const pts: Record<string, number> = {};
+  const add = (order: { id: string; finished: boolean }[], grid?: string[] | null) => { const sc = scoreRace(order, grid); for (const o of order) pts[o.id] = (pts[o.id] ?? 0) + sc[o.id].total; };
+  const n = extra ? extra.round : w.cats[cat].done;
+  for (let k = 0; k < n; k++) {
+    const r = w.results?.[`${w.year}|${cat}|${k}`];
+    if (r) add(r.o.map((id) => ({ id, finished: !r.dnf?.includes(id) })), r.g);
+  }
+  if (extra) add(extra.order, extra.grid);
+  return Object.entries(pts).map(([id, v]) => ({ id, pts: v })).sort((a, b) => b.pts - a.pts);
+}
+
+/**
+ * Onde a diretoria "deveria" estar com o piloto pelo que ele fez no ANO (não só na última corrida):
+ * posição na tabela contra a meta do campeonato, duelo com o companheiro na tabela, vitórias/pódios e
+ * se a equipe está acima do que o carro promete na tabela de equipes. Vale para todos (imparcial).
+ */
+/**
+ * Quantas posições cada equipe subiu (ou caiu) no RANKING GERAL de equipes desde o começo do ano.
+ * Chave 'F3:slot'. Só existe a partir da 2ª temporada (antes não há ranking fechado).
+ */
+export function teamClimbs(w: CareerWorld, playerTable?: { id: string; pts: number }[]): Map<string, { from: number; to: number }> {
+  const out = new Map<string, { from: number; to: number }>();
+  const tp = w.teamPts ?? {};
+  if (!Object.values(tp).some((v) => v > 0)) return out;
+  const keys = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => `${c}:${s}`));
+  const pp = playerTable ? Object.fromEntries(playerTable.map((s) => [s.id, s.pts])) : undefined;
+  const live = liveCareer(w, pp).teams;
+  const before = [...keys].sort((a, b) => (tp[b] ?? 0) - (tp[a] ?? 0));
+  const now = [...keys].sort((a, b) => (live[b] ?? 0) - (live[a] ?? 0));
+  for (const k of keys) out.set(k, { from: before.indexOf(k) + 1, to: now.indexOf(k) + 1 });
+  return out;
+}
+
+export function seasonTarget(w: CareerWorld, cat: RacingCategory, id: string, table: { id: string; pts: number }[], done: number, climbs?: Map<string, { from: number; to: number }>): { v: number; parts: string[] } | null {
+  const slot = teamOf(w, id);
+  const pos = table.findIndex((s) => s.id === id) + 1;
+  if (!slot || !pos || done < 1) return null;
+  const k = Math.min(1, done / 3);
+  const meta = champMeta(w, cat, slot);
+  const parts: string[] = [];
+  const vsMeta = clamp((meta - pos) * 5, -35, 25) * k;
+  parts.push(`P${pos} na tabela, meta P${Math.round(meta)} (${vsMeta >= 0 ? '+' : ''}${Math.round(vsMeta)})`);
+  let v = 60 + vsMeta;
+  const mate = table.find((s) => s.id !== id && teamOf(w, s.id) === slot);
+  if (mate) { const ahead = table.indexOf(mate) > pos - 1; const b = (ahead ? 6 : -4) * k; v += b; parts.push(`${ahead ? 'à frente' : 'atrás'} do companheiro (${b >= 0 ? '+' : ''}${Math.round(b)})`); }
+  const st = w.stats;
+  const wp = Math.min(8, (st?.wins[id] ?? 0) * 3 + (st?.podiums[id] ?? 0));
+  if (wp) { v += wp; parts.push(`vitórias e pódios (+${wp})`); }
+  // equipe: posição na tabela de equipes do ano contra o ranking do carro
+  const tp: Record<string, number> = {};
+  for (const s of table) { const t = teamOf(w, s.id); if (t) tp[t] = (tp[t] ?? 0) + s.pts; }
+  const tr = Object.keys(tp).sort((a, b) => tp[b] - tp[a]).indexOf(slot) + 1;
+  if (tr) { const b = clamp((carRank(w, cat, slot) - tr) * 2, -6, 6) * k; if (Math.round(b)) { v += b; parts.push(`equipe P${tr} nas equipes com o ${carRank(w, cat, slot)}º carro (${b >= 0 ? '+' : ''}${Math.round(b)})`); } }
+  // ranking geral de equipes: a equipe subiu desde o começo do ano e o piloto fez a maior parte dos pontos dela
+  const cl = climbs?.get(`${cat}:${slot}`);
+  if (cl && cl.from > cl.to) {
+    const mine = table.find((s) => s.id === id)?.pts ?? 0;
+    const share = (tp[slot] ?? 0) > 0 ? mine / tp[slot] : 0;
+    const b = Math.min(8, (cl.from - cl.to) * 1.5) * (share >= 0.5 ? 1 : 0.4) * k;
+    if (Math.round(b)) { v += b; parts.push(`equipe subiu de ${cl.from}º para ${cl.to}º no ranking geral${share >= 0.5 ? ' com você fazendo a maior parte dos pontos' : ''} (+${Math.round(b)})`); }
+  }
+  return { v: clamp(v, 5, 95), parts };
+}
 
 export const teamFans = (w: CareerWorld, cat: RacingCategory, slot: string) => market(w).teamFans[brandAt(w, cat, slot)] ?? 0;
 export const driverFans = (w: CareerWorld, id: string) => market(w).fans[id] ?? 0;
@@ -266,6 +346,8 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
   const m = market(w);
   const pos = new Map(race.order.map((o, i) => [o.id, i + 1]));
   const where = `etapa ${race.round + 1}`;
+  const table = seasonTable(w, cat, race);
+  const climbs = teamClimbs(w, cat === w.playerCat ? table : seasonTable(w, w.playerCat));
   for (const [i, o] of race.order.entries()) {
     const id = o.id; const p = i + 1;
     const slot = teamOf(w, id);
@@ -281,7 +363,11 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
     let dd = o.finished ? clamp((exp - p) / 6, -1, 1) * 4 : -2;
     if (matePos !== null && o.finished) dd += p < matePos ? 1.5 : -1;
     if (dd < 0 && big) dd *= 1.5;
-    r.dir = Math.round(clamp(r.dir + clamp(dd, -6, 6), 0, 100) * 10) / 10;
+    let dir = r.dir + clamp(dd, -6, 6);
+    // ...e o ano inteiro: puxa a diretoria para o que a tabela mostra (P2 com meta P4, à frente do companheiro = alta)
+    const tg = seasonTarget(w, cat, id, table, race.round + 1, climbs);
+    if (tg) { const a = 0.4 * Math.min(1, (race.round + 1) / 3); dir = (1 - a) * dir + a * tg.v; }
+    r.dir = Math.round(clamp(dir, 0, 100) * 10) / 10;
     // torcida: rápida, gosta de espetáculo
     let mood = 50;
     if (!o.finished) mood -= 25;
@@ -325,6 +411,7 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
   });
   const b = best as { id: string; n: number; p: number } | null;
   if (b) pushNews(w, { cat, round: race.round, kind: 'remontada', id: b.id, me: b.id === 'player', text: `${cat} · Remontada: ${newsName(w, b.id)} ganhou ${b.n} posições e terminou em P${b.p}.` });
+  if (cat === w.playerCat && !w.free) scoutPlayer(w, cat, race.round, table);
   const mine = race.order.findIndex((o) => o.id === 'player');
   if (mine >= 0 && cat === w.playerCat) {
     const r = m.rel.player;
@@ -504,3 +591,96 @@ export function settleMarket(w: CareerWorld, before: ReturnType<typeof snapshot>
 /** Etapas que faltam na categoria do jogador (0 = temporada encerrada). */
 export const roundsLeft = (w: CareerWorld) => ROUNDS[w.playerCat] - w.cats[w.playerCat].done;
 export type { WDriver };
+
+// ------------------------------------------------------------------------------------------- olheiros
+/**
+ * Nota do ano do piloto para o mercado (0..1): tabela contra a meta do campeonato, companheiro,
+ * vitórias e pódios. 0,5 = fez o que o carro promete; P2 com meta P4 e à frente do companheiro ≈ 0,8.
+ */
+export function playerForm(w: CareerWorld, cat: RacingCategory, table: { id: string; pts: number }[], id = 'player'): number {
+  const slot = teamOf(w, id);
+  const pos = table.findIndex((s) => s.id === id) + 1;
+  if (!slot || !pos) return 0;
+  const meta = champMeta(w, cat, slot);
+  const mate = table.find((s) => s.id !== id && teamOf(w, s.id) === slot);
+  const ahead = mate ? table.indexOf(mate) > pos - 1 : true;
+  const st = w.stats;
+  const v = 0.5 + clamp((meta - pos) * 0.06, -0.35, 0.25) + (ahead ? 0.08 : -0.05) + Math.min(0.12, (st?.wins[id] ?? 0) * 0.04 + (st?.podiums[id] ?? 0) * 0.015) + (pos <= 3 ? 0.08 : 0);
+  return clamp(v, 0, 1);
+}
+
+export const INTEREST_LABEL = { 1: 'de olho', 2: 'quer você' } as const;
+export const interestsNow = (w: CareerWorld) => (hasMarket(w) ? (market(w).interest ?? []).filter((i) => i.year === w.year) : []);
+
+/**
+ * Olheiros (pedido do Victor, 16/12): a partir da 2ª etapa, quem supera a expectativa vira manchete e equipes
+ * da categoria de cima (e as melhores da própria) passam a observar; a 2ª vez a equipe "quer" o piloto e a
+ * proposta chega com certeza no fim do ano. Top 3 da tabela a partir da 3ª etapa tem ao menos uma equipe de cima de olho.
+ */
+export function scoutPlayer(w: CareerWorld, cat: RacingCategory, round: number, table: { id: string; pts: number }[]): void {
+  if (!hasMarket(w) || round < 1) return;
+  const m = market(w);
+  const list = (m.interest ??= []).filter((i) => i.year >= w.year - 1);
+  m.interest = list;
+  const mine = list.filter((i) => i.year === w.year);
+  const form = playerForm(w, cat, table);
+  const pos = table.findIndex((s) => s.id === 'player') + 1;
+  const k = CATS.indexOf(cat);
+  const up = CATS[k + 1];
+  const r = (salt: string) => hash(`${w.seed}:${w.year}:${round}:${salt}`);
+  const meta = Math.round(champMeta(w, cat, w.playerTeam));
+  const why = `P${pos} na ${cat} com meta P${meta}`;
+  const byCar = (c: RacingCategory) => Object.keys(w.cats[c].cars).sort((a, b) => w.cats[c].cars[b] - w.cats[c].cars[a]);
+  const say = (i: Interest, first: boolean) => {
+    const team = brandName(w, i.cat, i.slot);
+    pushNews(w, { cat: i.cat, round, kind: 'mercado', id: 'player', me: true, text: first
+      ? `Mercado: a ${team} (${i.cat}) está de olho em ${VOCE} — ${why}${i.cat === cat ? '' : `. Pode virar proposta para a ${i.cat} no fim do ano`}.`
+      : `Mercado: a ${team} (${i.cat}) quer ${VOCE} para ${w.year + 1}. A proposta chega no fim da temporada.` });
+  };
+  // quem já observa pode subir para "quer"
+  for (const i of mine) if (i.level === 1 && round - i.round >= 1 && form >= 0.7 && r(`q${i.slot}`) < 0.2 + (form - 0.7) * 1.5) { i.level = 2; say(i, false); }
+  if (mine.length >= 3 || form < 0.62) return;
+  const taken = (c: RacingCategory, slot: string) => mine.some((i) => i.cat === c && i.slot === slot) || (c === cat && slot === w.playerTeam);
+  const pick = (c: RacingCategory, from: number, to: number, salt: string) => {
+    const pool = byCar(c).slice(from, to).filter((s) => !taken(c, s));
+    return pool.length ? pool[Math.floor(r(salt) * pool.length)] : null;
+  };
+  const add = (c: RacingCategory, slot: string | null, level: 1 | 2 = 1) => {
+    if (!slot) return;
+    const i: Interest = { year: w.year, cat: c, slot, brand: brandAt(w, c, slot), level, round, why };
+    list.push(i); mine.push(i); say(i, true);
+  };
+  const upN = mine.filter((i) => i.cat === up).length;
+  if (up) {
+    const p = clamp(0.2 + (form - 0.62) * 1.5, 0, 0.6);
+    // garantia: top 3 a partir da 3ª etapa tem uma equipe de cima de olho
+    if ((pos <= 3 && round >= 2 && upN === 0) || r('up') < p) add(up, pick(up, form >= 0.8 ? 3 : 5, 11, `u${round}`));
+  }
+  // equipes melhores da própria categoria (carro acima do seu)
+  const better = carRank(w, cat, w.playerTeam) - 1;
+  if (better > 0 && r('same') < clamp(0.2 + (form - 0.62) * 1.5, 0, 0.5)) add(cat, pick(cat, 0, better, `s${round}`));
+}
+
+/**
+ * Uma vez por save (16/12): a diretoria antiga só somava corrida a corrida e não olhava a tabela do ano.
+ * Recalcula puxando para o que o ano mostra e dá ao jogador a rodada de olheiros que ele não teve.
+ */
+export function reanchorMarket(w: CareerWorld): boolean {
+  if (!hasMarket(w)) return false;
+  const m = market(w);
+  if (m.relV === 2) return false;
+  m.relV = 2;
+  for (const cat of CATS) {
+    const done = w.cats[cat].done;
+    if (!done) continue;
+    const table = seasonTable(w, cat);
+    const climbs = teamClimbs(w, seasonTable(w, w.playerCat));
+    for (const s of table) {
+      const r = m.rel[s.id]; if (!r) continue;
+      const tg = seasonTarget(w, cat, s.id, table, done, climbs);
+      if (tg) r.dir = Math.round(clamp(0.4 * r.dir + 0.6 * tg.v, 0, 100) * 10) / 10;
+    }
+    if (cat === w.playerCat && !w.free && done >= 2) scoutPlayer(w, cat, done - 1, table);
+  }
+  return true;
+}

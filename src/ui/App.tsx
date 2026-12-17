@@ -14,7 +14,7 @@ import { CareerHub } from './CareerHub';
 import { ROUNDS, backfillStars, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
 import { setRosterWorld } from '../career/roster';
 import { catTeam, setBrandMap } from '../career/catTeams';
-import { ensureMarket, hasMarket } from '../career/market';
+import { ensureMarket, hasMarket, reanchorMarket } from '../career/market';
 import { ensureFinance, trackSponsorList } from '../career/finance';
 import { setTrackSponsors } from '../game/brands';
 import { injuredFor, injuredRaceOrder } from '../career/setbacks';
@@ -170,6 +170,12 @@ export default function App() {
     const a = ensureMarket(w, champ?.points);
     const b = ensureFinance(w);
     if (a || b) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
+  }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
+  // diretoria pela tabela do ano + olheiros (16/12): saves antigos recalculam uma vez (depois do arquivo de etapas)
+  useEffect(() => {
+    if (!world || !world.resV || !hasMarket(world) || world.market?.relV === 2) return;
+    const w = structuredClone(world);
+    if (reanchorMarket(w)) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
   }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
   // arquivo de etapas (16/12): carreiras antigas recuperam as etapas do ano em curso que ainda existem, uma vez
   useEffect(() => {

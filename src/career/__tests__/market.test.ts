@@ -68,7 +68,7 @@ describe('sobe e desce por equipe', () => {
     expect(market(world).seasons[0].cats.F1.drivers).toHaveLength(22);
     expect(market(world).transfers.some((t) => t.kind === 'equipe-sobe')).toBe(true);
     // grid fechado
-    for (const c of CATS) expect(catDrivers(world, c).length).toBe(c === world.playerCat ? 21 : 22);
+    for (const c of CATS) expect(catDrivers(world, c).length).toBe(c === world.playerCat && !world.free ? 21 : 22);
   });
 
   it('propostas: a sua equipe pergunta se quer continuar (se renovou); aceitar a própria mantém a vaga e define salário', () => {
