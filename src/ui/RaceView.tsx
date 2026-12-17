@@ -51,6 +51,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
   const cams: CameraMode[] = ['onboard', 'tcam', 'chase', 'tv', 'cockpit'];
   const camRef = useRef(camera);
+  const settingsRef = useRef(settings); settingsRef.current = settings;
+  const onSettingsRef = useRef(onSettings); onSettingsRef.current = onSettings;
   camRef.current = camera;
   const bestRef = useRef(bestLap);
   const [touch] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
@@ -80,6 +82,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
         },
         onToggleCamera: () => setCamera(cams[(cams.indexOf(camRef.current) + 1) % cams.length]),
         onPause: () => setPaused((p) => !p),
+        onBrakeAssist: (on) => onSettingsRef.current({ ...settingsRef.current, brakeAssist: on }),
         // MENU no fim: o resultado é gravado igual (onFinish) e depois volta ao menu em vez de seguir
         onFinish: (r) => { onFinish(r); if (toMenu.current) onExit(); },
       });
@@ -100,6 +103,7 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
   }, []);
   useEffect(() => { raceRef.current?.setCameraMode(camera); }, [camera]);
   useEffect(() => { raceRef.current?.setPaused(paused); }, [paused]);
+  useEffect(() => { raceRef.current?.setBrakeAssist(settings.brakeAssist !== false); }, [settings.brakeAssist]);
   // trocou de aba/app: pausa (senão o motor fica gritando no fundo e o carro anda sozinho ao voltar)
   useEffect(() => { const v = () => { if (document.hidden && raceRef.current) setPaused(true); }; document.addEventListener('visibilitychange', v); return () => document.removeEventListener('visibilitychange', v); }, []);
   useEffect(() => { setHapticsEnabled(settings.vibration); }, [settings.vibration]);
@@ -259,7 +263,8 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
       )}
       {tel?.pit?.msg && !inIntro && <div className={`pit-msg${tel.pit.msg.startsWith('CONTROLE ATIVO') ? ' go' : tel.pit.msg.startsWith('PREPARE') ? ' warn' : ''}`}>{tel.pit.msg}{tel.pit.service !== null && <em>{tel.pit.service.toFixed(1)} s</em>}</div>}
       {(tel?.aero ?? 0) > 0.5 && !inIntro && <div className="aero-tag">MODO RETA · ASAS ABERTAS</div>}
-      {tel?.assist && !inIntro && <div className="assist-tag">AUXÍLIO DE FREIO</div>}
+      {tel?.assistToggle != null && !inIntro ? <div className={`assist-toggle ${tel.assistToggle ? 'on' : 'off'}`}>AUXÍLIO DE FRENAGEM {tel.assistToggle ? 'LIGADO' : 'DESLIGADO'} <small>tecla F</small></div>
+        : tel?.assist && !inIntro && <div className="assist-tag">AUXÍLIO DE FREIO</div>}
       {(tel?.slipstream ?? 0) > 0.15 && !inIntro && <div className="slip-tag" style={{ opacity: 0.5 + 0.5 * (tel?.slipstream ?? 0) }}>VÁCUO</div>}
       {tel?.radio && !inIntro && <div className="radio-msg"><Radio size={14} /><b>RÁDIO</b><span>{tel.radio}</span></div>}
       {flash && tel?.phase !== 'finished' && <div className={`flash ${flash.ok ? 'ok' : 'bad'}`}>{flash.text}</div>}

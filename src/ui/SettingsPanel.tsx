@@ -22,7 +22,7 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
           <button type="button" key={String(v)} className={settings.brakeArrows === v ? 'on' : ''} onClick={() => onChange({ ...settings, brakeArrows: v })}>{v ? 'LIGADAS' : 'DESLIGADAS'}</button>
         ))}
       </div>
-      <span className="lbl">Auxílio de frenagem</span>
+      <span className="lbl">Auxílio de frenagem (tecla F na corrida)</span>
       <div className="seg">
         {[true, false].map((v) => (
           <button type="button" key={String(v)} className={settings.brakeAssist === v ? 'on' : ''} onClick={() => onChange({ ...settings, brakeAssist: v })}>{v ? 'LIGADO' : 'DESLIGADO'}</button>
