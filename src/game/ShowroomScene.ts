@@ -118,7 +118,8 @@ export class ShowroomScene {
   }
 
   private ready(look: CarLook): boolean {
-    return !!(look.model ? carGlb('full', look.model) : evoGlb('full'));
+    const id = look.body ?? look.model;
+    return !!(id ? carGlb('full', id) : evoGlb('full'));
   }
 
   /** Carrega a carroceria da equipe (e o EVO-26 por baixo) e remonta o carro quando chegar.
@@ -134,7 +135,8 @@ export class ShowroomScene {
       return;
     }
     if (this.view === 'card' && this.pendingDir) this.car.group.visible = false;
-    const p = look.model ? loadTeamGlb(look.model, 'full') : loadEvoGlb('full');
+    const id = look.body ?? look.model;
+    const p = id ? loadTeamGlb(id, 'full') : loadEvoGlb('full');
     void p.then((g) => { if (g && !this.disposed && this.look === look) this.setLook(look); });
   }
 

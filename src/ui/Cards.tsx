@@ -14,6 +14,7 @@ import { catTeam } from '../career/catTeams';
 import { CATS, catStandings, liveCareer, type AwardKind, type CareerWorld } from '../career/world';
 import { loadChamp } from '../career/weekend';
 import { formatLap } from '../game/format';
+import { bodyFor } from '../game/carBody';
 import { Flag, photoUrl } from './media';
 import { Helmet } from './Flow';
 import { who } from './Results';
@@ -140,16 +141,16 @@ function TrophyView({ t, n, pilot, onBack }: { t: CircuitTrophy; n: number; pilo
 }
 
 /** Carro de perfil (3D) nas cores e patrocínios da equipe. */
-function CarProfile({ team, number }: { team: Team; number: number }) {
+function CarProfile({ team, number, body }: { team: Team; number: number; body?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let alive = true; let sc: ShowroomScene | null = null;
     void import('../game/ShowroomScene').then(({ ShowroomScene: S }) => {
       if (!alive || !ref.current) return;
-      sc = new S(ref.current, { color: team.color, accent: team.accent, number, sponsor: team.sponsor, model: team.id }, { view: 'card' });
+      sc = new S(ref.current, { color: team.color, accent: team.accent, number, sponsor: team.sponsor, model: team.id, body }, { view: 'card' });
     });
     return () => { alive = false; sc?.dispose(); };
-  }, [team, number]);
+  }, [team, number, body]);
   return <div className="tc-car3d" ref={ref} />;
 }
 
@@ -218,7 +219,7 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
         {hasFin(world) && dealsOfTeam(world, brandKeyAt(world, cat, slot)).length > 0 && (
           <div className="tc-sponsors" aria-label="Patrocinadores">{dealsOfTeam(world, brandKeyAt(world, cat, slot)).map((d) => { const sp = sponsorById(d.sp); return sp ? <span key={d.id} title={`${sp.name} · ${brlShort(d.perYear)} por ano`}><SponsorLogo sp={sp} size={34} /><small>{sp.name}</small></span> : null; })}</div>
         )}
-        <div className="tc-car"><CarProfile key={`${slot}:${year}`} team={t} number={y?.drivers[0] ? num(y.drivers[0].id) : 1} /><span className="tc-car-logo"><TeamLogo team={t} size={56} /></span></div>
+        <div className="tc-car"><CarProfile key={`${slot}:${year}`} team={t} number={y?.drivers[0] ? num(y.drivers[0].id) : 1} body={bodyFor(y?.cat ?? cat)} /><span className="tc-car-logo"><TeamLogo team={t} size={56} /></span></div>
       </section>
       {y && (
         <section className="tc-sec">

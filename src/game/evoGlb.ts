@@ -123,7 +123,7 @@ export function preloadEvo(models: string[] = [], full: string[] = models): Prom
 // desenho próprio de carroceria e flaps; rodas e cantos são os do EVO-26 (mesmas cotas).
 
 /** Equipes com carro próprio modelado. As demais (e o EVO-26) usam o evo26.glb. */
-export const TEAM_MODELS = new Set(['kestrel', 'vantor', 'ignis', 'aurum', 'nordlys', 'halcyon', 'solaris', 'atlas', 'cinder', 'korven']);
+export const TEAM_MODELS = new Set(['kestrel', 'vantor', 'ignis', 'aurum', 'nordlys', 'halcyon', 'solaris', 'atlas', 'cinder', 'korven', 'evo29']);
 
 let draco: DRACOLoader | null = null;
 const teamCache = new Map<string, EvoGlb>();
