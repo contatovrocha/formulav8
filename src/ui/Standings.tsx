@@ -19,11 +19,11 @@ import { TEAM_SWAP, hasMarket, latestNews, planTeamMoves, teamTable } from '../c
 import { NewsList, newsText } from './Market';
 
 export const CAT_COLOR: Record<RacingCategory, string> = { F4: '#7e8a97', F3: '#1756d6', F2: '#2aa8ff', F1: '#ff3a12' };
-/** Sobe e desce por EQUIPE (média dos 2 carros, os dois até o 11º). Setas nos pilotos = a equipe deles. */
+/** Sobe e desce por EQUIPE (média dos 2 carros: só a média decide). Setas nos pilotos = a equipe deles. */
 const RULE: Record<RacingCategory, string> = {
-  F4: `Sobem ${TEAM_SWAP.F4} equipes para a F3 (média dos 2 carros; só conta quem tem os dois pilotos até o 11º)`,
-  F3: `Sobem ${TEAM_SWAP.F3} equipes (os dois pilotos até o 11º) · descem as ${TEAM_SWAP.F4} piores médias`,
-  F2: `Sobe ${TEAM_SWAP.F2} equipe (os dois pilotos até o 11º) · descem as ${TEAM_SWAP.F3} piores médias`,
+  F4: `Sobem ${TEAM_SWAP.F4} equipes para a F3 (maiores médias dos 2 carros)`,
+  F3: `Sobem ${TEAM_SWAP.F3} equipes · descem as ${TEAM_SWAP.F4} piores médias`,
+  F2: `Sobe ${TEAM_SWAP.F2} equipe · descem as ${TEAM_SWAP.F3} piores médias`,
   F1: `Desce a ${TEAM_SWAP.F2} pior média de equipe para a F2`,
 };
 /** Zona de cada vaga de equipe agora ("se acabasse hoje"). */
@@ -47,15 +47,12 @@ export function TeamRows({ world, cat, playerPoints }: { world: CareerWorld; cat
   const zones = teamZones(world, cat, playerPoints);
   return (
     <ol className="gb-list">
-      {(() => { const all = teamTable(world, cat, pp); return cat === 'F1' ? all : [...all.filter((t) => t.ok), ...all.filter((t) => !t.ok)]; })().map((t, i) => {
+      {teamTable(world, cat, pp).map((t, i) => {
         const tm = catTeam(cat, t.slot);
         const z = zones[t.slot];
-        const tbl = catStandings(world, cat, pp);
-        const out = t.drivers.map((id) => ({ id, p: tbl.findIndex((s) => s.id === id) + 1 })).filter((x) => x.p > Math.ceil(tbl.length / 2));
-        const why = t.ok || cat === 'F1' ? '' : t.drivers.length < 2 ? ' · NÃO SOBE: equipe sem 2 pilotos' : ` · NÃO SOBE: ${out.map((x) => `${x.id === 'player' ? 'você' : t.drivers.includes('player') ? 'seu companheiro' : 'um piloto'} em P${x.p}`).join(' e ')} (os 2 precisam estar no top ${Math.ceil(tbl.length / 2)})`;
         return (
           <TeamGridRow key={t.slot} pos={i + 1} team={tm} big={i < 3} zone={z ?? null} me={cat === world.playerCat && t.slot === world.playerTeam} onClick={() => open?.({ k: 'team', cat, slot: t.slot })}
-            sub={`soma ${t.sum} · ${t.podiums} ${t.podiums === 1 ? 'pódio' : 'pódios'}${why}`} value={String(t.avg).replace('.', ',')} unit="MÉDIA" />
+            sub={`soma ${t.sum} · ${t.podiums} ${t.podiums === 1 ? 'pódio' : 'pódios'}`} value={String(t.avg).replace('.', ',')} unit="MÉDIA" />
         );
       })}
     </ol>

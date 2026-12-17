@@ -1086,7 +1086,7 @@ export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, numbe
     }
   }
 
-  // sobe e desce por EQUIPE (market.ts): média dos 2 carros, os dois até o 11º, desempates
+  // sobe e desce por EQUIPE (market.ts): média dos 2 carros (só a média decide), desempates
   const mk = hasMarket(w);
   if (mk) newBatch(w); // notícias do fim de ano num lote só
   const before = snapshot(w);

@@ -37,7 +37,7 @@ describe('mercado: diretoria, torcida, renovação', () => {
 });
 
 describe('sobe e desce por equipe', () => {
-  it('3 da F4, 2 da F3, 1 da F2; os dois carros precisam estar no top 11', () => {
+  it('3 da F4, 2 da F3, 1 da F2; sobem as maiores médias (só a média decide)', () => {
     let w = fresh(13);
     for (let k = 1; k <= 6; k++) w = advanceOthers(w, k).world;
     const moves = planTeamMoves(w);
@@ -45,10 +45,7 @@ describe('sobe e desce por equipe', () => {
     expect(moves.filter((m) => m.lo === 'F3')).toHaveLength(2);
     expect(moves.filter((m) => m.lo === 'F2')).toHaveLength(1);
     const t = teamTable(w, 'F3');
-    for (const m of moves.filter((x) => x.lo === 'F3' && !x.filled)) expect(t.find((r) => r.slot === m.up)!.ok).toBe(true);
-    // a melhor média que não tem os dois no top 11 não sobe (se houver equipes aptas suficientes)
-    const okCount = t.filter((r) => r.ok).length;
-    if (okCount >= 2) expect(moves.filter((x) => x.lo === 'F3').every((x) => !x.filled)).toBe(true);
+    expect(moves.filter((x) => x.lo === 'F3').map((x) => x.up)).toEqual(t.slice(0, 2).map((r) => r.slot));
   });
 
   it('fim do ano: a marca sobe com nome e carro fraco, a que cai leva carro forte; temporada guardada', () => {

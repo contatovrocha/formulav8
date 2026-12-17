@@ -8,7 +8,7 @@
  * - Renovação no fim do ano: confiança = 70% diretoria + 30% torcida (+10 se ídolo).
  *   ≥ 60 renova · 50–59 renova se não achar alguém melhor · < 50 ou torcida < 25 não renova.
  *   Vale para todos, o jogador inclusive (imparcial).
- * - Sobe e desce por EQUIPE: média dos 2 carros (pontos ÷ 2) com os dois até o 11º lugar.
+ * - Sobe e desce por EQUIPE: média dos 2 carros (pontos ÷ 2). Só a média decide (Victor, 17/12: sem exigir os dois no top 11).
  *   F4→F3 3 equipes, F3→F2 2, F2→F1 1; descem as piores médias na mesma quantidade.
  *   Desempate: média · soma · prêmios individuais do ano · pit stop médio · vitórias · pódios.
  * - Notícias: destaques a cada corrida (estilo rodada de campeonato) e no fim do ano.
@@ -453,7 +453,7 @@ export function teamTable(w: CareerWorld, cat: RacingCategory, playerPoints?: Re
 
 export interface TeamMove { lo: RacingCategory; hi: RacingCategory; up: string; down: string; upName: string; downName: string; filled?: boolean }
 /**
- * Quem sobe e quem desce: em cada passagem, as melhores médias com os dois carros no top 11 sobem; se
+ * Quem sobe e quem desce: em cada passagem, as melhores médias sobem (17/12: sem a regra do top 11); antes, se
  * não houver equipes aptas suficientes, a vaga vai para a próxima melhor média. Descem as piores médias.
  */
 export function planTeamMoves(w: CareerWorld, playerPoints?: Record<string, number>, awards: { id?: string; cat: RacingCategory }[] = []): TeamMove[] {
@@ -463,9 +463,9 @@ export function planTeamMoves(w: CareerWorld, playerPoints?: Record<string, numb
     const n = TEAM_SWAP[lo as 'F4' | 'F3' | 'F2'];
     const lt = teamTable(w, lo, lo === w.playerCat ? playerPoints : undefined, awards);
     const ht = teamTable(w, hi, hi === w.playerCat ? playerPoints : undefined, awards);
-    const ups = [...lt.filter((t) => t.ok), ...lt.filter((t) => !t.ok)].slice(0, n);
+    const ups = lt.slice(0, n); // só a média decide (17/12)
     const downs = ht.slice(-n).reverse();
-    ups.forEach((u, i) => out.push({ lo, hi, up: u.slot, down: downs[i].slot, upName: u.name, downName: downs[i].name, filled: !u.ok }));
+    ups.forEach((u, i) => out.push({ lo, hi, up: u.slot, down: downs[i].slot, upName: u.name, downName: downs[i].name, filled: false }));
   }
   return out;
 }
