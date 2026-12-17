@@ -21,6 +21,9 @@ import { injuredFor, injuredRaceOrder } from '../career/setbacks';
 import { simulateRace, isFree, makeFree, rng, backfillResults } from '../career/world';
 import { acceptMidOffer, advanceFree, declineOffer, freeSeasonOver, syncFreeAfterRace } from '../career/free';
 import { MidOfferModal } from './FreeAgent';
+import { setNoticeGate, showNotices } from './Notices';
+import { pushNotices, raceNotices } from '../career/notices';
+import { DEMO_NOTICES } from './noticesDemo';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
@@ -143,6 +146,7 @@ export default function App() {
       setStep('tables');
       return;
     }
+    if (pv === 'avisos') { showNotices(DEMO_NOTICES); return; }
     if (pv === 'pneu') { setKind('race'); setStep('tyre'); return; }
     if (pv === 'acerto') { setStep('setup'); return; }
     if (pv !== 'classificacao' && pv !== 'corrida') return;
@@ -154,6 +158,9 @@ export default function App() {
     setResult({ kind: pv === 'corrida' ? 'race' : 'quali', rows });
     setStep('results');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // avisos de conquistas: abrem só nas telas calmas (classificações, carreira, fim de temporada, menu), nunca com janela aberta
+  const midOfferOpen = step === 'tables' && !!world?.free?.offer && !offerSeen;
+  useEffect(() => { setNoticeGate((step === 'tables' || step === 'career' || step === 'season' || step === 'menu') && !modal && !info && !midOfferOpen); }, [step, modal, info, midOfferOpen]);
   const updateSettings = (s: Settings) => { setSettings(s); saveSettings(s); };
   const setTeam = (t: string) => { setTeamState(t); saveTeam(t); };
   const setSetup = (s: typeof setup) => { setSetupState(s); saveSetup(s); };
@@ -297,6 +304,11 @@ export default function App() {
         if (!rec.world.free && rec.world.playerTeam !== world.playerTeam) { next.team = rec.world.playerTeam; setChamp(next); saveChamp(next); setTeam(rec.world.playerTeam); }
         setWorld(adv.world);
         setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: raceGrid, fastest: fastestId }] });
+        // avisos do que mudou (aparecem depois de CLASSIFICAÇÕES e de novo ao recarregar, até serem vistos)
+        try {
+          pushNotices(raceNotices({ before: world, after: adv.world, cat: world.playerCat, round: base.round, race: { order, grid: raceGrid, fastest: fastestId },
+            best: Object.fromEntries(r.rows.map((x) => [x.id, x.best])), ptsBefore: base.points, ptsAfter: next.points, prize: rec.prize }));
+        } catch (e) { console.warn('avisos', e); }
       }
     }
     setStep('results');
@@ -316,6 +328,10 @@ export default function App() {
     setChamp(next); saveChamp(next);
     setWorld(adv.world);
     setFresh({ ...adv.fresh, [world.playerCat]: [{ round: base.round, order, grid: g, fastest: null }] });
+    try {
+      pushNotices(raceNotices({ before: world, after: adv.world, cat: world.playerCat, round: base.round, race: { order, grid: g, fastest: null },
+        ptsBefore: base.points, ptsAfter: next.points, prize: rec.prize, injured: true }));
+    } catch (e) { console.warn('avisos', e); }
     setMode('champ'); setStep('tables');
   }
 
