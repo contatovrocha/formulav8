@@ -27,7 +27,7 @@ import { DEMO_NOTICES } from './noticesDemo';
 import { PhotoPick } from './PhotoPick';
 import { CareerTables, SeasonSummary } from './Standings';
 import { TEAMS, DIFFICULTY_OFFSET, botPace, codeOf, rivalsFor, teamById } from '../career/teams';
-import { needsRedoFirstRace, redoFirstRace } from '../career/fixes';
+import { needsRedoFirstRace, redoFirstRace, retroLegend } from '../career/fixes';
 import { applyRace, keepStorage, loadChamp, loadSetup, loadTeam, saveChamp, saveSetup, saveTeam, type Championship } from '../career/weekend';
 import { SettingsPanel } from './SettingsPanel';
 import { cloudEnabled, signInGoogle, signOut, watchCloud, type CloudUser } from '../career/cloud';
@@ -192,6 +192,22 @@ export default function App() {
     if (!world || !world.resV || !hasMarket(world) || world.market?.relV === 2) return;
     const w = structuredClone(world);
     if (reanchorMarket(w)) { if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w); }
+  }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Prêmio Lendário retroativo (17/12): temporadas fechadas antes do prêmio existir, conferidas uma vez
+  useEffect(() => {
+    if (!world || !hasMarket(world) || world.market?.legendR) return;
+    const w = structuredClone(world);
+    const res = retroLegend(w);
+    if (!res) return;
+    for (const r of res) pushNotices([{
+      id: `retro-lenda-${r.year}-${r.cat}`, kind: 'award', tag: `Temporada ${r.year} · ${r.cat}`,
+      title: r.won ? 'Prêmio Lendário' : 'Prêmio Lendário: conferido',
+      text: r.won
+        ? `Você levou a ${r.team} praticamente sozinho: ${r.pts} de ${r.teamPts} pontos (${Math.round(r.share * 100)}%), P${r.pos}. O prêmio foi entregue agora, com o dinheiro e os pontos de carreira.`
+        : `${r.pts} de ${r.teamPts} pontos da ${r.team} (${Math.round(r.share * 100)}%), P${r.pos}. Não bateu os critérios do prêmio.`,
+      big: r.won ? 'LENDÁRIO' : `${Math.round(r.share * 100)}%`, img: r.won ? './media/trofeus/lenda.webp' : undefined, celebrate: r.won || undefined,
+    }]);
+    if (new URLSearchParams(location.search).get('previa')) setWorldState(w); else setWorld(w);
   }, [world]); // eslint-disable-line react-hooks/exhaustive-deps
   // arquivo de etapas (16/12): carreiras antigas recuperam as etapas do ano em curso que ainda existem, uma vez
   useEffect(() => {
