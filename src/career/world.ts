@@ -715,7 +715,7 @@ export function starScores(w: CareerWorld, cat: RacingCategory, race: { order: S
   };
   const expRank = new Map([...race.order].map((o) => o.id).sort((a, b) => strength(b) - strength(a)).map((id, i) => [id, i + 1]));
   const sc = scoreRace(race.order, race.grid ?? null, race.fastest ?? null);
-  const out: { id: string; score: number; note: string }[] = [];
+  const out: { id: string; score: number; note: string; feat?: boolean }[] = [];
   race.order.forEach((o, i) => {
     if (!o.finished) return;
     const pos = i + 1;
@@ -730,9 +730,33 @@ export function starScores(w: CareerWorld, cat: RacingCategory, race: { order: S
     if (gained) bits.push(`+${gained} ${gained === 1 ? 'posição' : 'posições'}`);
     if (over > 0) bits.push(`${over} acima do carro`);
     if (race.fastest === o.id) bits.push('volta mais rápida');
-    out.push({ id: o.id, score, note: bits.join(' · ') });
+    const feat = starFeat(pos, g >= 0 ? g + 1 : null);
+    if (feat) bits.push(feat);
+    if (g === 0 && pos === 1) bits.push('ponta a ponta');
+    out.push({ id: o.id, score, note: bits.join(' · '), feat: !!feat || undefined });
   });
-  return out.sort((a, b) => b.score - a.score);
+  out.sort((a, b) => b.score - a.score);
+  // Regra do ponta a ponta: quem larga na pole e vence é o Piloto Estrela, a não ser que alguém tenha
+  // feito um feito histórico (ver starFeat); aí o melhor feito histórico fica com a estrela.
+  const win = race.order[0];
+  if (race.grid && win?.finished && race.grid[0] === win.id) {
+    const best = out.find((x) => x.feat) ?? out.find((x) => x.id === win.id);
+    if (best) { out.splice(out.indexOf(best), 1); out.unshift(best); }
+  }
+  return out.map(({ feat: _f, ...x }) => x);
+}
+
+/**
+ * Feito histórico numa corrida (o que tira a estrela de quem venceu de ponta a ponta):
+ * ganhar 15 ou mais posições da largada à chegada, ou subir ao pódio largando da metade de trás do grid (P12 ou pior).
+ */
+export const FEAT_GAIN = 15;
+export const FEAT_PODIUM_FROM = 12;
+export function starFeat(pos: number, grid: number | null): string | null {
+  if (!grid || pos === 1 && grid === 1) return null;
+  if (grid - pos >= FEAT_GAIN) return `feito histórico: +${grid - pos} posições`;
+  if (pos <= 3 && grid >= FEAT_PODIUM_FROM) return `feito histórico: pódio largando de P${grid}`;
+  return null;
 }
 
 const whereOf = (cat: RacingCategory, round: number) => calendarFor(ROUNDS[cat])[round]?.short ?? `Etapa ${round + 1}`;
