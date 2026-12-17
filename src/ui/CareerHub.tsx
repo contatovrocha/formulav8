@@ -21,7 +21,9 @@ import { CAT_COLOR, Row, StarsCard, TeamRows } from './Standings';
 import { ArchivedSeason, MarketPanel, NewsList, OffersBoard, YouMarket } from './Market';
 import { hasMarket, latestNews, market } from '../career/market';
 import { fin, hasFin } from '../career/finance';
+import { asksOf } from '../career/asks';
 import { SponsorPanel } from './Sponsor';
+import { AskPanel } from './Asks';
 import { FreeAgentPanel } from './FreeAgent';
 import { RoundModal, RoundsList, roundOf } from './Rounds';
 
@@ -37,7 +39,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   const seasonDone = !free && round >= season.length; // todas as etapas corridas: o botão abre o fim de ano
   const freeDone = world.cats[world.playerCat].done;
   const freeOver = free && freeDone >= ROUNDS[world.playerCat];
-  const spN = hasFin(world) ? fin(world).offers.length : 0;
+  const spN = hasFin(world) ? fin(world).offers.length + asksOf(world).filter((a) => a.status === 'contraproposta').length : 0;
   const offersOpen = canSign && (world.offers?.length ?? 0) > 0;
   const must = hasMarket(world) && !!market(world).mustChoose && offersOpen;
   const [tab, setTab] = useState<Tab>(offersOpen ? 'propostas' : 'eu');
@@ -144,9 +146,9 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
         );
       })()}
 
-      {tab === 'propostas' && <OffersBoard world={world} canSign={canSign} onAccept={onAccept} driver={driver} playerTeam={playerTeam} />}
+      {tab === 'propostas' && <div className="sp-wrap"><AskPanel world={world} onWorld={onWorld} compact /><OffersBoard world={world} canSign={canSign} onAccept={onAccept} driver={driver} playerTeam={playerTeam} /></div>}
 
-      {tab === 'patrocinio' && <SponsorPanel world={world} onWorld={onWorld} />}
+      {tab === 'patrocinio' && <div className="sp-wrap"><AskPanel world={world} onWorld={onWorld} /><SponsorPanel world={world} onWorld={onWorld} /></div>}
       {tab === 'mercado' && <MarketPanel world={world} playerPoints={playerPoints} driver={driver} playerTeam={playerTeam} />}
 
       {tab === 'temporada' && (

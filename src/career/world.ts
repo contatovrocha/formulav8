@@ -20,6 +20,7 @@ import { markChanged } from './cloud';
 import { catTeam } from './catTeams';
 import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
+import { askIncome, payTeamAsks, resolveAsks } from './asks';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { afterPlayerRace, rookieArrives } from './setbacks';
 import { SPONSOR_DB, TIER_CATS } from './sponsors';
@@ -346,6 +347,12 @@ export function recordPlayerRace(w0: CareerWorld, order: SimRace['order'], grid:
   const salary = hasMarket(w) ? market(w).salary ?? 0 : 0;
   const sp = playerSponsorIncome(w, i === 0 && !!order[0]?.finished);
   const base = i >= 0 ? racePrize(w.playerCat, i + 1, order[i].finished) : 0;
+  // pedidos de patrocínio do piloto (asks.ts): pagam esta etapa e os que esperavam esta corrida recebem resposta
+  const rd = w.cats[w.playerCat].done;
+  const ak = injured ? { me: 0, team: 0, commission: 0 } : askIncome(w, rd);
+  if (!injured) payTeamAsks(w, rd);
+  resolveAsks(w, rd, injured || i < 0 ? 0 : i + 1, !injured && i >= 0 && !!order[i]?.finished);
+  sp.personal += ak.me; sp.team += ak.commission;
   // lesionado: só o salário (o reserva corre; patrocínio e prêmio não vêm)
   const prize = injured ? salary : base + salary + sp.personal + sp.team + sp.bonus;
   if (hasFin(w)) {

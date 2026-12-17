@@ -17,6 +17,7 @@ import { CATS, ROUNDS, catDrivers, catStandings, type CareerWorld, type SimRace 
 import { FAN_DRIVER, FAN_TEAM, brandAt, carRank, driverFans, hasMarket, market, nameOf, prestige, pushNews, teamFans, teamTable, VOCE } from './market';
 import { SPONSOR_DB, TIER_CATS, TIER_DEALS, sponsorById, type Sponsor } from './sponsors';
 import { rawTeam } from './catTeams';
+import { exclusiveAt } from './asks';
 
 // ------------------------------------------------------------------------------------------- tipos
 export interface Deal {
@@ -133,11 +134,11 @@ function driverPerfNow(w: CareerWorld, cat: RacingCategory): Record<string, numb
   return out;
 }
 /** Equipe: fãs 40% + desempenho 40% + prestígio 20%. */
-function teamAttr(w: CareerWorld, cat: RacingCategory, slot: string, perf: number): number {
+export function teamAttr(w: CareerWorld, cat: RacingCategory, slot: string, perf: number): number {
   return 0.4 * logN(teamFans(w, cat, slot), FAN_TEAM[cat]) + 0.4 * perf + 0.2 * (prestige(w, cat, slot) - 1) / 4;
 }
 /** Piloto: fãs 40% + desempenho 40% + projeção (jovem e no topo: vai subir) 20%. */
-function driverAttr(w: CareerWorld, cat: RacingCategory, id: string, perf: number): { a: number; proj: number } {
+export function driverAttr(w: CareerWorld, cat: RacingCategory, id: string, perf: number): { a: number; proj: number } {
   const age = id === 'player' ? 20 : w.drivers.find((d) => d.id === id)?.age ?? 25;
   const proj = clamp((perf - 0.6) * 2.5, 0, 1) * (age <= 22 ? 1 : age <= 26 ? 0.7 : 0.35) * (cat === 'F1' ? 0.5 : 1);
   return { a: 0.4 * logN(driverFans(w, id), FAN_DRIVER[cat]) + 0.4 * perf + 0.2 * proj, proj };
@@ -431,6 +432,8 @@ export function trackSponsorList(w: CareerWorld): Sponsor[] {
   const keys = new Set(slotsOf(w, cat).map((s) => brandAt(w, cat, s)));
   const ds = activeDeals(fin(w), w.year).filter((d) => (d.kind === 'team' && keys.has(d.key)) || d.key === 'player').sort((a, b) => (b.key === 'player' ? 1e12 : b.perYear) - (a.key === 'player' ? 1e12 : a.perYear));
   const out: Sponsor[] = [];
+  const ex = exclusiveAt(w, w.cats[cat].done);
+  if (ex) out.push(ex);
   for (const d of ds) { const sp = sponsorById(d.sp); if (sp && !out.includes(sp)) out.push(sp); if (out.length >= 8) break; }
   return out;
 }
