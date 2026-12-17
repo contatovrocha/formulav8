@@ -101,5 +101,8 @@ describe('Piloto Estrela: corrida perfeita', () => {
     expect(r.rec!.player.awards.filter((a) => a.kind === 'estrela').length).toBe(1);
     expect((r.rec![ids[16]]?.awards ?? []).some((a) => a.kind === 'estrela')).toBe(false);
     expect(restarPlayerRaces(r, null).stars!.length).toBe(1);
+    // etapa contada só no campeonato (mundo ainda com done 0) e save já marcado pela versão anterior
+    const old2 = structuredClone(old); old2.cats.F4.done = 0; old2.starsR = 1;
+    expect(starOf(restarPlayerRaces(old2, { round: 1, points: {}, races: [{ round: 0, order, grid, fastest: 'player' }] }), 'F4', 0)!.id).toBe('player');
   });
 });
