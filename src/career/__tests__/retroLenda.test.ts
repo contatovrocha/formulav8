@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error tipos do Node não estão no tsconfig do app
 import { existsSync, readFileSync } from 'node:fs';
 import { retroLegend } from '../fixes';
 import { createWorld, closeSeason, catStandings, type CareerWorld } from '../world';
