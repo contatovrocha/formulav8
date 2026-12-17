@@ -24,6 +24,10 @@ export const countryOf = (nationality?: string) => NAT_CODE[(nationality ?? 'Bra
 
 export const flagUrl = (code: string) => `./flags/${code}.svg`;
 export const photoUrl = (id: string) => `./media/pilotos/${id}.webp`;
+/** Foto do dono do jogo (Victor Rocha), recorte 600×800 como a dos outros pilotos. */
+export const OWNER_PHOTO = './media/pilotos/victor-rocha.webp';
+/** Sua foto: a enviada no perfil ou, sem ela, a do Victor (piloto do jogo). */
+export const myPhoto = (driver?: { photo?: string } | null): string => driver?.photo || OWNER_PHOTO;
 export const circuitPhoto = (layout: LayoutId) => `./media/circuitos/${layout}.webp`;
 
 export function Flag({ code, className = '' }: { code: string; className?: string }) {

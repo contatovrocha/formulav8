@@ -16,7 +16,7 @@ import {
 import { useOpenCard } from './Cards';
 import { sponsorById } from '../career/sponsors';
 import { personOf } from '../career/roster';
-import { photoUrl } from './media';
+import { myPhoto, photoUrl } from './media';
 import { who } from './Results';
 import { CAT_COLOR, Row } from './Standings';
 import { Slash } from './Slash';
@@ -137,7 +137,7 @@ const NEWS_ICON: Partial<Record<NewsItem['kind'], typeof Newspaper>> = { torcida
 /** Foto de quem é notícia: a sua (perfil) ou a do piloto; sem foto, nada. */
 function newsPhoto(id: string | undefined, driver: DriverProfile | null): string | null {
   if (!id) return null;
-  if (id === 'player') return driver?.photo ?? null;
+  if (id === 'player') return myPhoto(driver);
   return personOf(id).photo ? photoUrl(id) : null;
 }
 export const newsText = (t: string, driver: DriverProfile | null) => t.split(VOCE).join(driver?.name ?? 'Você');
