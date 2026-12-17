@@ -118,6 +118,10 @@ export interface TowerRow {
   best: number | null;
   out: boolean;         // sem volta cronometrada ainda
   finished: boolean;
+  /** corrida: pneu no carro, paradas feitas e se está no pit lane agora */
+  tyre?: Compound;
+  stops?: number;
+  inPit?: boolean;
 }
 
 export interface SessionResult {
@@ -1721,6 +1725,7 @@ export class RaceScene {
     const planned = b.plan.length > 0 && Math.abs(b.plan[0].lap - lapNow) <= 1;
     const to: Compound = planned ? b.plan[0].to : this.wet ? 'inter' : left <= 1 ? 'soft' : left <= 2 ? 'mid' : 'hard';
     b.pitTo = to;
+    this.say(`rivalbox-${b.code}-${b.stops}`, `${b.code} entrou no box, vai colocar ${compoundLabel(to)}.`, false);
     ai.pit = { box: boxS(b.team), service: 0, served: false, stopped: false };
   }
 
@@ -2352,10 +2357,15 @@ export class RaceScene {
       }));
     }
     const order = this.field.order();
-    return order.map((c) => ({
-      id: c.id, code: codeOf(c.id), color: colorOf(c.id), isPlayer: c.isPlayer, best: c.bestLap,
-      gap: this.field.gapToLeader(c, order[0]), out: false, finished: c.finishTime !== null,
-    }));
+    return order.map((c) => {
+      const b = c.isPlayer ? null : this.bots.find((x) => x.car === c);
+      return {
+        id: c.id, code: codeOf(c.id), color: colorOf(c.id), isPlayer: c.isPlayer, best: c.bestLap,
+        gap: this.field.gapToLeader(c, order[0]), out: false, finished: c.finishTime !== null,
+        tyre: c.isPlayer ? this.tyres.compound : b?.compound, stops: c.isPlayer ? this.pitStops : b?.stops ?? 0,
+        inPit: c.isPlayer ? !!this.pitPilot?.pit : !!b?.ai?.pit,
+      };
+    });
   }
 
   /** Arfagem (squat na largada, mergulho na freada), rolagem nas curvas e temperatura dos freios. */

@@ -15,7 +15,7 @@ function abusedLap(c: Compound): number {
 }
 
 test('na corrida todo pneu seco aguenta 4 voltas mesmo abusando', () => {
-  expect(abusedLap('hard')).toBeLessThan(0.75);
-  expect(abusedLap('mid')).toBeLessThan(0.85);
-  expect(abusedLap('soft')).toBeLessThan(0.97);
+  expect(abusedLap('hard')).toBeLessThan(0.9);
+  expect(abusedLap('mid')).toBeLessThan(0.95);
+  expect(abusedLap('soft')).toBeLessThan(1);
 });

@@ -8,6 +8,7 @@ import { formatLap, formatSector } from '../game/format';
 import { touchInput } from '../game/InputController';
 
 const TYRE_NAMES: Record<string, string> = { soft: 'MACIO', mid: 'MÉDIO', hard: 'DURO', inter: 'INTER', wet: 'CHUVA' };
+const TYRE_LETTER: Record<string, string> = { soft: 'S', mid: 'M', hard: 'H', inter: 'I', wet: 'W' };
 import { recordLap } from '../career/localSave';
 import type { Settings } from '../settings';
 import { setHapticsEnabled } from '../game/haptics';
@@ -162,9 +163,9 @@ export function RaceView({ session, look, bestLap, onBest, onExit, onFinish, onR
                 <ol>
                   {tel.tower.map((r, i) => (
                     <li key={r.id} className={r.isPlayer ? 'me' : ''}>
-                      <span className="pos">{i + 1}</span><i style={{ background: r.color }} /><span className="code">{r.code}</span>
+                      <span className="pos">{i + 1}</span><i style={{ background: r.color }} /><span className="code">{r.code}{kind === 'race' && r.tyre && <b className={`tw-tyre ${r.tyre}`} title={`${r.stops ?? 0} parada(s)`}>{TYRE_LETTER[r.tyre]}{(r.stops ?? 0) > 0 && <sup>{r.stops}</sup>}</b>}</span>
                       <span className="gap">{kind === 'race'
-                        ? (i === 0 ? (r.finished ? '🏁' : 'LÍDER') : r.gap === null ? '' : `+${r.gap.toFixed(1)}`)
+                        ? (r.inPit ? <em className="tw-box">BOX</em> : i === 0 ? (r.finished ? '🏁' : 'LÍDER') : r.gap === null ? '' : `+${r.gap.toFixed(1)}`)
                         : (r.out ? 'OUT LAP' : i === 0 ? formatLap(r.best) : `+${(r.gap ?? 0).toFixed(3)}`)}</span>
                     </li>
                   ))}

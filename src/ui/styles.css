@@ -907,3 +907,8 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 
 .st-scoring{margin:-4px 0 8px;font-size:11.5px;color:#c9ced6}
 .st-scoring summary{cursor:pointer;font-weight:700;letter-spacing:.08em;color:var(--cc,#ff3a12);font-size:11px}
 .st-scoring ul{margin:6px 0 0;padding-left:16px;display:grid;gap:3px;line-height:1.35}
+/* torre: pneu de cada carro (cor do composto), paradas e BOX */
+.tower .tw-tyre{display:inline-block;margin-left:5px;min-width:13px;height:13px;line-height:13px;border-radius:50%;border:2px solid currentColor;font-size:8px;text-align:center;font-weight:800;vertical-align:middle}
+.tower .tw-tyre.soft{color:#ff2a2a}.tower .tw-tyre.mid{color:#ffd400}.tower .tw-tyre.hard{color:#f4f4f2}.tower .tw-tyre.inter{color:#1fbf6b}.tower .tw-tyre.wet{color:#2a7de1}
+.tower .tw-tyre sup{font-size:7px;margin-left:1px;color:#cfd3d8}
+.tower .tw-box{font-style:normal;font-weight:800;color:#111;background:#ffd400;padding:0 4px;border-radius:2px}

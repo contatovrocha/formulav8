@@ -39,9 +39,9 @@ export interface CompoundSpec {
 }
 
 export const COMPOUNDS: Record<Compound, CompoundSpec> = {
-  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.2, graining: 1.4, blister: 1.3, start: 80 },
-  mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.0, graining: 1.0, blister: 1.0, start: 80 },
-  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 0.85, graining: 0.8, blister: 0.7, start: 80 },
+  soft:  { label: 'MACIO', color: '#e8222a', grip: 1.04, wetGrip: 0.8, window: 100, halfWidth: 40, heat: 0.98, wear: 1.25, graining: 1.4, blister: 1.3, start: 80 },
+  mid:   { label: 'MÉDIO', color: '#f3c613', grip: 1.0, wetGrip: 0.8, window: 104, halfWidth: 42, heat: 1.0, wear: 1.12, graining: 1.0, blister: 1.0, start: 80 },
+  hard:  { label: 'DURO', color: '#f2f2ee', grip: 0.965, wetGrip: 0.78, window: 110, halfWidth: 48, heat: 0.95, wear: 1.05, graining: 0.8, blister: 0.7, start: 80 },
   inter: { label: 'INTER', color: '#1fae55', grip: 0.9, wetGrip: 1.1, window: 78, halfWidth: 32, heat: 1.3, wear: 1.0, graining: 0.6, blister: 1.8, start: 60 },
   wet:   { label: 'CHUVA', color: '#1f6fe0', grip: 0.84, wetGrip: 1.06, window: 62, halfWidth: 30, heat: 1.45, wear: 1.05, graining: 0.4, blister: 2.4, start: 50 },
 };
@@ -117,10 +117,13 @@ export const HEAT_GAIN = 0.66;
 export const HEAT_SHARE = 0.6;
 
 export function wearGrip(wear: number): number {
+  // vida = 1 − desgaste. Até 50% de vida perde no máximo 6% (dura as 4 voltas); de 50% a 30% cai até
+  // −18%; abaixo de 30% é o fim do pneu: até −42%, o carro escorrega de traseira ("samba"). Quem não
+  // para sente isso na 5ª volta (pedido do Victor, 17/12).
   const life = 1 - Math.min(1, Math.max(0, wear));
-  if (life >= 0.4) return 1 - 0.06 * (1 - life) / 0.6;
-  if (life >= 0.15) return 0.94 - 0.08 * (0.4 - life) / 0.25;
-  return 0.86 - 0.2 * (0.15 - life) / 0.15; // pneu acabado: o carro "samba" (−34%)
+  if (life >= 0.5) return 1 - 0.06 * (1 - life) / 0.5;
+  if (life >= 0.3) return 0.94 - 0.12 * (0.5 - life) / 0.2;
+  return 0.82 - 0.24 * Math.min(1, (0.3 - life) / 0.3);
 }
 
 export class TyreSet {

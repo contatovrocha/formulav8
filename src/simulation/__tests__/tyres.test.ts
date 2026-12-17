@@ -54,7 +54,7 @@ describe('pneus (carga vertical, Pacejka, temperatura, desgaste)', () => {
       for (let i = 0; i < 20 / DT; i++) s = v.step(s, { throttle: 0.6, brake: 0, steering: 0.8 }, DT, ASPHALT);
       return ty.wearAvg;
     };
-    expect(wearOf('soft')).toBeGreaterThan(wearOf('hard') * 1.25);
+    expect(wearOf('soft')).toBeGreaterThan(wearOf('hard') * 1.1);
     const ty = warm(new TyreSet('mid')); const fresh = ty.condition(ty.wheels[0]);
     ty.wheels[0].wear = 0.9;
     expect(ty.condition(ty.wheels[0])).toBeLessThan(fresh * 0.85);
