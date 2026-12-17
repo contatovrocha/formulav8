@@ -34,6 +34,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   onContinue?: () => void; onAcceptMid?: () => void; onDeclineMid?: () => void;
 }) {
   const free = !!world.free;
+  const seasonDone = !free && round >= season.length; // todas as etapas corridas: o botão abre o fim de ano
   const freeDone = world.cats[world.playerCat].done;
   const freeOver = free && freeDone >= ROUNDS[world.playerCat];
   const spN = hasFin(world) ? fin(world).offers.length : 0;
@@ -68,7 +69,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
   return (
     <CardsProvider world={world} driver={driver} playerTeam={playerTeam}>
     <Shell title="CARREIRA" onBack={onBack} className="standings hub"
-      action={<>{free && onContinue ? <button className="btn-red btn-next" onClick={onContinue}>{freeOver ? 'FIM DA TEMPORADA' : 'CONTINUAR'}</button> : <button className="btn-red btn-next" onClick={play}>CORRER</button>}<button className="btn-ghost" onClick={onBack}>MENU</button></>}>
+      action={<>{free && onContinue ? <button className="btn-red btn-next" onClick={onContinue}>{freeOver ? 'FIM DA TEMPORADA' : 'CONTINUAR'}</button> : <button className="btn-red btn-next" onClick={play}>{seasonDone ? 'INICIAR NOVA TEMPORADA' : 'CORRER'}</button>}<button className="btn-ghost" onClick={onBack}>MENU</button></>}>
       <nav className="hub-tabs">{tabs.map(([k, l]) => <button key={k} className={`${tab === k ? 'on' : ''} ${k === 'propostas' && offersOpen ? 'hot' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {gate && (
         <div className="mk-gate" role="dialog" aria-modal="true" aria-labelledby="mk-gate-t">

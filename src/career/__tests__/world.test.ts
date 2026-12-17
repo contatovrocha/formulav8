@@ -100,7 +100,7 @@ describe('dinheiro, convites e legado', () => {
     expect(log.awards!.some((a) => a.mine && a.kind === 'campeao' && a.value === 2_000_000)).toBe(true);
     expect(world.money).toBeGreaterThanOrEqual(2_000_000);
     // pontos + prêmio de campeão (+ subir, se a equipe subiu junto)
-    expect(world.careerPts!.player).toBe(150 + 100 + (world.playerCat === 'F3' ? 50 : 0));
+    expect(world.careerPts!.player).toBe(150 + 100 + (world.playerCat === 'F3' ? 50 : 0) + (log.awards!.some((a) => a.mine && a.kind === 'lenda') ? 80 : 0)); // + Lenda da Casa (levou a equipe sozinho)
     expect(world.history!.at(-1)).toMatchObject({ year: 2027, cat: 'F4', pos: 1 });
     expect(world.offers!.length).toBeGreaterThan(0);
     // garantia: o top 3 sempre recebe proposta da categoria de cima

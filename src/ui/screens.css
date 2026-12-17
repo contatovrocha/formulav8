@@ -868,3 +868,38 @@ button.cband:hover .cband-photo{transform:scale(1.05)}
 .rd-gate h3{display:flex;align-items:center;gap:8px}
 .rd-tabs{display:flex;gap:6px;margin:0 0 10px!important}
 .rd-rows{margin-bottom:16px}
+/* caixas de prêmios do fim de temporada e Lenda da Casa (17/12) */
+.aw-screen{position:fixed;inset:0;z-index:60;background:radial-gradient(ellipse at 50% 30%,#2a1a10,#0b0b0e 70%);color:#f4f2ee;display:flex;flex-direction:column;gap:22px;padding:clamp(16px,4vw,48px);overflow:auto;font-family:Archivo,system-ui,sans-serif}
+.aw-screen header{display:flex;flex-direction:column;gap:6px;text-align:center}
+.aw-screen h1{margin:0;font-size:clamp(28px,5vw,56px);font-style:italic;font-weight:900}
+.aw-screen header p{margin:0;color:#d6d1c8}
+.aw-kicker{font-size:13px;letter-spacing:4px;color:#ff9a5c;font-weight:800}
+.aw-boxes{list-style:none;margin:0 auto;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;width:min(1100px,100%)}
+.aw-boxes li{background:#18181d;border:1px solid #2d2d35;border-radius:14px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-height:250px}
+.aw-boxes li.rare{border:2px solid #ffb547;box-shadow:0 0 40px #ff8a2a44}
+.aw-boxes li button{background:none;border:0;padding:0;cursor:pointer;width:150px;height:170px;display:flex;align-items:center;justify-content:center;color:#ffb547}
+.aw-boxes li img{max-width:150px;max-height:170px;object-fit:contain;animation:aw-pop .5s ease-out}
+.aw-lid{display:flex;flex-direction:column;align-items:center;gap:8px;width:130px;height:130px;justify-content:center;border-radius:12px;background:repeating-linear-gradient(45deg,#26262e 0 12px,#1d1d24 12px 24px);border:2px solid #ff5a1f;animation:aw-wobble 1.6s ease-in-out infinite}
+.aw-lid em{font-style:normal;font-weight:900;font-size:13px;letter-spacing:2px}
+.aw-boxes b{font-size:17px}.aw-boxes small{color:#cfc9bf;font-size:13px}.aw-boxes li>em{font-style:normal;color:#ffd27a;font-weight:800}
+.aw-screen footer{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.aw-sparks{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.aw-sparks i{position:absolute;bottom:-10px;border-radius:50%;animation:aw-spark 2.4s ease-out forwards;opacity:0}
+.aw-screen>*:not(.aw-sparks){position:relative;z-index:1}
+.aw-legend{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;background:radial-gradient(ellipse at 35% 40%,#3a2a12,#0b0b0e 70%)}
+.aw-legend .aw-sparks i{animation-iteration-count:infinite}
+.aw-l-trophy{flex:1 1 420px;min-height:420px;display:flex}
+.aw-l-trophy .tro-3d{background:none;min-height:420px}
+.aw-l-text{flex:1 1 380px;max-width:560px;display:flex;flex-direction:column;gap:12px}
+.aw-l-text h1{color:#ffd27a;text-shadow:0 0 30px #ff9a2a66}
+.aw-l-why{margin:0;font-size:18px;color:#efe6d6}
+.aw-l-text ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.aw-l-text li{display:flex;gap:8px;align-items:flex-start;font-size:15px;color:#e6dfd2}
+.aw-l-text li svg{flex:none;color:#ffb547;margin-top:2px}
+.aw-l-money{margin:0;font-size:18px}
+.se-extra{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.se-extra span{font-size:11px;font-weight:800;letter-spacing:1px;padding:3px 8px;border-radius:999px;background:#ffb54722;color:#ffd27a}
+@keyframes aw-spark{0%{transform:translate(0,0);opacity:1}100%{transform:translate(var(--dx),-90vh);opacity:0}}
+@keyframes aw-pop{from{transform:scale(.6) rotate(-6deg)}to{transform:scale(1)}}
+@keyframes aw-wobble{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg) scale(1.03)}}
+@media (prefers-reduced-motion: reduce){.aw-sparks{display:none}.aw-lid,.aw-boxes li img{animation:none}}

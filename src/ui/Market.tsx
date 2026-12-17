@@ -14,6 +14,7 @@ import {
   prestige, relOf, renewal, teamFans, VOCE, type NewsItem, type SeasonArchive, type Transfer,
 } from '../career/market';
 import { useOpenCard } from './Cards';
+import { sponsorById } from '../career/sponsors';
 import { personOf } from '../career/roster';
 import { photoUrl } from './media';
 import { who } from './Results';
@@ -84,8 +85,9 @@ function OfferItem({ world, o, canSign, onAccept, driver, playerTeam }: { world:
       <div className="mk-ohead">
         <span className="se-ocat">{o.cat}</span>
         <div>
-          <b>{o.own ? `Quer continuar na ${t.name}?` : t.name}</b>
+          <b>{o.own ? (o.extra ? `PROPOSTA EXTRAORDINÁRIA: fique na ${t.name}` : `Quer continuar na ${t.name}?`) : t.name}</b>
           <small>{o.why}{o.requested ? ' · a torcida pediu você' : ''}</small>
+          {o.sponsors?.length ? <span className="se-extra">{o.sponsors.map((id) => <span key={id}>{sponsorById(id)?.name ?? id}</span>)}<span>patrocinadores que chegam com a subida</span></span> : null}
         </div>
         <span className={`mk-badge ${o.own || o.label === 'Possível' ? 'ok' : o.label === 'Difícil' ? 'mid' : 'bad'}`}>{label}</span>
         <button className="btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'FECHAR' : 'ANALISAR'}</button>

@@ -57,6 +57,8 @@ export interface MarketState {
   interest?: Interest[];
   /** 2 = diretoria recalculada pela tabela do ano (16/12) */
   relV?: 2;
+  /** Lenda da Casa: marcas de equipe (chave de brandAt) onde cada piloto é lenda para sempre */
+  legend?: Record<string, string[]>;
 }
 /** Interesse de uma equipe no jogador no meio do ano: 1 = observa, 2 = quer (proposta certa no fim do ano). */
 export interface Interest { year: number; cat: RacingCategory; slot: string; brand: string; level: 1 | 2; round: number; why: string }
@@ -235,13 +237,14 @@ export function credit(w: CareerWorld, id: string): { v: number; parts: string[]
     const rt = rk.t.get(`${cat}:${slot}`) ?? 999;
     if (rt <= 10) { v += 4; parts.push(`equipe ${rt}º no ranking de equipes +4`); }
   }
+  if (legendHere(w, id)) { v += 10; parts.push('Lenda da Casa +10'); }
   const titles = (w.rec?.[id]?.titles ?? []).filter((t) => t.year >= w.year - 3).length;
   if (titles) { const b = Math.min(8, titles * 4); v += b; parts.push(`${titles} ${titles > 1 ? 'títulos' : 'título'} recente${titles > 1 ? 's' : ''} +${b}`); }
   return { v: Math.min(CREDIT_MAX, v), parts };
 }
 /** Confiança e status de renovação com o crédito pelo histórico. */
 export const confOf = (w: CareerWorld, id: string) => confidence(relOf(w, id), credit(w, id).v);
-export const renewalOf = (w: CareerWorld, id: string) => renewal(relOf(w, id), credit(w, id).v);
+export const renewalOf = (w: CareerWorld, id: string): Renewal => (legendHere(w, id) ? 'renova' : renewal(relOf(w, id), credit(w, id).v));
 export const RENEWAL_LABEL: Record<Renewal, string> = { renova: 'Renova', talvez: 'Em risco', dispensa: 'Não renova' };
 
 export function fmtFans(n: number): string {
@@ -367,6 +370,7 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
     // ...e o ano inteiro: puxa a diretoria para o que a tabela mostra (P2 com meta P4, à frente do companheiro = alta)
     const tg = seasonTarget(w, cat, id, table, race.round + 1, climbs);
     if (tg) { const a = 0.4 * Math.min(1, (race.round + 1) / 3); dir = (1 - a) * dir + a * tg.v; }
+    if (legendHere(w, id)) dir = Math.max(dir, 60); // Lenda da Casa: a diretoria nunca vira as costas
     r.dir = Math.round(clamp(dir, 0, 100) * 10) / 10;
     // torcida: rápida, gosta de espetáculo
     let mood = 50;
@@ -379,7 +383,7 @@ export function marketAfterRace(w: CareerWorld, cat: RacingCategory, race: Pick<
       if (matePos !== null && matePos < p) mood -= 10;
       if (p > exp && gained <= 0) mood -= 15;
     }
-    r.tor = Math.round(clamp(0.65 * r.tor + 0.35 * clamp(mood, 0, 100), 0, 100) * 10) / 10;
+    r.tor = Math.round(clamp(0.65 * r.tor + 0.35 * clamp(mood, 0, 100), legendHere(w, id) ? 70 : 0, 100) * 10) / 10;
     // fãs do piloto e da equipe
     const f = m.fans[id] ?? 1000;
     const gf = o.finished ? (p === 1 ? 0.06 : p <= 3 ? 0.03 : 0.005) + (gained >= 5 ? 0.02 : 0) : -0.01;
@@ -683,4 +687,60 @@ export function reanchorMarket(w: CareerWorld): boolean {
     if (cat === w.playerCat && !w.free && done >= 2) scoutPlayer(w, cat, done - 1, table);
   }
   return true;
+}
+
+// ------------------------------------------------------------------------------------------- Lenda da Casa
+/**
+ * Lenda da Casa (pedido do Victor, 17/12): prêmio raro para quem leva a equipe para a categoria de cima
+ * praticamente sozinho e acima de todas as expectativas. Vale para todos (IA também). No fim do ano, para
+ * cada equipe que sobe, o piloto dela é Lenda se:
+ * - fez pelo menos LEGEND.share dos pontos da equipe (o companheiro quase não ajudou);
+ * - os pontos dele sozinhos (÷ 2, como a média) ainda davam a vaga de subida;
+ * - terminou o campeonato pelo menos LEGEND.beat posições acima da meta do carro.
+ */
+export const LEGEND = { share: 0.58, beat: 1.5, alone: 0.8 };
+export const legendOf = (w: CareerWorld, id: string) => (hasMarket(w) ? market(w).legend?.[id] ?? [] : []);
+export function legendHere(w: CareerWorld, id: string): boolean {
+  if (!hasMarket(w)) return false;
+  const l = market(w).legend?.[id];
+  if (!l?.length) return false;
+  const cat = catOf(w, id), slot = teamOf(w, id);
+  return !!cat && !!slot && !(id === 'player' && w.free) && l.includes(brandAt(w, cat, slot));
+}
+export interface LegendPick { id: string; cat: RacingCategory; slot: string; brand: string; team: string; share: number; pos: number; meta: number; mate: string | null }
+/** Quem é Lenda da Casa neste fim de ano (antes de as equipes trocarem de categoria). */
+export function legendPicks(w: CareerWorld, moves: TeamMove[], playerPoints?: Record<string, number>): LegendPick[] {
+  const out: LegendPick[] = [];
+  for (const mv of moves) {
+    const lo = mv.lo;
+    const table = catStandings(w, lo, lo === w.playerCat ? playerPoints : undefined);
+    const rows = teamTable(w, lo, lo === w.playerCat ? playerPoints : undefined);
+    const cut = rows[TEAM_SWAP[lo as 'F4' | 'F3' | 'F2']]?.avg ?? 0; // 1ª equipe que não sobe
+    const ids = table.filter((s) => teamOf(w, s.id) === mv.up);
+    const sum = ids.reduce((a, s) => a + s.pts, 0);
+    for (const s of ids) {
+      const pos = table.indexOf(s) + 1;
+      const meta = champMeta(w, lo, mv.up);
+      const share = sum > 0 ? s.pts / sum : 0;
+      if (share >= LEGEND.share && s.pts / 2 >= cut * LEGEND.alone && pos <= meta - LEGEND.beat) {
+        out.push({ id: s.id, cat: lo, slot: mv.up, brand: brandAt(w, lo, mv.up), team: mv.upName, share, pos, meta, mate: ids.find((x) => x.id !== s.id)?.id ?? null });
+      }
+    }
+  }
+  return out;
+}
+/** Benefícios na hora: diretoria e torcida no alto, ídolo na hora, fãs; o companheiro que não ajudou fica na berlinda. */
+export function crownLegend(w: CareerWorld, p: LegendPick): void {
+  if (!hasMarket(w)) return;
+  const m = market(w);
+  const l = ((m.legend ??= {})[p.id] ??= []);
+  if (!l.includes(p.brand)) l.push(p.brand);
+  const r = (m.rel[p.id] ??= { dir: 60, tor: 50, idol: 0 });
+  r.dir = Math.max(r.dir, 90); r.tor = Math.max(r.tor, 95); r.idol = Math.max(r.idol, 2);
+  m.fans[p.id] = Math.round((m.fans[p.id] ?? 1000) * 1.5);
+  m.teamFans[p.brand] = Math.round((m.teamFans[p.brand] ?? 0) * 1.25);
+  if (p.mate && p.share >= 0.75) { const rm = (m.rel[p.mate] ??= { dir: 60, tor: 50, idol: 0 }); rm.dir = Math.min(rm.dir, 35); rm.tor = Math.min(rm.tor, 30); }
+  const pct = Math.round(p.share * 100);
+  pushNews(w, { cat: p.cat, round: null, kind: 'idolo', id: p.id, me: p.id === 'player', text: `LENDA DA CASA: ${newsName(w, p.id)} levou a ${p.team} para cima praticamente sozinho (${pct}% dos pontos, P${p.pos} com meta P${Math.round(p.meta)}). A ${p.team} nunca vai esquecer.` });
+  if (p.mate && p.share >= 0.75) pushNews(w, { cat: p.cat, round: null, kind: 'cobranca', id: p.mate, me: p.mate === 'player', text: `A diretoria da ${p.team} cobra ${newsName(w, p.mate)}: só ${100 - pct}% dos pontos da equipe no ano da subida.` });
 }
