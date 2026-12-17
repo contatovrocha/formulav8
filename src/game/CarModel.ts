@@ -3,7 +3,7 @@ import { contactShadow } from './contactShadow';
 import { applyPbr } from './visual';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { applyReal } from './realAssets';
-import { carbonTextures, numberTexture, rimTexture } from './textures';
+import { carbonTextures, coverTexture, numberTexture, rimTexture } from './textures';
 import { BRAND_ASPECT, brandTexture, type BrandId } from './brands';
 import { carGlb, evoGlb, type EvoGlb } from './evoGlb';
 import { liveryCarbon, liveryDecals, liveryPaint } from './livery';
@@ -178,6 +178,7 @@ export class CarModel {
   private readonly discMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.3, roughness: 0.5, emissive: 0xff4a10, emissiveIntensity: 0 });
   readonly materials: THREE.Material[] = [];
   private rimMat: THREE.MeshStandardMaterial | null = null;
+  private rimTex: (blur: boolean) => THREE.CanvasTexture = rimTexture;
   private drumMat: THREE.MeshStandardMaterial | null = null;
   /** Lâminas dos retrovisores (direita do piloto = x negativo). */
   readonly mirrorGlass: THREE.Mesh[] = [];
@@ -602,7 +603,11 @@ export class CarModel {
     }
     const bandTex = new THREE.CanvasTexture(bc); bandTex.colorSpace = THREE.SRGBColorSpace;
     const band = this.mat(new THREE.MeshStandardMaterial({ map: bandTex, roughness: 0.55, envMapIntensity: 0.2 }));
-    this.rimMat = this.mat(new THREE.MeshStandardMaterial({ map: rimTexture(false), metalness: 0.6, roughness: 0.35 }));
+    // EVO-29: aro coberto da prancha 2029 (preto brilhante com anel amarelo); demais: aro de raios
+    this.rimTex = this.glbKey === 'evo29' ? coverTexture : rimTexture;
+    this.rimMat = this.mat(this.glbKey === 'evo29'
+      ? new THREE.MeshPhysicalMaterial({ map: this.rimTex(false), metalness: 0.35, roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.12 })
+      : new THREE.MeshStandardMaterial({ map: this.rimTex(false), metalness: 0.6, roughness: 0.35 }));
     // rivais (malha estática mesclada): o aro gira pela uv, junto com o pneu
     if (!this.perWheel) patchRimSpin(this.rimMat, this.tyreSkin.wheels[0].u);
     const take = (root: THREE.Object3D, wheel = false) => {
@@ -875,7 +880,7 @@ export class CarModel {
 
   private setRimBlur(d: number): void {
     if (!this.rimMat) return;
-    const want = d > 0.5 ? rimTexture(true) : rimTexture(false);
+    const want = this.rimTex(d > 0.5);
     if (this.rimMat.map !== want) { this.rimMat.map = want; this.rimMat.needsUpdate = true; }
   }
 

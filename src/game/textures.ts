@@ -366,6 +366,51 @@ export function carbonTextures() {
   return carbonCache;
 }
 
+/**
+ * Roda do EVO-29 (prancha 2029): aro coberto (tampa aerodinâmica) preto brilhante, anel amarelo
+ * perto da borda, 5 fendas de ventilação e trava central de titânio. A versão "borrada" (rodando
+ * rápido) esfuma as fendas; o anel continua nítido, como na foto de um carro em alta.
+ */
+const coverCache: Partial<Record<'still' | 'blur', THREE.CanvasTexture>> = {};
+export function coverTexture(blur: boolean): THREE.CanvasTexture {
+  const key = blur ? 'blur' : 'still';
+  if (coverCache[key]) return coverCache[key]!;
+  const t = canvasTexture(512, 512, (ctx, w) => {
+    const c = w / 2;
+    const R = w * 0.5 * (0.236 / 0.37);
+    ctx.fillStyle = '#0a0b0d'; ctx.fillRect(0, 0, w, w);
+    const g = ctx.createRadialGradient(c - R * 0.25, c - R * 0.3, R * 0.05, c, c, R);
+    g.addColorStop(0, '#2b2e33'); g.addColorStop(0.55, '#111215'); g.addColorStop(1, '#060607');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.fill();
+    // anel amarelo V8 (como na prancha)
+    ctx.strokeStyle = '#ffaa14'; ctx.lineWidth = R * 0.075;
+    ctx.beginPath(); ctx.arc(c, c, R * 0.86, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(c, c, R * 0.97, 0, Math.PI * 2); ctx.stroke();
+    // fendas de ventilação (5) — dão leitura de giro
+    for (let k = 0; k < 5; k++) {
+      const a0 = (k / 5) * Math.PI * 2;
+      if (!blur) {
+        ctx.fillStyle = '#020203';
+        ctx.beginPath(); ctx.arc(c, c, R * 0.7, a0, a0 + 0.42); ctx.arc(c, c, R * 0.56, a0 + 0.42, a0, true); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,170,20,0.55)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(c, c, R * 0.7, a0, a0 + 0.42); ctx.stroke();
+      } else {
+        for (let j = 0; j < 10; j++) {
+          ctx.strokeStyle = `rgba(2,2,3,${(0.5 * (1 - j / 10)).toFixed(3)})`; ctx.lineWidth = R * 0.14;
+          ctx.beginPath(); ctx.arc(c, c, R * 0.63, a0 - j * 0.06, a0 - j * 0.06 + 0.42); ctx.stroke();
+        }
+      }
+    }
+    // trava central
+    ctx.fillStyle = '#5c6168'; ctx.beginPath(); ctx.arc(c, c, R * 0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffaa14'; ctx.beginPath(); ctx.arc(c, c, R * 0.09, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#16171a'; ctx.beginPath(); ctx.arc(c, c, R * 0.045, 0, Math.PI * 2); ctx.fill();
+  }, false);
+  t.anisotropy = 4;
+  coverCache[key] = t; return t;
+}
+
 /** Aro de magnésio com 10 raios e trava central; versão "borrada" (rodando rápido) em anéis. */
 const rimCache: Partial<Record<'still' | 'blur', THREE.CanvasTexture>> = {};
 export function rimTexture(blur: boolean): THREE.CanvasTexture {
