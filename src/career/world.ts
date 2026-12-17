@@ -22,7 +22,8 @@ import { calendarFor } from './calendar';
 import { POS_PTS, POS_PTS_V2, SCORING_V, raceScore, scoreRace } from './scoring';
 import { biddingNews, carLevel, ensureFinance, fanFloor, financeAfterRace, financeSeasonEnd, hasFin, playerSponsorIncome, sponsorWindow, wealth } from './finance';
 import { afterPlayerRace, rookieArrives } from './setbacks';
-import { interestsNow, applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, renewalOf, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
+import { SPONSOR_DB, TIER_CATS } from './sponsors';
+import { crownLegend, legendOf, legendPicks, interestsNow, applyTeamMoves, archiveSeason, brandName, ensureMarket, seasonHeadlines, fanRequests, hasMarket, market, marketAfterRace, newBatch, planTeamMoves, pushNews, renewalOf, settleMarket, snapshot, brandAt, prestige, driverFans, teamFans, type MarketState } from './market';
 
 export const CATS: RacingCategory[] = ['F4', 'F3', 'F2', 'F1'];
 /** Etapas por temporada (pedido do Victor). */
@@ -66,7 +67,7 @@ export interface SeasonStats {
   /** dinheiro que o jogador ganhou no ano (R$) */
   earned: number;
 }
-export type AwardKind = 'campeao' | 'vice' | 'terceiro' | 'posicoes' | 'podios' | 'construtores' | 'estrela' | 'pitstop';
+export type AwardKind = 'campeao' | 'vice' | 'terceiro' | 'posicoes' | 'podios' | 'construtores' | 'estrela' | 'pitstop' | 'lenda';
 export interface Award { cat: RacingCategory; kind: AwardKind; who: string; value: number; mine: boolean; note?: string; id?: string; team?: string }
 /** Ficha de carreira de um piloto (todas as temporadas, todas as categorias). */
 export interface DriverRec {
@@ -96,6 +97,8 @@ export interface Offer {
   interest?: number;
   /** quem seria seu companheiro (id) */
   mate?: string | null;
+  /** renovação extraordinária (17/12): a equipe subiu com você; patrocinadores grandes (ids) que chegam junto */
+  extra?: 'subida' | 'lenda'; sponsors?: string[];
 }
 export interface PlayerSeason {
   year: number; cat: RacingCategory; team: string; pos: number; pts: number; wins: number; podiums: number; gained: number;
@@ -242,6 +245,7 @@ export const PRIZE: Record<AwardKind, Record<RacingCategory, number>> = {
   pitstop: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 12_000_000 }, // da equipe; o jogador leva 10%
   posicoes: { F4: 500_000, F3: 1_200_000, F2: 3_000_000, F1: 10_000_000 },
   podios: { F4: 1_000_000, F3: 2_500_000, F2: 6_000_000, F1: 25_000_000 }, // da equipe; o jogador leva 10%
+  lenda: { F4: 1_500_000, F3: 4_000_000, F2: 10_000_000, F1: 30_000_000 }, // Lenda da Casa (raro): levou a equipe para cima quase sozinho
 };
 /** Luvas por assinar com uma equipe (R$). */
 export const SIGNING: Record<RacingCategory, number> = { F4: 300_000, F3: 1_500_000, F2: 4_000_000, F1: 15_000_000 };
@@ -262,6 +266,7 @@ export const CAREER_AWARD: Record<AwardKind, Record<RacingCategory, number>> = {
   construtores: { F1: 120, F2: 80, F3: 60, F4: 40 },
   podios: { F1: 60, F2: 40, F3: 30, F4: 20 },
   pitstop: { F1: 45, F2: 30, F3: 22, F4: 15 },
+  lenda: { F1: 250, F2: 180, F3: 120, F4: 80 },
 };
 export const PROMO_BONUS: Record<RacingCategory, number> = { F4: 0, F3: 50, F2: 100, F1: 200 };
 
@@ -1066,6 +1071,9 @@ export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, numbe
     const mine = c === w.playerCat && pit.id === playerTeam;
     awards.push({ cat: c, kind: 'pitstop', who: catTeam(c, pit.id).name, team: pit.id, value: PRIZE.pitstop[c], mine, note: `média ${pit.s.toFixed(2).replace('.', ',')} s${mine ? ' · você leva 10%' : ''}` });
   }
+  // Lenda da Casa (17/12): quem levou a equipe para cima quase sozinho, acima de todas as expectativas
+  const legends = hasMarket(w) ? legendPicks(w, planTeamMoves(w, playerPoints, awards), playerPoints) : [];
+  for (const p of legends) awards.push({ cat: p.cat, kind: 'lenda', who: nameOf(p.id), id: p.id, value: PRIZE.lenda[p.cat], mine: p.id === 'player', note: `${Math.round(p.share * 100)}% dos pontos da ${p.team} · P${p.pos} com meta P${Math.round(p.meta)}` });
   for (const a of awards) {
     if (a.id) drec(w, a.id).awards.push({ year: w.year, cat: a.cat, kind: a.kind });
     if (a.team) trec(w, a.cat, a.team).awards.push({ year: w.year, kind: a.kind });
@@ -1090,8 +1098,9 @@ export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, numbe
   // sobe e desce por EQUIPE (market.ts): média dos 2 carros (só a média decide), desempates
   const mk = hasMarket(w);
   if (mk) newBatch(w); // notícias do fim de ano num lote só
+  for (const p of legends) crownLegend(w, p);
   const before = snapshot(w);
-  const teamMoves = planTeamMoves(w, playerPoints, awards);
+  const teamMoves = planTeamMoves(w, playerPoints, awards.filter((a) => a.kind !== 'lenda'));
   if (mk) { ensureFinance(w, r); financeSeasonEnd(w, playerPoints, teamMoves, r); }
   if (mk) archiveSeason(w, playerPoints, { ...cp }, teamMoves);
   const requests = mk ? fanRequests(w, playerPoints) : [];
@@ -1251,7 +1260,7 @@ export function closeSeason(w0: CareerWorld, playerPoints0: Record<string, numbe
   if (mk) {
     settleMarket(w, before, { moved, requested, reinforced, dropped, invited, retired, year: w.year + 1 });
     if (hasFin(w)) { fanFloor(w); biddingNews(w, w.year + 1, r); rookieArrives(w, w.playerCat); sponsorWindow(w, 'pre', r, w.year + 1); }
-    offers = playerOffers(w, offers, { renewed: !wasFree && !dropped.has('player'), playerPos: myPos, from: w0.playerCat, score: myScore, requested: requested.get('player') ?? null, free: wasFree }, r);
+    offers = playerOffers(w, offers, { renewed: !wasFree && !dropped.has('player'), playerPos: myPos, from: w0.playerCat, score: myScore, requested: requested.get('player') ?? null, free: wasFree, boost: !wasFree && teamMoves.some((mv) => mv.lo === w0.playerCat && mv.up === playerTeam) ? (legends.some((p) => p.id === 'player') ? 'lenda' : 'subida') : undefined }, r);
     const lost = wasFree || dropped.has('player');
     market(w).mustChoose = !wasFree && dropped.has('player') && offers.length > 0;
     market(w).salary = undefined;
@@ -1450,7 +1459,7 @@ export const SALARY_RACE: Record<RacingCategory, number> = { F4: 15_000, F3: 60_
  * Propostas do jogador com o mercado: renovação da própria equipe ("Quer continuar?"), interesse imparcial
  * (50% desempenho, 20% fãs, 15% pedido da torcida, 15% encaixe de prestígio), rótulo, luvas, salário e companheiro real.
  */
-function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; playerPos: number; from: RacingCategory; score: number; requested: string | null; free?: boolean }, r: () => number): Offer[] {
+function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; playerPos: number; from: RacingCategory; score: number; requested: string | null; free?: boolean; boost?: 'subida' | 'lenda' }, r: () => number): Offer[] {
   const k = CATS.indexOf(ctx.from);
   const myLevel = 1 + ctx.score * 4;
   const fans = driverFans(w, 'player');
@@ -1462,19 +1471,27 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     const fanN = Math.max(0, Math.min(100, (Math.log10(Math.max(1, fans)) / Math.log10(Math.max(10, teamFans(w, o.cat, o.team)))) * 100));
     const req = ctx.requested && brandAt(w, o.cat, o.team) === ctx.requested ? 100 : 0;
     const fit = Math.max(0, 100 - Math.abs(pr - myLevel) * 25);
-    const watched = o.why.startsWith('interesse') ? (o.why.includes('quer') ? 20 : 10) : 0; // olheiros do meio do ano
+    const watched = o.why.startsWith('Lenda') ? 30 : o.why.startsWith('interesse') ? (o.why.includes('quer') ? 20 : 10) : 0; // olheiros do meio do ano / Lenda da Casa
     const interest = Math.min(100, Math.round(0.5 * perf + 0.2 * fanN + 0.15 * req + 0.15 * fit) + watched);
     const label: Offer['label'] = gap >= 2 ? 'Quase impossível' : interest >= 70 || o.own ? 'Possível' : 'Difícil';
     if (label === 'Quase impossível' && ctx.playerPos !== 1) return null;
-    if (label === 'Difícil' && !o.why.startsWith('garantia') && !o.why.startsWith('interesse') && r() < 0.5) return null; // metade das difíceis não se concretiza
+    if (label === 'Difícil' && !o.why.startsWith('garantia') && !o.why.startsWith('interesse') && !o.why.startsWith('Lenda') && r() < 0.5) return null; // metade das difíceis não se concretiza
     // equipe rica paga mais (caixa)
-    const perRace = Math.round((SALARY_RACE[o.cat] * (0.7 + 0.15 * pr) * (0.8 + ctx.score * 0.4) * (0.75 + 0.5 * wealth(w, o.cat, o.team))) / 1000) * 1000;
-    const salary = o.own ? Math.round(o.salary * 0.4 / 10_000) * 10_000 : Math.round(o.salary * (0.8 + 0.1 * pr) / 10_000) * 10_000;
+    const ex = o.own && ctx.boost ? (ctx.boost === 'lenda' ? { luvas: 4, etapa: 2.2 } : { luvas: 2.5, etapa: 1.6 }) : { luvas: 1, etapa: 1 };
+    const perRace = Math.round((SALARY_RACE[o.cat] * (0.7 + 0.15 * pr) * (0.8 + ctx.score * 0.4) * (0.75 + 0.5 * wealth(w, o.cat, o.team)) * ex.etapa) / 1000) * 1000;
+    const salary = o.own ? Math.round(o.salary * (ctx.boost ? 1 : 0.4) * ex.luvas / 10_000) * 10_000 : Math.round(o.salary * (0.8 + 0.1 * pr) / 10_000) * 10_000;
     const mate = o.own ? catDrivers(w, o.cat).filter((d) => d.team === o.team).sort((a, b) => b.rating - a.rating)[0]?.id ?? null : mateOf(o.cat, o.team);
     return { ...o, interest, label, perRace, salary, mate, requested: req > 0 || undefined };
   };
   const list: Offer[] = [];
-  if (ctx.renewed) list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: 'renovação', own: true });
+  if (ctx.renewed) {
+    if (ctx.boost) { // a equipe subiu com você: patrocinadores grandes da categoria nova bancam uma renovação fora da curva
+      const big = SPONSOR_DB.filter((x) => (x.tier === 'master' || x.tier === 'oficial') && TIER_CATS[x.tier].includes(w.playerCat));
+      const pick: string[] = [];
+      while (pick.length < 3 && pick.length < big.length) { const c = big[Math.floor(r() * big.length)].id; if (!pick.includes(c)) pick.push(c); }
+      list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: ctx.boost === 'lenda' ? 'renovação extraordinária da Lenda da Casa' : 'renovação extraordinária: a equipe subiu com você', own: true, extra: ctx.boost, sponsors: pick });
+    } else list.push({ team: w.playerTeam, cat: w.playerCat, salary: SIGNING[w.playerCat] * (0.6 + ctx.score * 0.8), why: 'renovação', own: true });
+  }
   // equipes que ficaram de olho durante o ano: a proposta vem (a marca pode ter mudado de categoria)
   if (!ctx.free) for (const it of interestsNow(w)) {
     const at = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => ({ c, s }))).find(({ c, s }) => brandAt(w, c, s) === it.brand);
@@ -1482,6 +1499,14 @@ function playerOffers(w: CareerWorld, base: Offer[], ctx: { renewed: boolean; pl
     const i = base.findIndex((b) => b.cat === at.c && b.team === at.s);
     if (i >= 0) base.splice(i, 1);
     list.push({ team: at.s, cat: at.c, salary: SIGNING[at.c] * (0.6 + ctx.score * 0.8), why: `interesse desde a etapa ${it.round + 1}${it.level === 2 ? ' (quer você)' : ''}` });
+  }
+  // Lenda da Casa: a equipe onde você é lenda sempre te chama de volta (se você não estiver nela)
+  for (const b of legendOf(w, 'player')) {
+    const at = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => ({ c, s }))).find(({ c, s }) => brandAt(w, c, s) === b);
+    if (!at || (!ctx.free && at.c === w.playerCat && at.s === w.playerTeam) || list.some((o) => o.cat === at.c && o.team === at.s)) continue;
+    const i = base.findIndex((x) => x.cat === at.c && x.team === at.s);
+    if (i >= 0) base.splice(i, 1);
+    list.push({ team: at.s, cat: at.c, salary: SIGNING[at.c] * (0.8 + ctx.score * 0.8) * 2, why: 'Lenda da Casa: a equipe te quer de volta' });
   }
   list.push(...base);
   let out = list.map(decorate).filter((o): o is Offer => !!o);

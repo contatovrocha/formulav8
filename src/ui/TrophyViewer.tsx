@@ -8,7 +8,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { gltfLoader } from '../game/gltf';
 import { trophyGlb, trophyImg } from '../career/trophies';
 
-export function TrophyViewer({ id }: { id: string }) {
+/** `plate`: linhas escritas na placa da base (Lenda da Casa: nome, equipe, dedicatória). */
+export function TrophyViewer({ id, plate }: { id: string; plate?: string[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -41,6 +42,25 @@ export function TrophyViewer({ id }: { id: string }) {
       h = b.max.y - b.min.y;
       g.scene.position.y -= b.min.y;
       pivot.add(g.scene);
+      const pl = plate?.length ? g.scene.getObjectByName('Placa') : null;
+      if (pl) { // texto da placa numa textura de canvas, colada na frente da placa
+        const ry = pivot.rotation.y; pivot.rotation.y = 0; pivot.updateMatrixWorld(true);
+        const pb = new THREE.Box3().setFromObject(pl);
+        pivot.rotation.y = ry;
+        const W = 1024, H = Math.round(W * (pb.max.y - pb.min.y) / (pb.max.x - pb.min.x));
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        const c2 = cv.getContext('2d')!;
+        c2.fillStyle = '#16171b'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
+        const sizes = [0.3, 0.15, 0.11];
+        plate!.slice(0, 3).forEach((t, i) => {
+          c2.font = `${i === 0 ? 800 : 600} ${Math.round(H * sizes[i])}px Archivo, Arial, sans-serif`;
+          c2.fillText(t, W / 2, H * [0.33, 0.62, 0.82][i], W * 0.92);
+        });
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(pb.max.x - pb.min.x, pb.max.y - pb.min.y), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+        plane.position.set((pb.min.x + pb.max.x) / 2, (pb.min.y + pb.max.y) / 2 - g.scene.position.y, pb.max.z + 0.0015);
+        g.scene.add(plane);
+      }
       fit(); setReady(true);
     });
     // girar: sozinho, ou arrastando (mouse e dedo)
@@ -77,7 +97,7 @@ export function TrophyViewer({ id }: { id: string }) {
       env.dispose(); pm.dispose(); renderer.dispose(); renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [id]);
+  }, [id, plate?.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="tro-3d" ref={box}>
       {!ready && <img src={trophyImg(id)} alt="" />}

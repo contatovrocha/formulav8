@@ -116,7 +116,7 @@ export default function App() {
         return;
       }
     }
-    if (pv === 'tabelas' || pv === 'temporada' || pv === 'carreira') { // carreira de mentira, só na memória (não grava)
+    if (pv === 'tabelas' || pv === 'temporada' || pv === 'carreira' || pv === 'lenda') { // carreira de mentira, só na memória (não grava)
       let w = createWorld('fc', 'F4', 2027);
       ensureMarket(w);
       const pts: Record<string, number> = {};
@@ -126,9 +126,17 @@ export default function App() {
       setWorldState(adv.world);
       setChamp({ team: 'fc', round: 4, points: pts });
       setMode('champ');
-      if (pv === 'temporada' || pv === 'carreira') {
+      if (pv === 'temporada' || pv === 'carreira' || pv === 'lenda') {
         pts.player = 140;
         const end = closeSeason(adv.world, pts, 'fc');
+        if (pv === 'lenda') { // prévia da Lenda da Casa: o prêmio raro e a proposta extraordinária (só na memória)
+          const tn = catTeam('F4', 'fc').name;
+          end.log.awards = [...(end.log.awards ?? []).filter((a) => !a.mine), { cat: 'F4', kind: 'vice', who: 'Você', id: 'player', value: 800_000, mine: true, note: '140 pts' },
+            { cat: 'F4', kind: 'posicoes', who: 'Você', id: 'player', value: 500_000, mine: true, note: '41 posições' },
+            { cat: 'F4', kind: 'lenda', who: 'Você', id: 'player', value: 1_500_000, mine: true, note: `78% dos pontos da ${tn} · P2 com meta P4` }];
+          const own = end.log.offers?.find((o) => o.own);
+          if (own) { own.extra = 'lenda'; own.sponsors = ['meridia', 'voltara', 'nexo']; own.why = 'renovação extraordinária da Lenda da Casa'; }
+        }
         setSeasonLog(end.log); setWorldState(end.world); setChamp({ team: 'fc', round: 0, points: {} });
         setStep(pv === 'carreira' ? 'career' : 'season'); return;
       }
@@ -436,7 +444,7 @@ export default function App() {
     return (
       <ResultsScreen2 result={result} driver={driver} playerTeam={teamObj} event={event} champ={mode === 'champ' ? champ : null} grid={grid} onMenu={() => setStep('menu')}
         onNext={afterResults}
-        nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : mode === 'champ' ? 'CLASSIFICAÇÕES' : seasonOver ? 'FIM DA TEMPORADA' : 'CORRER DE NOVO'} />
+        nextLabel={result.kind === 'quali' ? (mode === 'quali' ? 'CORRER DESSE GRID' : 'CORRIDA') : mode === 'champ' ? 'CLASSIFICAÇÕES' : seasonOver ? 'INICIAR NOVA TEMPORADA' : 'CORRER DE NOVO'} />
     );
   }
   if (step === 'tables' && world && champ && world.free) {
@@ -450,13 +458,13 @@ export default function App() {
   if (step === 'tables' && world && champ) {
     const over = champ.round >= rounds;
     return <CareerTables world={world} playerPoints={champ.points} races={fresh} driver={driver} playerTeam={teamObj} onMenu={() => setStep('menu')}
-      nextLabel={over ? 'FIM DA TEMPORADA' : 'PRÓXIMA ETAPA'} onNext={() => (over ? endSeason(world, champ) : setStep('intro'))} prize={lastPrize} />;
+      nextLabel={over ? 'INICIAR NOVA TEMPORADA' : 'PRÓXIMA ETAPA'} onNext={() => (over ? endSeason(world, champ) : setStep('intro'))} prize={lastPrize} />;
   }
   if (step === 'season' && seasonLog) return <SeasonSummary log={seasonLog} driver={driver} onMenu={() => setStep('menu')} onNext={() => { setMode('champ'); setStep(isFree(world) ? 'career' : 'intro'); }} free={isFree(world)}
     offers={seasonLog.offers ?? []} onAccept={seasonLog.offers?.length ? signOffer : undefined} money={world?.money} />;
   if (step === 'career' && world) return <CareerHub world={world} playerPoints={champ?.points ?? {}} driver={driver} playerTeam={catTeam(world.playerCat, world.playerTeam)} season={champSeason} round={champ?.round ?? 0}
     onContinue={world.free ? continueFree : undefined} onAcceptMid={acceptMid} onDeclineMid={declineMid}
-    canSign={canSign} onAccept={signOffer} onWorld={setWorld} onBack={() => setStep('menu')} onPlay={() => { if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
+    canSign={canSign} onAccept={signOffer} onWorld={setWorld} onBack={() => setStep('menu')} onPlay={() => { if (champ && world && !world.free && champ.round >= ROUNDS[world.playerCat]) { endSeason(world, champ); return; } if (settings.sound && !audio) setAudio(unlockAudio()); setMode('champ'); setTeamState(champ?.team ?? world.playerTeam); setStep(champ ? 'intro' : 'car'); }} />;
 
   return (
     <div className="stage stage-home">

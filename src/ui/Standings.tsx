@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Trophy } from 'lucide-react';
 import type { DriverProfile, RacingCategory } from '../career/types';
 import type { Team } from '../career/teams';
+import { AwardBoxes } from './AwardBoxes';
+import { sponsorById } from '../career/sponsors';
 import { CATS, ROUNDS, brl, catStandings, seasonStars, starOf, type CareerWorld, type Offer, type SeasonLog, type SimRace } from '../career/world';
 import { catTeam } from '../career/catTeams';
 import { GridRow, TeamGridRow } from './GridBoard';
@@ -157,7 +159,8 @@ export function OfferList({ offers, onAccept, signed }: { offers: Offer[]; onAcc
         return (
           <li key={o.cat + o.team + (o.own ? 'own' : '')} style={{ ['--tc' as string]: t.color, ['--cc' as string]: CAT_COLOR[o.cat] }}>
             <span className="se-ocat">{o.cat}</span>
-            <div><b>{o.own ? `Quer continuar na ${t.name}?` : t.name}</b><small>{o.label && !o.own ? `${o.label} · ` : ''}{o.why} · luvas {brl(o.salary)}{o.perRace ? ` · ${brl(o.perRace)}/etapa` : ''}{o.requested ? ' · a torcida pediu você' : ''}</small></div>
+            <div><b>{o.own ? (o.extra ? `PROPOSTA EXTRAORDINÁRIA: fique na ${t.name}` : `Quer continuar na ${t.name}?`) : t.name}</b><small>{o.label && !o.own ? `${o.label} · ` : ''}{o.why} · luvas {brl(o.salary)}{o.perRace ? ` · ${brl(o.perRace)}/etapa` : ''}{o.requested ? ' · a torcida pediu você' : ''}</small>
+              {o.sponsors?.length ? <span className="se-extra">{o.sponsors.map((id) => <span key={id}>{sponsorById(id)?.name ?? id}</span>)}<span>chegam com a subida</span></span> : null}</div>
             <button className="btn-red" onClick={() => onAccept(o)}>{o.own ? 'RENOVAR' : 'ACEITAR'}</button>
           </li>
         );
@@ -170,6 +173,11 @@ export function SeasonSummary({ log, driver, onNext, onMenu, offers = [], onAcce
   const [signed, setSigned] = useState<Offer | null>(null);
   const p = signed ? { ...log.player, to: signed.cat } : log.player;
   const mine = (log.awards ?? []).filter((a) => a.mine);
+  const [boxes, setBoxes] = useState(mine.length > 0);
+  if (boxes) {
+    const lenda = mine.find((a) => a.kind === 'lenda');
+    return <AwardBoxes awards={mine} name={driver?.name ?? 'Você'} team={lenda?.note?.match(/pontos da (.+?) ·/)?.[1] ?? ''} year={log.year} onDone={() => setBoxes(false)} />;
+  }
   const up = CATS.indexOf(p.to) > CATS.indexOf(p.cat), down = CATS.indexOf(p.to) < CATS.indexOf(p.cat);
   return (
     <Shell title={`FIM DA TEMPORADA ${log.year}`} className="standings season-end"

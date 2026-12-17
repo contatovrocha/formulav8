@@ -27,11 +27,11 @@ import { brandAt as brandKeyAt } from '../career/market';
 /** Nome curto do prêmio (o nome principal do troféu). */
 export function awardName(kind: AwardKind, cat: RacingCategory): string {
   return { campeao: `Fórmula ${cat.slice(1)}`, vice: 'Vice', terceiro: '3º lugar', posicoes: 'Rei das Ultrapassagens', podios: 'Mais Pódios',
-    construtores: 'Construtores', estrela: 'Piloto Estrela', pitstop: 'Pit Stop Mais Rápido' }[kind];
+    construtores: 'Construtores', estrela: 'Piloto Estrela', pitstop: 'Pit Stop Mais Rápido', lenda: 'Lenda da Casa' }[kind];
 }
 /** Foto do troféu (vista de frente, recortada da hierarquia de troféus V8 EVO-26). */
 export function trophyUrl(kind: AwardKind, cat: RacingCategory): string | null {
-  const f = { campeao: cat.toLowerCase(), posicoes: 'ultrapassagens', estrela: 'estrela', construtores: 'construtores', pitstop: 'pitstop' } as Partial<Record<AwardKind, string>>;
+  const f = { campeao: cat.toLowerCase(), posicoes: 'ultrapassagens', estrela: 'estrela', construtores: 'construtores', pitstop: 'pitstop', lenda: 'lenda' } as Partial<Record<AwardKind, string>>;
   return f[kind] ? `./media/trofeus/${f[kind]}.webp` : null;
 }
 

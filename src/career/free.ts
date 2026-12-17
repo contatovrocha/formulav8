@@ -10,7 +10,7 @@
  */
 import type { RacingCategory } from './types';
 import { CATS, ROUNDS, SALARY_RACE, SIGNING, advanceOthers, catDrivers, catStandings, fillSeat, rng, withExtras, type CareerWorld, type MidOffer, type SimRace } from './world';
-import { brandName, hasMarket, market, nameOf, newBatch, pushNews, relOf, VOCE } from './market';
+import { brandAt, brandName, hasMarket, legendOf, market, nameOf, newBatch, pushNews, relOf, VOCE } from './market';
 import { wealth } from './finance';
 import { catTeam } from './catTeams';
 
@@ -107,6 +107,31 @@ function pickOffer(w: CareerWorld, open: { cat: RacingCategory; slot: string; fi
 }
 
 /**
+ * Lenda da Casa (17/12): sem equipe, a equipe onde você é lenda abre uma vaga e te chama de volta
+ * (o piloto mais fraco dela vai para o banco). Vale em qualquer categoria em que a marca esteja.
+ */
+function legendCall(w: CareerWorld, r: () => number): MidOffer | null {
+  if (freeSeasonOver(w)) return null;
+  for (const b of legendOf(w, 'player')) {
+    const at = CATS.flatMap((c) => Object.keys(w.cats[c].cars).map((s) => ({ c, s }))).find(({ c, s }) => brandAt(w, c, s) === b);
+    if (!at || w.cats[at.c].done >= ROUNDS[at.c]) continue;
+    const d = catDrivers(w, at.c).filter((x) => x.team === at.s).sort((a, b2) => a.rating - b2.rating)[0];
+    if (!d) continue;
+    d.bench = true; d.team = '';
+    const team = catTeam(at.c, at.s).name;
+    if (hasMarket(w)) {
+      market(w).transfers.push({ year: w.year, id: d.id, name: d.name, kind: 'dispensa', from: { cat: at.c, team: brandName(w, at.c, at.s) }, to: null, note: 'abriu a vaga para a Lenda da Casa' });
+      pushNews(w, { cat: at.c, round: w.cats[at.c].done - 1, kind: 'idolo', id: 'player', me: true, text: `A ${team} abre a vaga de ${d.name} para chamar de volta a sua Lenda da Casa: ${VOCE}.` });
+    }
+    const perRace = Math.round((SALARY_RACE[at.c] * 1.2) / 1000) * 1000;
+    const salary = Math.round((SIGNING[at.c] * 0.6) / 10_000) * 10_000;
+    void r;
+    return { cat: at.c, slot: at.s, perRace, salary, fired: d.id, why: `Lenda da Casa: a ${team} te chama de volta`, round: w.cats[at.c].done };
+  }
+  return null;
+}
+
+/**
  * CONTINUAR: avança uma etapa da sua categoria (as outras na mesma proporção), com demissões e,
  * talvez, uma proposta. Clicar com uma proposta aberta = recusar.
  */
@@ -131,7 +156,8 @@ export function advanceFree(w0: CareerWorld): { world: CareerWorld; fresh: Parti
   }
   const raced = (Object.keys(adv.fresh) as RacingCategory[]).filter((c) => adv.fresh[c]?.length);
   const open = aiFirings(w, raced, r);
-  const offer = open.length ? pickOffer(w, open, r) : null;
+  let offer = open.length ? pickOffer(w, open, r) : null;
+  if (!offer && (f.idle === 1 || f.idle % 3 === 0)) offer = legendCall(w, r);
   // vagas que não viraram proposta são preenchidas já
   for (const o of open) if (!offer || o.cat !== offer.cat || o.slot !== offer.slot) {
     const d = fillSeat(w, o.cat, o.slot, r);
