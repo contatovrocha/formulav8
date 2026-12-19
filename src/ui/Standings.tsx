@@ -68,7 +68,7 @@ export function StarsCard({ world, cat, driver, playerTeam }: { world: CareerWor
   return (
     <section className="st-card st-stars">
       <header><b>★ PILOTO ESTRELA</b><span>{cat} · {list.length}/{ROUNDS[cat]} ETAPAS</span></header>
-      <p className="st-rule">Destaque de cada etapa: pontos + posições ganhas + desempenho acima do carro + estratégia (volta mais rápida, pneus). Pole + vitória + volta mais rápida (corrida perfeita) é sempre o destaque. Pole + vitória (ponta a ponta) também, a não ser que alguém faça um feito histórico: pódio largando de P12 ou pior, ou ganhar 15 posições ou mais. Quem for Piloto Estrela mais vezes leva o troféu do ano.</p>
+      <p className="st-rule">Destaque de cada etapa: pontos + posições ganhas + desempenho acima do carro + estratégia (volta mais rápida, pneus). Pole + vitória + volta mais rápida (corrida perfeita) é sempre o destaque. Pole + vitória (ponta a ponta) também, a não ser que alguém faça um feito histórico: pódio largando de P12 ou pior, ou ganhar 15 posições ou mais. Quem for Piloto Estrela mais vezes leva a Estrela do Ano (troféu próprio).</p>
       {list.length ? <ol className="gb-list">{list.map((s) => <Row key={s.round} pos={s.round + 1} id={s.id} right={`${s.where}${s.est ? ' · estimado' : ''}`} driver={driver} playerTeam={playerTeam} />)}</ol> : <p className="st-empty">Nenhuma etapa corrida ainda.</p>}
       {rank.length > 0 && <><header><b>DISPUTA DO TROFÉU</b><span>VEZES</span></header>
         <ol className="gb-list">{rank.slice(0, 5).map((r, i) => <Row key={r.id} pos={i + 1} id={r.id} right={`★ ${r.n}`} driver={driver} playerTeam={playerTeam} />)}</ol></>}

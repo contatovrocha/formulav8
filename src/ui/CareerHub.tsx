@@ -190,7 +190,7 @@ export function CareerHub({ world, playerPoints, driver, playerTeam, season, rou
           <details className="ch-how st-howrank"><summary>COMO O RANKING GERAL PONTUA</summary>
             <p>Pontos de cada temporada (os mesmos da tabela do ano) + desempenho: Piloto Estrela da etapa +{CAREER_PERF.estrela} · vitória +{CAREER_PERF.vitoria} · pódio +{CAREER_PERF.podio} · cada ultrapassagem +{String(CAREER_PERF.posicao).replace('.', ',')}. Conta a cada corrida. No fim do ano, cada troféu soma pelo nível:</p>
             <table className="st-awardpts"><thead><tr><th>Prêmio do ano</th>{[...CATS].reverse().map((c) => <th key={c}>{c}</th>)}</tr></thead>
-              <tbody>{([['campeao', 'Campeão'], ['vice', 'Vice'], ['terceiro', '3º lugar'], ['estrela', 'Piloto Estrela'], ['posicoes', 'Rei das Ultrapassagens'], ['construtores', 'Construtores (equipe)'], ['podios', 'Mais Pódios (equipe)'], ['pitstop', 'Pit Stop Mais Rápido (equipe)']] as const).map(([k, l]) => (
+              <tbody>{([['campeao', 'Campeão'], ['vice', 'Vice'], ['terceiro', '3º lugar'], ['estrela', 'Estrela do Ano'], ['posicoes', 'Rei das Ultrapassagens'], ['construtores', 'Construtores (equipe)'], ['podios', 'Mais Pódios (equipe)'], ['pitstop', 'Pit Stop Mais Rápido (equipe)']] as const).map(([k, l]) => (
                 <tr key={k}><td>{l}</td>{[...CATS].reverse().map((c) => <td key={c}>+{CAREER_AWARD[k][c]}</td>)}</tr>))}
                 <tr><td>Subir de categoria</td><td>+200</td><td>+100</td><td>+50</td><td>—</td></tr>
               </tbody></table>
