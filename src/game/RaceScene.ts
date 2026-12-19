@@ -323,6 +323,7 @@ export class RaceScene {
   private kerbBumpSign = 1; // tranco da câmera do piloto (só em pancada grande)
   private excite = 0;
   private lastStand = -1;
+  private arenaGoals = -1;
   private readonly standCool: number[] = [];
   private lastPhase: RacePhase = 'grid';
   private kerbHits = 0;
@@ -2574,12 +2575,22 @@ export class RaceScene {
     // torcida: proximidade da arquibancada e explosão na passagem do #26
     let best = 1e9, bestI = -1;
     this.track.standPoints.forEach((p, i) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < best) { best = d; bestI = i; } });
-    const crowd = THREE.MathUtils.clamp(1 - (best - 20) / 180, 0, 1);
+    let crowd = THREE.MathUtils.clamp(1 - (best - 20) / 180, 0, 1);
     // lado da arquibancada em relação ao carro (para a torcida vir do lado certo)
     let crowdPan = 0;
     if (bestI >= 0) {
       const sp = this.track.standPoints[bestI]; const d = Math.max(1, best);
       crowdPan = THREE.MathUtils.clamp(-(((sp.x - s.x) / d) * Math.cos(s.heading) - ((sp.z - s.z) / d) * Math.sin(s.heading)) * 0.8, -0.8, 0.8);
+    }
+    // estádio de futebol (Metrópole Aurora): barulho do jogo alto ao passar e grito de gol
+    const ar = this.scenery?.arenaSound;
+    if (ar) {
+      const d = Math.hypot(ar.x - s.x, ar.z - s.z); const near = THREE.MathUtils.clamp(1 - (d - 140) / 520, 0, 1);
+      if (near > crowd) {
+        crowd = near;
+        crowdPan = THREE.MathUtils.clamp(-(((ar.x - s.x) / Math.max(1, d)) * Math.cos(s.heading) - ((ar.z - s.z) / Math.max(1, d)) * Math.sin(s.heading)) * 0.8, -0.8, 0.8);
+      }
+      if (ar.goals !== this.arenaGoals) { if (this.arenaGoals >= 0 && d < 900) this.fx?.goal(0.35 + 0.65 * near); this.arenaGoals = ar.goals; }
     }
     if (best < 50 && speed > 40 && bestI !== this.lastStand && this.phase === 'racing') {
       this.lastStand = bestI; this.fx?.roar(0.45 + 0.4 * crowd, 1.8); this.excite = Math.max(this.excite, 0.7);

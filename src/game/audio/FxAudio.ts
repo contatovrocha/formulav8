@@ -148,6 +148,17 @@ export class FxAudio {
   }
 
   /** Explosão da torcida (0..1): largada, passagem em frente à arquibancada, bandeirada. */
+  /** Grito de GOL do estádio: sobe rápido, segura alto alguns segundos e vai morrendo (diferente da passagem). */
+  goal(amount: number): void {
+    const t = this.ctx.currentTime; const peak = 1.6 * amount;
+    for (const g of [this.roarGain.gain, this.noiseCrowd.gain]) {
+      const top = g === this.roarGain.gain ? peak : 0.5 + 1.2 * amount;
+      g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(top, t + 0.5); g.setValueAtTime(top, t + 3.2);
+      g.setTargetAtTime(g === this.roarGain.gain ? 0 : 0.5, t + 3.2, 1.6);
+    }
+  }
+
   roar(amount: number, seconds = 2.2): void {
     const g = this.roarGain.gain; const t = this.ctx.currentTime;
     const peak = 1.1 * amount;

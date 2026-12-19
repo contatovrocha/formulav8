@@ -31,6 +31,8 @@ export class Stadium {
   private bodies!: THREE.InstancedMesh;
   private ball!: THREE.Mesh;
   private readonly b = { pos: new THREE.Vector2(), vel: new THREE.Vector2(), h: 0, vh: 0 };
+  /** gols marcados desde o começo (a corrida ouve e solta o grito de gol da torcida) */
+  goals = 0;
   private holder = -1; private nextKick = 1; private score = [0, 0]; private clock = 0; private last = -1;
   private screen: THREE.CanvasTexture | null = null; private screenMin = -1;
   private readonly r = rng(271);
@@ -148,7 +150,7 @@ export class Stadium {
       // gol ou saída de bola
       if (Math.abs(b.pos.x) > PL / 2) {
         const team = b.pos.x > 0 ? 0 : 1;
-        if (Math.abs(b.pos.y) < 3.66 && b.h < 2.44) { this.score[team]++; this.drawScreen(); this.kickoff(1 - team); return; }
+        if (Math.abs(b.pos.y) < 3.66 && b.h < 2.44) { this.score[team]++; this.goals++; this.drawScreen(); this.kickoff(1 - team); return; }
         const gk = P.findIndex((p) => p.gk && p.team === (b.pos.x > 0 ? 1 : 0)); this.holder = gk; P[gk].pos.set(Math.sign(b.pos.x) * (PL / 2 - 6), 0); this.nextKick = 1.2;
       }
       if (Math.abs(b.pos.y) > PW / 2) { b.pos.y = Math.sign(b.pos.y) * (PW / 2 - 0.5); b.vel.set(0, 0); }

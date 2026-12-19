@@ -395,6 +395,10 @@ export class Scenery {
 
   private readonly reserved: { x: number; z: number; rad: number }[] = [];
   private stadium: Stadium | null = null;
+  /** posição do estádio e gols marcados (som da torcida do jogo) */
+  get arenaSound(): { x: number; z: number; goals: number } | null {
+    const g = this.stadium?.group; return g && this.stadium ? { x: g.position.x, z: g.position.z, goals: this.stadium.goals } : null;
+  }
 
   /**
    * Arena com jogo ao vivo no miolo da curva em meia-lua que desce da ponte pênsil: a pista contorna o
