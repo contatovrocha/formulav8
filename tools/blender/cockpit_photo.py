@@ -324,9 +324,15 @@ def build_mirror_stalks():
         loft(f'Photo_MirrorStalk_{k}', rings, 'gloss', closed=True, cap=True)
 
 
-def build():
-    for o in list(bpy.data.objects):
-        bpy.data.objects.remove(o, do_unlink=True)
+REF = os.path.join(ROOT, 'tools', 'blender', 'ref', 'cockpit_referencia.jpg')
+
+
+def build(clear=True):
+    """Cria as peças (raiz EVO26_PhotoCockpit). clear=False: junta à cena aberta (evo26.py usa)."""
+    if clear:
+        for o in list(bpy.data.objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+    before = set(bpy.data.objects)
     build_rim()
     build_headrests()
     build_seat()
@@ -335,9 +341,35 @@ def build():
     build_mirror_stalks()
     root = bpy.data.objects.new('EVO26_PhotoCockpit', None)
     bpy.context.scene.collection.objects.link(root)
-    for o in bpy.data.objects:
+    for o in set(bpy.data.objects) - before:
         if o is not root and o.parent is None:
             o.parent = root
+    return root
+
+
+def pilot_camera(name='Camera_Piloto_Foto', with_photo=True):
+    """Câmera do piloto calibrada pela foto, com a foto de referência ao fundo (vista da câmera)."""
+    sc = bpy.context.scene
+    cam_d = bpy.data.cameras.new(name)
+    cam = bpy.data.objects.new(name, cam_d)
+    sc.collection.objects.link(cam)
+    eye = V(0, 0.91, 0.08)
+    p = math.radians(19)
+    tgt = V(0, 0.91 - math.sin(p), 0.08 + math.cos(p))
+    cam.location = eye
+    cam.rotation_euler = (tgt - eye).to_track_quat('-Z', 'Y').to_euler()
+    cam_d.sensor_fit = 'HORIZONTAL'
+    cam_d.angle = math.radians(94)
+    cam_d.clip_start = 0.02
+    if with_photo and os.path.exists(REF):
+        img = bpy.data.images.load(REF, check_existing=True)
+        bg = cam_d.background_images.new()
+        img.pack()  # a foto vai dentro do .blend
+        bg.image = img
+        bg.alpha = 0.5
+        bg.display_depth = 'FRONT'
+        cam_d.show_background_images = True
+    return cam
 
 
 def export():
@@ -353,18 +385,7 @@ def render(path):
     keep = set(bpy.data.objects)
     if os.environ.get('CAR', '1') == '1':
         bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, 'public', 'models', 'evo26.glb'))
-    cam_d = bpy.data.cameras.new('cam')
-    cam = bpy.data.objects.new('cam', cam_d)
-    sc.collection.objects.link(cam)
-    eye = V(0, 0.91, 0.08)
-    p = math.radians(19)
-    tgt = V(0, 0.91 - math.sin(p), 0.08 + math.cos(p))
-    cam.location = eye
-    cam.rotation_euler = (tgt - eye).to_track_quat('-Z', 'Y').to_euler()
-    cam_d.sensor_fit = 'HORIZONTAL'
-    cam_d.angle = math.radians(94)
-    cam_d.clip_start = 0.02
-    sc.camera = cam
+    sc.camera = pilot_camera('cam', with_photo=False)
     sun_d = bpy.data.lights.new('sun', 'SUN')
     sun_d.energy = 4.0
     sun = bpy.data.objects.new('sun', sun_d)
