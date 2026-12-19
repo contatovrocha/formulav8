@@ -258,7 +258,7 @@ export function resolveAsks(w: CareerWorld, round: number, pos: number, finished
       if (a.to === 'equipe' && a.for === 'piloto') fair = Math.min(fair, teamCap(w, a));
       if (a.to === 'equipe') fair *= 0.75 + 0.5 * relOf(w, 'player').dir / 100; // a diretoria pesa
       const ratio = a.amount / Math.max(1, fair);
-      const p = clamp(acceptP(ratio) + c.warm, 0, 0.97);
+      const p = ratio > 2.5 ? 0 : clamp(acceptP(ratio) + c.warm, 0, 0.97); // fora da realidade: nem parceira aceita
       const via = c.via;
       if (r() < p) {
         const ans: AskAnswer = { sp: c.sp.id, via, value: a.amount, kind: 'aceita', note: c.warm && a.to === 'mercado' ? `parceira da ${via}, que está de olho em você` : 'aceitou o seu valor' };

@@ -286,7 +286,7 @@ export default function App() {
   function endSeason(w: CareerWorld, c: Championship) {
     const { world: nw, log } = closeSeason(w, c.points, c.team);
     setWorld(nw);
-    const nc: Championship = { team: nw.playerTeam, round: 0, points: {}, quali: null, history: [], races: [] };
+    const nc: Championship = { team: nw.playerTeam, round: 0, points: {}, quali: null, history: [], races: [], redo1: true };
     setChamp(nc); saveChamp(nc); setTeam(nw.playerTeam); // a equipe pode ter subido/caído (vaga nova)
     if (driver) { const d = { ...driver, category: nw.playerCat }; saveCareer(d); setDriver(d); }
     setSeasonLog(log); setMode('champ'); setStep('season');

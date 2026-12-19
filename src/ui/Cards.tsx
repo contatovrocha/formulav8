@@ -26,12 +26,15 @@ import { SponsorLogo } from './Sponsor';
 import { brandAt as brandKeyAt } from '../career/market';
 
 /** Nome curto do prêmio (o nome principal do troféu). */
-export function awardName(kind: AwardKind, cat: RacingCategory): string {
+/** `round` só vem nos prêmios de uma etapa: sem ele, Piloto Estrela é o troféu do ano (19/12, troféu próprio). */
+export function awardName(kind: AwardKind, cat: RacingCategory, round?: number | null): string {
+  if (kind === 'estrela' && round == null) return 'Estrela do Ano';
   return { campeao: `Fórmula ${cat.slice(1)}`, vice: 'Vice', terceiro: '3º lugar', posicoes: 'Rei das Ultrapassagens', podios: 'Mais Pódios',
     construtores: 'Construtores', estrela: 'Piloto Estrela', pitstop: 'Pit Stop Mais Rápido', lenda: 'Prêmio Lendário' }[kind];
 }
 /** Foto do troféu (vista de frente, recortada da hierarquia de troféus V8 EVO-26). */
-export function trophyUrl(kind: AwardKind, cat: RacingCategory): string | null {
+export function trophyUrl(kind: AwardKind, cat: RacingCategory, round?: number | null): string | null {
+  if (kind === 'estrela' && round == null) return './media/trofeus/estrela_ano.webp';
   const f = { campeao: cat.toLowerCase(), posicoes: 'ultrapassagens', estrela: 'estrela', construtores: 'construtores', pitstop: 'pitstop', lenda: 'lenda' } as Partial<Record<AwardKind, string>>;
   return f[kind] ? `./media/trofeus/${f[kind]}.webp` : null;
 }
@@ -119,7 +122,7 @@ function DriverCard({ world, id, driver, playerTeam, onTeam }: { world: CareerWo
       <section className="fc-awards">
         <h3><Trophy size={15} /> TÍTULOS E PRÊMIOS</h3>
         {rc && (rc.titles.length || rc.awards.length) ? (
-          <div className="fc-trophies">{[...rc.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={a.round != null ? `Etapa ${a.round + 1}${a.where ? ` · ${a.where}` : ''} · ${a.cat} ${a.year}` : `${a.cat} · ${a.year}`} />)}</div>
+          <div className="fc-trophies">{[...rc.awards].reverse().map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} round={a.round} sub={a.round != null ? `Etapa ${a.round + 1}${a.where ? ` · ${a.where}` : ''} · ${a.cat} ${a.year}` : `${a.cat} · ${a.year}`} />)}</div>
         ) : <p className="dim">Ainda sem prêmios. Vitórias e pódios contam acima.</p>}
       </section>
     </>
@@ -259,7 +262,7 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
                   </div>
                   <div className="tc-daw">
                     <small>PRÊMIOS EM {y.year}</small>
-                    {aw.length ? <div className="fc-trophies">{aw.map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} sub={a.round != null ? `Etapa ${a.round + 1}` : String(a.year)} />)}</div> : <p className="dim">Nenhum prêmio neste ano.</p>}
+                    {aw.length ? <div className="fc-trophies">{aw.map((a, i) => <Trophy3 key={i} kind={a.kind} cat={a.cat} round={a.round} sub={a.round != null ? `Etapa ${a.round + 1}` : String(a.year)} />)}</div> : <p className="dim">Nenhum prêmio neste ano.</p>}
                   </div>
                 </article>
               );
@@ -277,12 +280,12 @@ function TeamCard({ world, cat, slot, driver, playerTeam, onDriver }: { world: C
 }
 
 /** Troféu (foto de frente) com o nome curto embaixo; prêmios sem troféu próprio viram uma medalha simples. */
-export function Trophy3({ kind, cat, sub }: { kind: AwardKind; cat: RacingCategory; sub?: string }) {
-  const src = trophyUrl(kind, cat);
+export function Trophy3({ kind, cat, sub, round }: { kind: AwardKind; cat: RacingCategory; sub?: string; round?: number | null }) {
+  const src = trophyUrl(kind, cat, round);
   return (
     <figure className={`trophy ${src ? '' : 'plain'}`}>
       {src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span className="trophy-medal"><Trophy size={22} /></span>}
-      <figcaption><b>{awardName(kind, cat)}</b>{sub && <small>{sub}</small>}</figcaption>
+      <figcaption><b>{awardName(kind, cat, round)}</b>{sub && <small>{sub}</small>}</figcaption>
     </figure>
   );
 }
