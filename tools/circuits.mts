@@ -68,10 +68,12 @@ const DEF: Record<string, Def> = {
     [0, 760, 30, { h: -1 }, { h: -10 }], [-300, 900, 140, { h: -28 }], [-520, 1250, 160, { h: -50 }, { h: -64 }], [-900, 1350, 120, { h: -56 }, { h: -40 }],
     [-1000, 850, 140, { h: -38 }, { h: -38, bridge: true }], [-1080, 300, 180, { h: -30 }], [-900, 0, 180, { h: -14 }, { h: 2 }], [-1250, -350, 24, { h: 4, w: 14 }, { h: 0 }],
     [-560, -950, 60, { h: -2 }], [-330, -650, 100, { h: 0 }], [-90, -900, 50, { h: 0 }]] } },
-  neon: { name: 'Metrópole Aurora', profile: true, w: 12.5, rscale: 1, rmin: 12, cmds: [], poly: { scale: 0.82, pitOpt: { w: 13.5 }, corners: [
-    [0, 820, 35, { h: 0 }, { h: 3 }], [520, 1030, 165, { h: 6 }], [760, 760, 165, { h: 11 }, { h: 14 }], [330, 560, 24, { h: 16, w: 14 }, { h: 32 }],
-    [620, 500, 0, undefined, { h: 32, bridge: true, w: 13 }], [1100, 400, 0, undefined, { h: 12 }], [1330, 350, 30, { h: 3 }], [1380, -80, 110, { h: 4 }, { h: 12 }],
-    [1150, -130, 0, undefined, { h: 12, bridge: true }], [780, -210, 0, undefined, { h: 4 }], [600, -250, 60, { h: 1 }], [460, -720, 22, { h: 0, w: 14 }], [0, -820, 70, { h: 0 }]] } },
+  // Metrópole Aurora: ponte pênsil a 32 m, reta descendo e a meia-lua de 180° (raio 165 m) contornando
+  // o estádio, que fica no miolo com as pontas abertas viradas para as duas retas.
+  neon: { name: 'Metrópole Aurora', profile: true, w: 12.5, rscale: 1, rmin: 12, cmds: [], poly: { scale: 1, pitBefore: 760, pitOpt: { w: 13.5 }, corners: [
+    [0, 900, 28, { h: 3 }, { h: 10 }], [560, 1000, 90, { h: 14 }, { h: 18 }], [760, 640, 40, { h: 21, w: 14 }, { h: 25 }], [330, 520, 60, { h: 27 }, { h: 33 }],
+    [330, 240, 0, undefined, { h: 34, bridge: true, w: 13 }], [330, -330, 0, undefined, { h: 24 }],
+    [330, -1000, 165, { h: 17 }, { h: 16 }], [0, -1000, 165, { h: 6 }]] } },
   // sinuosos: muitas curvas e freadas fortes para ultrapassar
   lago: { name: 'Lago Frio', cmds: [
     ['S', 750], ['R', 50, 70], ['L', 50, 70], ['R', 35, 90], ['S', '?'], ['R', 45, 60], ['L', 45, 60], ['S', 200], ['R', 150, 45], ['L', 70, 75], ['R', 30, 150],
@@ -106,6 +108,13 @@ function polyToCmds(d: Def): Cmd[] {
     if (i < n - 1) { const L = edge(i); if (L < 0) console.warn(`  ${d.name}: curvas ${i}/${i + 1} se sobrepõem (${L.toFixed(0)} m)`); cmds.push(['S', Math.max(1, L), c.e]); }
   }
   cmds.push(['S', before, { ...(P.pitOpt ?? {}), h: 0 }]);
+  // duas curvas iguais coladas (reta ~0 entre elas) viram um arco só: meia-lua de 180° sem reta no meio
+  for (let i = 1; i + 1 < cmds.length; i++) {
+    const a = cmds[i - 1], s = cmds[i], b = cmds[i + 1];
+    if (s[0] === 'S' && (s[1] as number) < 5 && a[0] !== 'S' && a[0] === b[0] && a[1] === b[1]) {
+      cmds.splice(i - 1, 3, [a[0], a[1], (a[2] as number) + (b[2] as number), b[3]] as Cmd); i--;
+    }
+  }
   return cmds;
 }
 for (const d of Object.values(DEF)) if (d.poly) d.cmds = polyToCmds(d);

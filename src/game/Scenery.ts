@@ -103,7 +103,7 @@ export class Scenery {
   private readonly probe: TrackSample[];
   private readonly mats = new Map<string, THREE.Material>();
 
-  constructor(theme: ThemeId, private readonly samples: TrackSample[], private readonly night: boolean, private readonly lite: boolean, private readonly startIndex: number, private readonly heightAt: (x: number, z: number) => number = () => 0, private readonly bridges: Bridge[] = []) {
+  constructor(theme: ThemeId, private readonly samples: TrackSample[], private readonly night: boolean, private readonly lite: boolean, private readonly startIndex: number, private readonly heightAt: (x: number, z: number) => number = () => 0, private readonly bridges: Bridge[] = [], private readonly arenaSpot: { x: number; z: number; ax: number; az: number; y: number; r: number } | null = null) {
     this.probe = samples.filter((_, i) => i % 3 === 0);
     const props = propsCache;
     const bb = this.bounds();
@@ -382,7 +382,7 @@ export class Scenery {
     const list = this.bridges.filter((b) => b.water !== null);
     if (!list.length) return;
     const waterN = normalFromNoise(256, 77, 6); waterN.repeat.set(90, 90); this.water = waterN;
-    const canyon = list.some((b) => b.reachUp < b.reach);
+    const canyon = list.some((b) => b.canyon);
     const mat = new THREE.MeshStandardMaterial({ color: canyon ? 0x4d5a3a : 0x1d5f86, roughness: 0.1, metalness: 0.2, normalMap: waterN, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1.3 });
     this.disposables.push(mat, waterN);
     list.forEach((b, i) => {
@@ -397,26 +397,21 @@ export class Scenery {
   private stadium: Stadium | null = null;
 
   /**
-   * Arena com jogo ao vivo na margem do rio, ao lado da ponte pênsil (a 1ª ponte): ponta aberta virada
-   * para o meio da ponte, para quem passa lá no alto ver o gramado.
+   * Arena com jogo ao vivo no miolo da curva em meia-lua que desce da ponte pênsil: a pista contorna o
+   * estádio e passa pelas duas pontas abertas (só o anel de baixo atrás dos gols).
    */
   private arena(): void {
-    const br = this.bridges[0]; if (!br) return;
-    let best: { x: number; z: number; score: number } | null = null;
-    for (const su of [1, -1]) for (const sv of [1, -1]) for (const du of [140, 190, 250, 320]) for (const dv of [0, 100, 180, 260, 340]) {
-      const c = br.mid.clone().addScaledVector(br.tan, su * (br.half + du)).addScaledVector(br.left, sv * dv);
-      const pts: number[][] = []; for (let a = -130; a <= 130; a += 32.5) for (let b = -130; b <= 130; b += 32.5) if (a * a + b * b < 135 * 135) pts.push([a, b]);
-      const ok = pts.every(([a, b]) => !this.wet(c.x + a, c.z + b) && this.clearance(c.x + a, c.z + b) > 22);
-      if (!ok) continue;
-      const score = -c.distanceTo(br.mid) + Math.min(this.clearance(c.x, c.z), 200);
-      if (!best || score > best.score) best = { x: c.x, z: c.z, score };
-    }
-    if (!best) return;
+    const A = this.arenaSpot; if (!A) return;
     this.stadium = new Stadium(this.night);
-    let top = -Infinity; for (let a = -130; a <= 130; a += 20) for (let b = -110; b <= 110; b += 20) top = Math.max(top, this.heightAt(best.x + a, best.z + b));
-    const g = this.stadium.group; g.position.set(best.x, top + 0.8, best.z); // acima do chão em todo o terreno do estádio
-    g.rotation.y = Math.atan2(br.mid.z - best.z, br.mid.x - best.x) * -1; // +x local (ponta aberta) aponta para o meio da ponte
-    this.group.add(g); this.reserved.push({ x: best.x, z: best.z, rad: 150 });
+    const g = this.stadium.group; g.position.set(A.x, A.y + 0.2, A.z);
+    g.rotation.y = -Math.atan2(A.az, A.ax); // eixo longo (gol a gol) atravessa a meia-lua: a pista passa pelas duas pontas abertas
+    this.group.add(g); this.reserved.push({ x: A.x, z: A.z, rad: 150 });
+    // nada de prédio entre a ponte e o estádio: quem desce da ponte vê a arena inteira
+    const br = this.bridges[0];
+    if (br) for (const f of [-0.6, -0.2, 0.2, 0.6, 1]) {
+      const p0 = br.mid.clone().addScaledVector(br.tan, br.half * f);
+      for (let t = 0.15; t < 1; t += 0.12) this.reserved.push({ x: p0.x + (A.x - p0.x) * t, z: p0.z + (A.z - p0.z) * t, rad: 70 });
+    }
     this.disposables.push({ dispose: () => this.stadium?.dispose() });
   }
 

@@ -23,16 +23,28 @@ export interface Bridge {
   reach: number; reachUp: number;
   /** cota do fundo (m) e do espelho d'água (m, ou null no desfiladeiro seco) */
   bed: number; water: number | null;
+  /** grota funda na selva (água verde lá embaixo) */
+  canyon?: boolean;
   deckY: number;
   style: BridgeStyle;
 }
 
 /** Agrupa as amostras marcadas em pontes (trechos contínuos). */
-export function findBridges(samples: TrackSample[], styles: BridgeStyle[], canyon: boolean): Bridge[] {
+/** fit: encurta a faixa de água de cada lado para não passar por baixo de outro trecho da pista. */
+export function findBridges(samples: TrackSample[], styles: BridgeStyle[], canyon: boolean, fit = false): Bridge[] {
   const n = samples.length; const out: Bridge[] = [];
   const on = (i: number) => samples[(i + n) % n].bridge;
   let start = -1;
   for (let i = 0; i < n; i++) if (on(i) && !on(i - 1)) { start = i; let j = i; while (on(j + 1) && j - i < n) j++; out.push(make(samples, start, j % n, styles[out.length % Math.max(1, styles.length)] ?? 'estaiada', canyon)); }
+  if (fit) for (const br of out) {
+    for (const q of samples) {
+      const dx = q.pos.x - br.mid.x, dz = q.pos.z - br.mid.z;
+      const u = Math.abs(dx * br.tan.x + dz * br.tan.z), sv = dx * br.left.x + dz * br.left.z, v = Math.abs(sv);
+      if (u > br.half + 60 || v < 40) continue;
+      const lim = Math.max(200, v - 90);
+      if (sv > 0) br.reachUp = Math.min(br.reachUp, lim); else br.reach = Math.min(br.reach, lim);
+    }
+  }
   return out;
 }
 
@@ -45,7 +57,7 @@ function make(samples: TrackSample[], i0: number, i1: number, style: BridgeStyle
   let deckY = 0; for (let k = 0; k < len; k++) deckY += samples[(i0 + k) % n].pos.y; deckY /= len;
   const half = a.distanceTo(b) / 2;
   return canyon
-    ? { i0, i1, mid, tan, left, half, reach: 1500, reachUp: 330, bed: deckY - 32, water: deckY - 27, deckY, style } // selva: rio no fundo da grota, cachoeira rio acima
+    ? { i0, i1, mid, tan, left, half, reach: 1500, reachUp: 330, bed: deckY - 32, water: deckY - 27, deckY, style, canyon: true } // selva: rio no fundo da grota, cachoeira rio acima
     : { i0, i1, mid, tan, left, half, reach: 1100, reachUp: 1100, bed: -9, water: -1.4, deckY, style };
 }
 

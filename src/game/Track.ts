@@ -93,6 +93,8 @@ export class Track {
   readonly theme: ThemeId;
   /** pontes (com a faixa de água/desfiladeiro embaixo) */
   bridges: Bridge[] = [];
+  /** estádio no miolo da curva em meia-lua depois da ponte (Metrópole Aurora): centro, eixo longo (x local) e cota do platô */
+  arena: { x: number; z: number; ax: number; az: number; y: number; r: number } | null = null;
   private bridgeAccent = 0x9fd8ff;
   private readonly bridgeGlow: { m: THREE.MeshStandardMaterial; night: number }[] = [];
   private readonly profile: ((frac: number) => ProfilePoint) | null;
@@ -155,7 +157,8 @@ export class Track {
 
     this.startIndex = Math.round(60 / step);
     this.buildElevation(layout, step);
-    this.bridges = findBridges(this.samples, BRIDGE_STYLES[layout] ?? ['estaiada'], this.theme === 'selva');
+    this.bridges = findBridges(this.samples, BRIDGE_STYLES[layout] ?? ['estaiada'], this.theme === 'selva', layout === 'neon');
+    if (layout === 'neon') this.arena = this.findArena();
     this.bridgeAccent = BRIDGE_ACCENT[layout] ?? 0x9fd8ff;
     this.build();
   }
@@ -199,7 +202,41 @@ export class Track {
   }
 
   /** Altura do terreno em (x, z): acompanha a pista perto dela e volta ao nível 0 longe. */
+  /** Centro da curva de 180° que vem logo depois da 1ª ponte: o estádio fica dentro dela. */
+  private findArena(): Track['arena'] {
+    const br = this.bridges[0]; if (!br) return null;
+    const n = this.samples.length; let turned = 0; let i = br.i1; const at: number[] = [];
+    const marks = [Math.PI / 18, Math.PI / 2, Math.PI * 17 / 18];
+    for (let k = 0; k < n / 3 && at.length < 3; k++, i = (i + 1) % n) {
+      const a = this.samples[i].tan, b = this.samples[(i + 1) % n].tan;
+      turned += Math.atan2(a.x * b.z - a.z * b.x, a.x * b.x + a.z * b.z);
+      if (Math.abs(turned) >= marks[at.length]) at.push(i);
+    }
+    if (at.length < 3) return null;
+    // centro do círculo que passa pelo começo, meio e fim da meia-lua
+    const [p, q, r] = at.map((j) => this.samples[j].pos);
+    const d = 2 * (p.x * (q.z - r.z) + q.x * (r.z - p.z) + r.x * (p.z - q.z));
+    const s2 = (v: THREE.Vector3) => v.x * v.x + v.z * v.z;
+    const cx = (s2(p) * (q.z - r.z) + s2(q) * (r.z - p.z) + s2(r) * (p.z - q.z)) / d;
+    const cz = (s2(p) * (r.x - q.x) + s2(q) * (p.x - r.x) + s2(r) * (q.x - p.x)) / d;
+    let rad = 0; for (let j = at[0]; j !== at[2]; j = (j + 1) % n) rad += Math.hypot(this.samples[j].pos.x - cx, this.samples[j].pos.z - cz);
+    rad /= ((at[2] - at[0] + n) % n) || 1;
+    return { x: cx, z: cz, ax: br.left.x, az: br.left.z, y: 8, r: rad }; // platô um pouco abaixo da pista: de cima da curva se vê o gramado
+  }
+
   heightAt(x: number, z: number): number {
+    const h = this.heightRaw(x, z); const A = this.arena;
+    if (!A) return h;
+    // platô do estádio: chão plano na cota do estádio, rampa até o terreno normal em 33 m
+    const dx = x - A.x, dz = z - A.z; const lx = Math.abs(dx * A.ax + dz * A.az), lz = Math.abs(-dx * A.az + dz * A.ax);
+    const ox = Math.max(0, lx - 124), oz = Math.max(0, lz - 104); const d = Math.hypot(ox, oz);
+    const W = Math.max(30, A.r - 12 - 124); // talude até a beira da pista: de cima da curva se enxerga o gramado
+    if (d >= W) return h;
+    const k = 1 - THREE.MathUtils.smoothstep(d, 0, W);
+    return h + (A.y - 0.3 - h) * k;
+  }
+
+  private heightRaw(x: number, z: number): number {
     if (!this.hasElevation) return 0;
     let best = Infinity; let y = 0; let bi = 0;
     const n = this.samples.length;

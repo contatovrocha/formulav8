@@ -1024,7 +1024,7 @@ export class RaceScene {
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.track.group);
-    this.scenery = new Scenery(this.track.theme, this.track.samples, night, lite, this.track.startIndex, (x, z) => this.track.heightAt(x, z), this.track.bridges);
+    this.scenery = new Scenery(this.track.theme, this.track.samples, night, lite, this.track.startIndex, (x, z) => this.track.heightAt(x, z), this.track.bridges, this.track.arena);
     this.scene.add(this.scenery.group);
     this.scene.add(this.car.group);
     this.car.group.rotation.order = 'YXZ'; // arfagem/rolagem no referencial do carro

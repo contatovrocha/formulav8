@@ -55,14 +55,14 @@ def rrect(cx, cy, w, h, r, seg=6):
     return pts
 
 
-XC = 66.0  # a ponta leste (x > XC) é aberta: sem cobertura nem anel superior, para ver o jogo da ponte
+XC = 66.0  # as duas pontas (|x| > XC, atrás dos gols) são abertas: só o anel de baixo, sem cobertura nem anel superior
 
 
 def ring(name, inner, outer, z_in, z_out, material, thick=0.0, cut=False):
-    """Anel entre dois contornos com o mesmo número de pontos (arquibancada, laje). cut = sem a ponta leste."""
+    """Anel entre dois contornos com o mesmo número de pontos (arquibancada, laje). cut = sem as duas pontas."""
     bm = bmesh.new()
     n = len(inner)
-    skip = lambda i, j: cut and (inner[i][0] + inner[j][0]) / 2 > XC - 22
+    skip = lambda i, j: cut and abs(inner[i][0] + inner[j][0]) / 2 > XC - 22
     vi = [bm.verts.new((x, y, z_in(x, y) if callable(z_in) else z_in)) for x, y in inner]
     vo = [bm.verts.new((x, y, z_out(x, y) if callable(z_out) else z_out)) for x, y in outer]
     for i in range(n):
@@ -129,23 +129,24 @@ def build():
         line(9.15 * math.cos(a0), 9.15 * math.sin(a0), 9.15 * math.cos(a1), 9.15 * math.sin(a1))
     # arquibancadas: dois anéis (inferior e superior) com o mesmo número de pontos nos contornos
     r1 = rrect(0, 0, 124, 88, 10); r2 = rrect(0, 0, 168, 128, 22); r3 = rrect(0, 0, 172, 132, 24); r4 = rrect(0, 0, 214, 172, 34)
-    low = lambda x, y: 17 if x < XC - 20 else 17 - min(1, (x - XC + 20) / 30) * 10.5  # ponta leste baixinha
+    low = lambda x, y: 17 if abs(x) < XC - 20 else 17 - min(1, (abs(x) - XC + 20) / 30) * 12  # pontas baixinhas (só o 1º anel)
     ring('StandLow', r1, r2, 1.2, low, M['stand'])
     ring('Balcony', r2, r3, low, lambda x, y: low(x, y) + 0.6, M['facade'])
     ring('StandHigh', r3, r4, 19, 40, M['stand'], cut=True)
     # cobertura: laje branca inclinada (mais alta do lado do prédio principal, x < 0) com o vão sobre o campo
-    tilt = lambda x, y: 50 - (x + 120) * 0.035
+    tilt = lambda x, y: 44 + (y > 0) * 3  # cobertura só nas laterais compridas
     o_in = rrect(0, 0, 132, 96, 12); o_out = rrect(0, 0, 238, 196, 40)
     ring('Roof', o_in, o_out, tilt, tilt, M['roof'], thick=3.2, cut=True)
     # refletores: faixa contínua por baixo da borda do vão
     f_in = rrect(0, 0, 133, 97, 12); f_out = rrect(0, 0, 137, 101, 13)
     ring('Floodlights', f_in, f_out, lambda x, y: tilt(x, y) - 3.4, lambda x, y: tilt(x, y) - 3.4, M['floodlight'], cut=True)
     # torres de refletores na ponta aberta
-    for y in (-70, 70):
-        box('LightTower', XC + 50, y, 24, 1.6, 1.6, 48, M['fin']); box('LightHead', XC + 48, y, 48, 1.2, 14, 5, M['floodlight'])
+    for sx in (-1, 1):
+        for y in (-70, 70):
+            box('LightTower', sx * (XC + 50), y, 24, 1.6, 1.6, 48, M['fin']); box('LightHead', sx * (XC + 48), y, 48, 1.2, 14, 5, M['floodlight'])
     # fachada: parede escura em volta e aletas brancas verticais
     out = rrect(0, 0, 236, 194, 39, seg=8)
-    wallh = lambda x, y: tilt(x, y) - 3.3 if x < XC else 9.0
+    wallh = lambda x, y: tilt(x, y) - 3.3 if abs(x) < XC else 7.0
     bm = bmesh.new(); n = len(out)
     lo = [bm.verts.new((x, y, 0)) for x, y in out]; hi = [bm.verts.new((x, y, wallh(x, y))) for x, y in out]
     for i in range(n):
@@ -170,11 +171,7 @@ def build():
         else:
             ring(nm, a, b, lambda x, y: wallh(x, y) - 0.3, lambda x, y: wallh(x, y) - 0.3, M['led'], thick=0.9)
     # prédio principal de vidro (lado oeste) e base preta
-    box('MainGlass', -124, 0, 16, 14, 120, 32, M['glass'])
-    box('MainFrame', -124, 0, 32.6, 15, 122, 1.2, M['fin'])
-    for y in range(-56, 60, 8):
-        box('MainFin', -131.2, y, 16, 0.6, 0.6, 32, M['fin'])
-    box('Base', -4, 0, -0.75, 262, 214, 1.2, M['base'])
+    box('Base', 0, 0, -0.75, 244, 204, 1.2, M['base'])
     # junta tudo por material (menos objetos no glTF)
     bpy.ops.object.select_all(action='SELECT')
     bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
