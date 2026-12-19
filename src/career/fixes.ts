@@ -15,6 +15,9 @@ const DEPLOY = Date.parse('2026-12-16T12:00:00Z');
 
 export function needsRedoFirstRace(c: Championship | null): boolean {
   if (!c || c.redo1 || c.round !== 1) return false;
+  // só um save gravado antes da correção: o campeonato da memória (temporada nova, corrida que acabou
+  // de terminar) não tem `updated` e NUNCA é refeito (bug de 19/12: apagou a etapa 1 da F1 2030)
+  if (c.updated == null) return false;
   const r = c.races?.find((x) => x.round === 0);
   if (!r || (c.races?.length ?? 0) !== 1) return false;
   return (c.updated ?? 0) < DEPLOY;

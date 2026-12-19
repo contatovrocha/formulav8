@@ -23,3 +23,11 @@ test('apaga a corrida da etapa 1 e mantém o grid da classificação', () => {
   expect(needsRedoFirstRace(r.champ)).toBe(false);
   expect(needsRedoFirstRace({ ...applyRace(r.champ, order, grid, null), updated: Date.parse('2026-12-16T02:00:00Z') })).toBe(false);
 });
+
+test('temporada nova: a 1ª corrida que acabou de terminar (campeonato sem updated) não é apagada', () => {
+  const w0 = createWorld('v8' as never);
+  const ids = ['player', ...catDrivers(w0, w0.playerCat).map((d: { id: string }) => d.id).filter((id: string) => id !== 'player')].slice(0, 22);
+  const order = ids.map((id) => ({ id, finished: true }));
+  const c0: Championship = { team: 'v8', round: 0, points: {}, quali: null, history: [], races: [] };
+  expect(needsRedoFirstRace(applyRace(c0, order, ids, null))).toBe(false);
+});
