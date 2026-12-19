@@ -7,7 +7,7 @@ import { Slash } from './Slash';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X, ArrowLeft, MapPin, CalendarDays, Gauge } from 'lucide-react';
 import { RIVALS, TEAMS, teamById, type Team } from '../career/teams';
-import { SEASON, type RaceEvent } from '../career/calendar';
+import { ALL_CIRCUITS, type RaceEvent } from '../career/calendar';
 import { CATEGORY_NAME, type DriverProfile, type RacingCategory } from '../career/types';
 import { LAYOUTS } from '../game/Track';
 import { CIRCUIT_COUNTRY, COUNTRY_NAME, DRIVER_COUNTRY, Flag, SPONSORS, circuitPhoto, countryOf, myPhoto, photoUrl, teamTone } from './media';
@@ -162,7 +162,7 @@ function TeamCard({ team: t, pos, mine, driver }: { team: Team; pos: number; min
 
 // ------------------------------------------------------------------ circuitos
 export function CircuitBanner({ index, event, onClick, compact = false }: { index: number; event?: RaceEvent; onClick?: () => void; compact?: boolean }) {
-  const e = event ?? SEASON[index];
+  const e = event ?? ALL_CIRCUITS[index];
   const cc = CIRCUIT_COUNTRY[e.layout];
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -186,10 +186,10 @@ function trackLen(layout: keyof typeof LAYOUTS) {
 
 export function CircuitsModal({ focus = null, onClose }: { focus?: number | null; onClose: () => void }) {
   const [open, setOpen] = useState<number | null>(focus);
-  const e = open !== null ? SEASON[open] : null;
+  const e = open !== null ? ALL_CIRCUITS[open] : null;
   return (
     <InfoModal tag="TEMPORADA 2027" title={e ? e.name : 'Circuitos'} onClose={onClose} size="md" className="ix-circ">
-      {!e && <div className="cband-list">{SEASON.map((_, i) => <CircuitBanner key={i} index={i} onClick={() => setOpen(i)} />)}</div>}
+      {!e && <div className="cband-list">{ALL_CIRCUITS.map((_, i) => <CircuitBanner key={i} index={i} onClick={() => setOpen(i)} />)}</div>}
       {e && open !== null && (
         <div className="cdetail">
           <button className="ix-back" onClick={() => setOpen(null)}><ArrowLeft size={16} /> TODOS OS CIRCUITOS</button>
@@ -204,8 +204,8 @@ export function CircuitsModal({ focus = null, onClose }: { focus?: number | null
             <div className="cdetail-map"><TrackMap layout={e.layout} /></div>
           </div>
           <div className="cdetail-nav">
-            <button className="btn-ghost" onClick={() => setOpen((open + SEASON.length - 1) % SEASON.length)}><ChevronLeft size={16} /> ANTERIOR</button>
-            <button className="btn-ghost" onClick={() => setOpen((open + 1) % SEASON.length)}>PRÓXIMO <ChevronRight size={16} /></button>
+            <button className="btn-ghost" onClick={() => setOpen((open + ALL_CIRCUITS.length - 1) % ALL_CIRCUITS.length)}><ChevronLeft size={16} /> ANTERIOR</button>
+            <button className="btn-ghost" onClick={() => setOpen((open + 1) % ALL_CIRCUITS.length)}>PRÓXIMO <ChevronRight size={16} /></button>
           </div>
         </div>
       )}

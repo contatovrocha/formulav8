@@ -9,7 +9,7 @@ import type { CarLook } from '../game/CarModel';
 import type { FigureLook } from '../game/Figure';
 import { TEAMS, RIVALS, teamById, type Team } from '../career/teams';
 import { rosterWorld } from '../career/roster';
-import { SEASON, type RaceEvent } from '../career/calendar';
+import { ALL_CIRCUITS, SEASON, type RaceEvent } from '../career/calendar';
 import type { DriverProfile } from '../career/types';
 import type { CarSetup, TyreCompound } from '../simulation/FormulaVehicle';
 import type { SessionResult } from '../game/RaceScene';
@@ -84,7 +84,7 @@ export function ModesScreen({ onPick, onBack, champ, rounds = SEASON.length, cat
       <div className="mx-hero">
         <div className="mx-brand"><span className="mx-bar" /><Logo size={46} sub={false} /><span className="mx-bar" /></div>
         <h2 className="mx-tag">PURA <b>VELOCIDADE</b></h2>
-        <p className="mx-line">TEMPORADA {year} · 22 CARROS · {SEASON.length} CIRCUITOS</p>
+        <p className="mx-line">TEMPORADA {year} · 22 CARROS · {ALL_CIRCUITS.length} CIRCUITOS</p>
       </div>
       <div className="mode-grid mx-grid">
         {tiles.map((x, i) => (

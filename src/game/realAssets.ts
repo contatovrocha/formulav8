@@ -21,6 +21,10 @@ export const HDRI_FOR: Record<ThemeId | 'wet' | 'night', string> = {
   dunas: 'qwantani_sunset_puresky', // sol rente, laranja
   lago: 'table_mountain_1_puresky', // fim de tarde
   cidade: 'belfast_sunset_puresky', // entardecer urbano
+  baia: 'kloofendal_48d_partly_cloudy_puresky', // tarde clara sobre a baía
+  jardim: 'table_mountain_1_puresky', // fim de tarde dourado
+  selva: 'kloofendal_48d_partly_cloudy_puresky', // tarde úmida com nuvens
+  neon: 'belfast_sunset_puresky', // entardecer (a final é à noite)
   wet: 'kloofendal_overcast_puresky', // encoberto (chuva)
   night: 'kloppenheim_02_puresky', // noite limpa
 };

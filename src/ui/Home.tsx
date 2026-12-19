@@ -7,7 +7,7 @@ import { askConfirm } from './Confirm';
 import type { ReactNode } from 'react';
 import { ChevronRight, Settings as Gear, Play, User } from 'lucide-react';
 import { RIVALS, TEAMS, type Team } from '../career/teams';
-import { SEASON, type RaceEvent } from '../career/calendar';
+import { ALL_CIRCUITS, SEASON, type RaceEvent } from '../career/calendar';
 import { type DriverProfile } from '../career/types';
 import { formatLap } from '../game/format';
 import { Logo } from './Brand';
@@ -66,7 +66,7 @@ export function Home({ driver, team, bestLap, nextRound, nextEvent, showroom, on
         <div className="hm-hero-text">
           <span className="hm-eyebrow">TEMPORADA 2027</span>
           <h1>PURA<br />VELOCIDADE</h1>
-          <p>22 pilotos, 11 equipes e {SEASON.length} circuitos. Sua vaga no grid está esperando.</p>
+          <p>22 pilotos, 11 equipes e {ALL_CIRCUITS.length} circuitos. Sua vaga no grid está esperando.</p>
           <div className="hm-ctas">
             <button className="hm-play" onClick={onPlay} autoFocus><Play size={18} fill="currentColor" /> JOGAR</button>
             <button className="hm-ghost" onClick={onDriver}><User size={16} /> {driver ? 'MEU PILOTO' : 'CRIAR PILOTO'}</button>

@@ -26,7 +26,7 @@ describe('4 circuitos inspirados na F1 (Bloco 4)', () => {
     expect(close).toBeGreaterThan(0.5); // mais da metade da volta com o muro colado
   });
 
-  it.each(['costa', 'serra', 'vale', 'planicie'] as const)('%s: reta dos boxes plana e reta (pit lane integrado)', (id) => {
+  it.each(['costa', 'serra', 'vale', 'planicie', 'baia', 'jardim', 'selva', 'neon'] as const)('%s: reta dos boxes plana e reta (pit lane integrado)', (id) => {
     const { path } = buildPath(id); const prof = layoutProfile(id)!;
     const startIdx = Math.round(60 / path.step);
     for (let s = -296; s <= 621; s += 10) {
@@ -48,5 +48,14 @@ describe('4 circuitos inspirados na F1 (Bloco 4)', () => {
     }
     void ds;
     expect(best).toBeGreaterThan(0.5);
+  });
+});
+
+describe('circuitos novos das etapas 7–10', () => {
+  it.each(['baia', 'jardim', 'selva', 'neon'] as const)('%s: tem ponte e o traçado fecha sem cruzar', (id) => {
+    const p = GENERATED_PROFILES[id]!;
+    expect((p.bridge ?? []).filter(Boolean).length * 10).toBeGreaterThan(250); // ponte de verdade (> 250 m)
+    const { path } = buildPath(id);
+    expect(path.n * path.step).toBeGreaterThan(4500); expect(path.n * path.step).toBeLessThan(6200);
   });
 });

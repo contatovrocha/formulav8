@@ -6,6 +6,7 @@ import { applyPbr } from './visual';
 import { BRANDS, boardTexture, brandTexture, getTrackSponsors, sponsorBanner, sponsorBoardTexture } from './brands';
 import { THEMES, themeOf, type ThemeId } from './Scenery';
 import { GENERATED_LAYOUTS } from './layouts.gen';
+import { bedAt, buildBridges, findBridges, type Bridge, type BridgeStyle } from './bridges';
 import { applyWidthAndWalls, layoutProfile, type ProfilePoint } from '../simulation/track/layoutProfile';
 import { DEFAULT_LINE, racingLine } from '../simulation/ai/racingLine';
 import { cornerSigns, type CornerSign } from '../simulation/track/cornerSigns';
@@ -36,6 +37,8 @@ export interface TrackSample {
   hw: number;
   /** trecho dentro de túnel */
   tunnel: boolean;
+  /** trecho sobre ponte (água ou desfiladeiro embaixo) */
+  bridge?: boolean;
 }
 
 export interface TrackQuery {
@@ -56,7 +59,11 @@ const SPACING = 2;
 export const GARAGE_DEPTH = 10;
 export const GARAGE_HEIGHT = 4.6;
 /** Amplitude do relevo (m) por traçado; os demais são planos. */
-const ELEVATION: Record<string, number> = { lago: 5 }; // os circuitos desenhados (vale, costa, serra, planicie) têm relevo próprio
+const ELEVATION: Record<string, number> = { lago: 5 };
+/** Estilo de cada ponte do circuito, na ordem da volta. */
+const BRIDGE_STYLES: Record<string, BridgeStyle[]> = { baia: ['estaiada', 'arco'], jardim: ['arco'], selva: ['vale'], neon: ['pensil', 'arco'] };
+/** Cor das luzes das pontes (LED dos cabos/arcos). */
+const BRIDGE_ACCENT: Record<string, number> = { baia: 0x7fd8ff, jardim: 0xffd48a, selva: 0xffe2a8, neon: 0xff4fd8 }; // os circuitos desenhados (vale, costa, serra, planicie) têm relevo próprio
 
 export class Track {
   readonly samples: TrackSample[] = [];
@@ -84,6 +91,10 @@ export class Track {
   }
 
   readonly theme: ThemeId;
+  /** pontes (com a faixa de água/desfiladeiro embaixo) */
+  bridges: Bridge[] = [];
+  private bridgeAccent = 0x9fd8ff;
+  private readonly bridgeGlow: { m: THREE.MeshStandardMaterial; night: number }[] = [];
   private readonly profile: ((frac: number) => ProfilePoint) | null;
   private grade = new Float32Array(0);
   private vcurv = new Float32Array(0);
@@ -140,10 +151,12 @@ export class Track {
     const at = (i: number): ProfilePoint => (prof ? prof(i / n) : { y: 0, width: HALF_WIDTH * 2, wall: 0, tunnel: false });
     const hw: number[] = new Array(n);
     applyWidthAndWalls(n, at, KERB_WIDTH, HALF_WIDTH, this.samples, hw);
-    for (let i = 0; i < n; i++) { this.samples[i].hw = hw[i]; this.samples[i].tunnel = at(i).tunnel; }
+    for (let i = 0; i < n; i++) { this.samples[i].hw = hw[i]; this.samples[i].tunnel = at(i).tunnel; this.samples[i].bridge = !!at(i).bridge; }
 
     this.startIndex = Math.round(60 / step);
     this.buildElevation(layout, step);
+    this.bridges = findBridges(this.samples, BRIDGE_STYLES[layout] ?? ['estaiada'], this.theme === 'selva');
+    this.bridgeAccent = BRIDGE_ACCENT[layout] ?? 0x9fd8ff;
     this.build();
   }
 
@@ -200,6 +213,14 @@ export class Track {
       if (d < best) { best = d; y = q.y; }
     }
     const dist = Math.sqrt(best);
+    if (this.bridges.length) {
+      // pontes: embaixo do tabuleiro o chão é o fundo da água/desfiladeiro; longe da pista também
+      const base = bedAt(this.bridges, x, z);
+      const k = THREE.MathUtils.smoothstep(dist, 40, 320);
+      const onBridge = this.samples[bi].bridge || this.samples[(bi + 6) % n].bridge && this.samples[(bi - 6 + n) % n].bridge;
+      if (onBridge && dist > 6) return base;
+      return y * (1 - k) + base * k - 0.35 * (1 - THREE.MathUtils.smoothstep(dist, 12, 30));
+    }
     return y * (1 - THREE.MathUtils.smoothstep(dist, 40, 320)) - 0.35 * (1 - THREE.MathUtils.smoothstep(dist, 12, 30));
   }
 
@@ -324,7 +345,7 @@ export class Track {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 120, 120), new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: look.ground === 'urban' ? 0x9a9c9e : 0xffffff }));
     if (look.ground === 'grass') applyPbr(ground.material, 'grass_field', { repeat: 260, bump: false });
     // chão fotografado: grama aparada (tingida de verde de gramado) ou areia; placa de 4 m com antirrepetição
-    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.ground === 'sand' ? 0xffffff : new THREE.Color(0.4, 0.76, 0.38) }); // verde de gramado aparado ao sol, sem puxar para o limão (referência onboard)
+    if (look.ground !== 'urban') applyReal(ground.material, { name: look.ground === 'sand' ? 'sand' : 'grass', repeat: [1500, 1500], normalScale: 0.8, macro: true, tint: look.groundTint ?? (look.ground === 'sand' ? 0xffffff : new THREE.Color(0.4, 0.76, 0.38)) }); // verde de gramado aparado ao sol, sem puxar para o limão (referência onboard)
     ground.rotation.x = -Math.PI / 2; { const bb = this.bounds(); ground.position.set((bb.minX + bb.maxX) / 2, -0.12, (bb.minZ + bb.maxZ) / 2); } ground.receiveShadow = true;
     if (this.hasElevation) { // terreno acompanha o relevo da pista
       ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(6000, 6000, 300, 300);
@@ -386,11 +407,16 @@ export class Track {
     const fenceTex = fenceTexture(); fenceTex.repeat.set(1, 2);
     const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 });
     if (!this.lite) {
-      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => notPit(s) && !s.tunnel));
-      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => !s.tunnel));
+      this.group.add(this.wall((s) => s.wallL + 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => notPit(s) && !s.tunnel && !s.bridge));
+      this.group.add(this.wall((s) => -s.wallR - 0.1, 1.1, 4.2, 1 / 3, fenceMat, (s) => !s.tunnel && !s.bridge));
     }
 
     if (this.samples.some((q) => q.tunnel)) this.buildTunnel();
+    if (this.bridges.length) {
+      const b = buildBridges(this.samples, this.bridges, false, this.bridgeAccent);
+      this.group.add(b.group);
+      this.bridgeGlow.push(...b.glow);
+    }
 
     this.buildStartArea();
     this.buildPitLane();
@@ -730,11 +756,13 @@ export class Track {
     const start = this.samples[this.startIndex];
     const bb = this.bounds();
     const spanX = bb.maxX - bb.minX + 500; const spanZ = bb.maxZ - bb.minZ + 500;
-    for (let tries = 0; tries < 9000 && spots.length < (this.lite ? 450 : 1400); tries++) {
+    const dense = this.theme === 'selva' ? 4 : 1; // selva: mata fechada
+    for (let tries = 0; tries < 9000 * dense && spots.length < (this.lite ? 450 : 1400) * dense; tries++) {
       const x = bb.minX - 250 + r() * spanX; const z = bb.minZ - 250 + r() * spanZ;
       let near = Infinity;
       for (const s of probe) { const d = (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2; if (d < near) near = d; }
       if (near < 32 * 32) continue;
+      if (this.bridges.length && this.heightAt(x, z) < Math.min(...this.bridges.map((b) => b.water ?? -1e9)) + 1) continue; // nada de árvore dentro d'água
       if ((Math.abs(x - start.pos.x) < 75 && z > start.pos.z - 80 && z < start.pos.z + 160) || this.inStartArea(x, z)) continue; // área da arquibancada/boxes/pit lane
       spots.push(new THREE.Vector3(x, this.heightAt(x, z), z));
     }
@@ -742,22 +770,23 @@ export class Track {
     // lados a 34–80 m da pista, em grupos de 1–3; dá a parede verde do horizonte que faltava.
     // Instanciado: não muda o número de chamadas de desenho, só ~4 triângulos por árvore
     const step = Math.max(1, Math.round(14 / (this.length / this.samples.length)));
-    const beltMax = this.lite ? 380 : 1300;
+    const beltMax = (this.lite ? 380 : 1300) * dense;
     let belt = 0;
     for (let i = 0; i < this.samples.length && belt < beltMax; i += step) {
       const sm = this.samples[i];
       if ((Math.abs(sm.pos.x - start.pos.x) < 75 && sm.pos.z > start.pos.z - 80 && sm.pos.z < start.pos.z + 160) || this.inStartArea(sm.pos.x, sm.pos.z)) continue;
       for (const side of [1, -1]) {
-        if (r() < 0.18) continue; // clareiras
+        if (r() < 0.18 / dense) continue; // clareiras
         const wall = side > 0 ? sm.wallL : sm.wallR;
-        const n = 1 + Math.floor(r() * 3);
+        const n = (1 + Math.floor(r() * 3)) * dense;
         for (let k = 0; k < n; k++) {
-          const off = Math.max(wall + 14, 34) + r() * 46;
+          const off = Math.max(wall + 14, dense > 1 ? 26 : 34) + r() * 46 * dense;
           const x = sm.pos.x + sm.left.x * off * side + (r() - 0.5) * 10;
           const z = sm.pos.z + sm.left.z * off * side + (r() - 0.5) * 10;
           let near = Infinity;
           for (const q of probe) { const d = (q.pos.x - x) ** 2 + (q.pos.z - z) ** 2; if (d < near) near = d; }
           if (near < 30 * 30) continue; // outra perna da pista passa perto
+          if (this.bridges.length && this.heightAt(x, z) < Math.min(...this.bridges.map((b) => b.water ?? -1e9)) + 1) continue;
           spots.push(new THREE.Vector3(x, this.heightAt(x, z), z)); belt++;
         }
       }
@@ -779,7 +808,7 @@ export class Track {
       const mesh = new THREE.InstancedMesh(geo, mat, lists[ki].length);
       lists[ki].forEach((si, j) => {
         const p = spots[si];
-        const scale = 2.4 + r() * 1.6; // 9–15 m de altura
+        const scale = (2.4 + r() * 1.6) * (this.theme === 'selva' ? 1.7 : 1); // 9–15 m de altura (selva: até 25 m)
         q.setFromAxisAngle(up, r() * Math.PI * 2);
         m.compose(new THREE.Vector3(p.x, p.y - 0.1, p.z), q, sc.set(scale, scale * (0.9 + r() * 0.2), scale));
         mesh.setMatrixAt(j, m);
@@ -1095,6 +1124,7 @@ export class Track {
     for (const m of this.glow) m.emissiveIntensity = Math.max(m.emissiveIntensity * 3.2, 1.1);
     for (const g of this.garageGlow) g.m.emissiveIntensity = g.night;
     this.standLights.emissiveIntensity = 6;
+    for (const g of this.bridgeGlow) g.m.emissiveIntensity = g.night;
     const n = this.samples.length;
     const every = Math.max(1, Math.round(38 / (this.length / n)));
     const spots: { p: THREE.Vector3; side: number; s: TrackSample }[] = [];

@@ -8,7 +8,7 @@ import { unlockAudio } from '../game/audio/EngineAudio';
 import { loadSettings, saveSettings, type Settings } from '../settings';
 import { clearCareer, loadBestLap, loadCareer, saveBestLap, saveCareer } from '../career/localSave';
 import { CATEGORY_LABEL, type DriverProfile, type RacingCategory } from '../career/types';
-import { SEASON, calendarFor } from '../career/calendar';
+import { ALL_CIRCUITS, SEASON, calendarFor } from '../career/calendar';
 import { acceptOffer, recordPlayerRace, teamPitAvg, type Offer } from '../career/world';
 import { CareerHub } from './CareerHub';
 import { ROUNDS, backfillStars, restarPlayerRaces, fillTieData, rescoreSeason, advanceOthers, catDrivers, closeSeason, createWorld, loadWorld, migrateLegacyChamp, movePlayerTeam, paceGaps, saveWorld, type CareerWorld, type SeasonLog, type SimRace } from '../career/world';
@@ -95,8 +95,9 @@ export default function App() {
   useEffect(() => watchCloud(setUser, () => {
     setDriver(loadCareer()?.driver ?? null); setChamp(loadChamp()); setWorldState(loadWorld()); setTeamState(loadTeam()); setSetupState(loadSetup()); setBestLap(loadBestLap());
   }), []);
-  const [quickEvent, setQuickEvent] = useState(0);
-  const [quickNight, setQuickNight] = useState(false);
+  // ?pista=<traçado> abre a corrida rápida/treino direto naquele circuito (conferência)
+  const [quickEvent, setQuickEvent] = useState(() => Math.max(0, ALL_CIRCUITS.findIndex((e) => e.layout === new URLSearchParams(location.search).get('pista'))));
+  const [quickNight, setQuickNight] = useState(() => new URLSearchParams(location.search).has('noite'));
   const [quickWet, setQuickWet] = useState(false);
   const [kind, setKind] = useState<SessionKind>('race');
   const [grid, setGrid] = useState<string[]>([]);
@@ -190,7 +191,7 @@ export default function App() {
   const year = world?.year ?? 2027;
   const champSeason = useMemo(() => calendarFor(rounds).map((e) => ({ ...e, date: e.date.replace('2027', String(year)) })), [rounds, year]);
   const nextRound = Math.min(champ?.round ?? 0, champSeason.length - 1);
-  const event = mode === 'champ' ? champSeason[nextRound] : SEASON[quickEvent];
+  const event = mode === 'champ' ? champSeason[nextRound] : ALL_CIRCUITS[quickEvent];
   // telas do campeonato usam os pilotos da carreira (equipe e categoria atuais); os outros modos, o grid fixo
   setRosterWorld(mode === 'champ' || step === 'modes' || step === 'career' ? world : null);
   // marcas que subiram/caíram ocupam vagas de outra categoria: nomes, cores e logos seguem a marca
@@ -458,7 +459,7 @@ export default function App() {
     return (
       <RoundIntro event={event} mode={mode} night={night} wet={wet} onWet={mode === 'champ' ? undefined : setQuickWet} onBack={() => setStep('setup')} onStart={startWeekend}
         nextKind={mode === 'practice' ? 'practice' : mode === 'quick' || champQuali ? 'race' : 'quali'}
-        onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + SEASON.length) % SEASON.length)}
+        onChangeEvent={mode === 'champ' ? undefined : (d) => setQuickEvent((i) => (i + d + ALL_CIRCUITS.length) % ALL_CIRCUITS.length)}
         onNight={mode === 'champ' ? undefined : setQuickNight} />
     );
   }
@@ -587,7 +588,7 @@ function CalendarModal({ onClose, cat, season, year, onOpen }: { onClose: () => 
         <h2>Carreira {CATEGORY_LABEL[cat]}</h2>
         <ol>
           {season.map((e) => (
-            <li key={e.round} role="button" tabIndex={0} onClick={() => onOpen(SEASON.findIndex((x) => x.layout === e.layout))}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
+            <li key={e.round} role="button" tabIndex={0} onClick={() => onOpen(ALL_CIRCUITS.findIndex((x) => x.layout === e.layout))}><span className="rd">{String(e.round).padStart(2, '0')}</span><span><b>{e.short}</b><small>{e.date}</small></span></li>
           ))}
         </ol>
         <p className="note">{cat === 'F4' ? '6 primeiros sobem para a F3' : cat === 'F3' ? '4 primeiros sobem · 6 últimos descem' : cat === 'F2' ? '2 primeiros sobem · 4 últimos descem' : '2 últimos descem para a F2'}</p>

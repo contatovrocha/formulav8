@@ -9,9 +9,11 @@ import { writeFileSync } from 'node:fs';
 import { speedProfile } from '../src/simulation/ai/racingLine.ts';
 
 /** Opções de um trecho: altura no fim (m), largura da pista (m), muro colado (m além da zebra), túnel. */
-interface Opt { h?: number; w?: number; wall?: number; tunnel?: boolean }
+interface Opt { h?: number; w?: number; wall?: number; tunnel?: boolean; /** ponte (pista elevada sobre água ou desfiladeiro) */ bridge?: boolean }
 type Cmd = ['S', number | '?', Opt?] | ['R' | 'L', number, number, Opt?];
-interface Def { name: string; cmds: Cmd[]; /** fator de abertura das curvas (padrão RSCALE) e raio mínimo */ rscale?: number; rmin?: number; /** largura padrão (m) */ w?: number; /** perfil desenhado (relevo/largura/muros/túnel) */ profile?: boolean }
+/** Polígono de curvas: [x, z, raio, opções da curva, opções da reta que sai dela] (x leste, z norte, m). */
+type Corner = [number, number, number, Opt?, Opt?];
+interface Def { name: string; cmds: Cmd[]; /** desenho por polígono (vira cmds): a reta dos boxes liga a última curva à primeira */ poly?: { corners: Corner[]; scale?: number; pitBefore?: number; pitOpt?: Opt }; /** fator de abertura das curvas (padrão RSCALE) e raio mínimo */ rscale?: number; rmin?: number; /** largura padrão (m) */ w?: number; /** perfil desenhado (relevo/largura/muros/túnel) */ profile?: boolean }
 const DEF: Record<string, Def> = {
   // ---- 4 arquiteturas inspiradas em circuitos reais (doc EVO-26, Bloco 4); nomes fictícios no jogo
   // Interlagos (anti-horário): S em descida logo depois da reta, reta oposta em declive, miolo
@@ -48,6 +50,28 @@ const DEF: Record<string, Def> = {
     ['L', 15, 75, { h: 3, w: 11.5 }], ['R', 15, 75, { h: 4 }], ['S', 220, { h: 6 }], ['R', 130, 70, { h: 8, w: 12 }], ['S', 160, { h: 10 }], ['R', 110, 65, { h: 12 }],
     ['S', '?', { h: 9, w: 12.5 }], ['L', 120, 35, { h: 6 }], ['R', 140, 55, { h: 5 }], ['L', 160, 30, { h: 4 }], ['S', '?', { h: 2, w: 13 }],
     ['R', 200, 85, { h: 1 }], ['R', 350, 65, { h: 0 }], ['S', 260, { h: 0, w: 13 }]] },
+  // ---- 4 circuitos novos (etapas 7–10 da F2/F1), conceitos próprios, sem copiar traçado existente.
+  // Lições do que os pilotos pedem: reta longa terminando em grampo de freada forte (ultrapassagem),
+  // sequências rápidas encadeadas (esses), saída cega em crista, nada de chicane lenta à toa.
+  // Baía Celeste (horário, dia): reta dos boxes no cais, S subindo para o centro, a Ponte Celeste
+  // (estaiada, 1,2 km a 18 m sobre a baía) até o grampo do Farol, curvão de alta pela outra margem
+  // e a volta pela Ponte do Farol, mais baixa.
+  baia: { name: 'Baía Celeste', profile: true, w: 13, rscale: 1, rmin: 12, cmds: [], poly: { scale: 0.72, pitOpt: { w: 14 }, corners: [
+    [0, 750, 28, { h: 0 }, { h: 3 }], [230, 800, 110, { h: 5 }, { h: 7 }], [400, 1040, 100, { h: 9 }], [600, 1130, 120, { h: 12 }], [850, 1340, 160, { h: 18 }, { h: 18, bridge: true, w: 13.5 }],
+    [2250, 1400, 22, { h: 4, w: 14 }, { h: 2 }], [2060, 1060, 90, { h: 3 }], [2160, 700, 220, { h: 12 }, { h: 12, bridge: true }],
+    [1000, 560, 45, { h: 3 }], [700, 300, 60, { h: 1 }], [660, -800, 60, { h: 0 }], [0, -900, 55, { h: 0 }]] } },
+  jardim: { name: 'Cidade Jardim', profile: true, w: 12.5, rscale: 1, rmin: 12, cmds: [], poly: { scale: 0.85, pitOpt: { w: 13.5 }, corners: [
+    [0, 700, 40, { h: 0 }], [220, 760, 130, { h: 2 }], [380, 940, 130, { h: 4 }], [560, 980, 140, { h: 6 }], [720, 1140, 150, { h: 7 }],
+    [1500, 1220, 125, { h: 16, w: 13.5 }, { h: 18 }], [1570, 900, 125, { h: 24 }, { h: 22, bridge: true }], [900, 640, 60, { h: 8 }],
+    [960, 250, 22, { h: 2, w: 13.5 }], [600, 120, 90, { h: 1 }], [520, -770, 30, { h: 0, w: 13.5 }], [0, -850, 70, { h: 0 }]] } },
+  selva: { name: 'Cânion do Sol', profile: true, w: 13, rscale: 1, rmin: 12, cmds: [], poly: { scale: 0.85, pitOpt: { w: 14 }, corners: [
+    [0, 760, 30, { h: -1 }, { h: -10 }], [-300, 900, 140, { h: -28 }], [-520, 1250, 160, { h: -50 }, { h: -64 }], [-900, 1350, 120, { h: -56 }, { h: -40 }],
+    [-1000, 850, 140, { h: -38 }, { h: -38, bridge: true }], [-1080, 300, 180, { h: -30 }], [-900, 0, 180, { h: -14 }, { h: 2 }], [-1250, -350, 24, { h: 4, w: 14 }, { h: 0 }],
+    [-560, -950, 60, { h: -2 }], [-330, -650, 100, { h: 0 }], [-90, -900, 50, { h: 0 }]] } },
+  neon: { name: 'Metrópole Aurora', profile: true, w: 12.5, rscale: 1, rmin: 12, cmds: [], poly: { scale: 0.82, pitOpt: { w: 13.5 }, corners: [
+    [0, 820, 35, { h: 0 }, { h: 3 }], [520, 1030, 165, { h: 6 }], [760, 760, 165, { h: 9 }, { h: 6 }], [330, 560, 24, { h: 4, w: 14 }, { h: 8 }],
+    [620, 500, 0, undefined, { h: 14, bridge: true, w: 13 }], [1100, 400, 0, undefined, { h: 8 }], [1330, 350, 30, { h: 3 }], [1380, -80, 110, { h: 4 }, { h: 12 }],
+    [1150, -130, 0, undefined, { h: 12, bridge: true }], [780, -210, 0, undefined, { h: 4 }], [600, -250, 60, { h: 1 }], [460, -720, 22, { h: 0, w: 14 }], [0, -820, 70, { h: 0 }]] } },
   // sinuosos: muitas curvas e freadas fortes para ultrapassar
   lago: { name: 'Lago Frio', cmds: [
     ['S', 750], ['R', 50, 70], ['L', 50, 70], ['R', 35, 90], ['S', '?'], ['R', 45, 60], ['L', 45, 60], ['S', 200], ['R', 150, 45], ['L', 70, 75], ['R', 30, 150],
@@ -56,6 +80,35 @@ const DEF: Record<string, Def> = {
     ['S', 850], ['R', 22, 110], ['S', 300], ['L', 30, 70], ['R', 90, 70], ['S', '?'], ['L', 70, 45], ['R', 70, 90], ['L', 70, 45], ['S', 250], ['R', 25, 160], ['S', 600],
     ['L', 40, 90], ['R', 120, 30], ['S', '?'], ['R', 40, 70], ['L', 40, 70], ['S', 200], ['R', 30, 100], ['L', 60, 50], ['R', 35, 100], ['S', 280]] },
 };
+
+
+/**
+ * Polígono com cantos arredondados → trechos S/R/L. A largada fica na reta que liga a última curva à
+ * primeira, `pitBefore` m depois da saída da última curva; a reta começa no rumo norte (b = 0).
+ */
+function polyToCmds(d: Def): Cmd[] {
+  const P = d.poly!; const k = P.scale ?? 1; const C = P.corners.map(([x, z, r, a, e]) => ({ x: x * k, z: z * k, r: r * k, a, e }));
+  const n = C.length; const hd = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(b.x - a.x, b.z - a.z);
+  // divisores de reta (raio 0) ficam exatamente sobre a reta entre as curvas vizinhas
+  C.forEach((c, i) => { if (c.r > 0) return; let a = i, b = i; do a = (a - 1 + n) % n; while (C[a].r === 0); do b = (b + 1) % n; while (C[b].r === 0);
+    const dx = C[b].x - C[a].x, dz = C[b].z - C[a].z; const t = ((c.x - C[a].x) * dx + (c.z - C[a].z) * dz) / (dx * dx + dz * dz); c.x = C[a].x + dx * t; c.z = C[a].z + dz * t; });
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  const turn = C.map((c, i) => wrap(hd(c, C[(i + 1) % n]) - hd(C[(i - 1 + n) % n], c)));
+  const tl = C.map((c, i) => c.r * Math.tan(Math.abs(turn[i]) / 2));
+  const edge = (i: number) => { const a = C[i], b = C[(i + 1) % n]; return Math.hypot(b.x - a.x, b.z - a.z) - tl[i] - tl[(i + 1) % n]; };
+  const cmds: Cmd[] = [];
+  const pit = edge(n - 1); const before = P.pitBefore ?? 380;
+  if (pit < before + 780) console.warn(`  ${d.name}: reta dos boxes curta (${pit.toFixed(0)} m)`);
+  cmds.push(['S', pit - before, { ...(P.pitOpt ?? {}), h: 0 }]);
+  for (let i = 0; i < n; i++) {
+    const deg = Math.abs(turn[i]) * 180 / Math.PI; const c = C[i];
+    if (c.r > 0) cmds.push([turn[i] > 0 ? 'R' : 'L', c.r, deg, c.a]); // raio 0 = só divide a reta (ex.: começo/fim de ponte)
+    if (i < n - 1) { const L = edge(i); if (L < 0) console.warn(`  ${d.name}: curvas ${i}/${i + 1} se sobrepõem (${L.toFixed(0)} m)`); cmds.push(['S', Math.max(1, L), c.e]); }
+  }
+  cmds.push(['S', before, { ...(P.pitOpt ?? {}), h: 0 }]);
+  return cmds;
+}
+for (const d of Object.values(DEF)) if (d.poly) d.cmds = polyToCmds(d);
 
 // Abre as curvas fechadas/médias para casar com o carro (750 cv, ~5 g): grampos continuam lentos,
 // mas as de 2ª/3ª marcha viram curvas de alta como num autódromo real. RSCALE=1 = traçado original.
@@ -120,7 +173,8 @@ function profileOf(d: Def, cmdAt: number[], ends: number[], step: number) {
   const w = cmdAt.map((_, i) => opt(i).w ?? d.w ?? 14);
   const wall = cmdAt.map((_, i) => opt(i).wall ?? 0);
   const tunnel = cmdAt.map((_, i) => (opt(i).tunnel ? 1 : 0));
-  return { y, w, wall, tunnel };
+  const bridge = cmdAt.map((_, i) => (opt(i).bridge ? 1 : 0));
+  return { y, w, wall, tunnel, bridge };
 }
 
 /**
@@ -184,16 +238,16 @@ for (const [id, d] of Object.entries(DEF)) {
   console.log(`${id}: giro=${turn}° livres=${A.toFixed(0)}/${B.toFixed(0)} fim=${end.map((q) => q.toFixed(1))} comp=${(n * step / 1000).toFixed(2)} km volta=${(lap / 60 | 0)}:${(lap % 60).toFixed(1).padStart(4, '0')} vmin=${(Math.min(...v) * 3.6).toFixed(0)} km/h pé-embaixo=${(full / (n * step) * 100).toFixed(0)}% folga=${minGap.toFixed(0)} m`);
   const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
   const x0 = Math.min(...xs) - 60, z0 = Math.min(...zs) - 60, w = Math.max(...xs) - x0 + 60, h = Math.max(...zs) - z0 + 60;
-  svgs.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${z0} ${w} ${h}" width="420" height="${420 * h / w}" style="background:#111;margin:6px"><polyline fill="none" stroke-width="10" points="${pts.map((q) => q.slice(0, 2).join(',')).join(' ')}" stroke="#ddd"/>${pts.filter((_, i) => i % 4 === 0).map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="hsl(${Math.min(120, (v[i * 4] - 15) * 1.6)},90%,50%)"/>`).join('')}<circle cx="0" cy="0" r="18" fill="#f00"/><text x="${x0 + 20}" y="${z0 + 60}" font-size="50" fill="#fff">${id} ${(n * step / 1000).toFixed(2)} km ${(lap / 60 | 0)}:${(lap % 60).toFixed(1)}</text></svg>`);
+  svgs.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${z0} ${w} ${h}" width="420" height="${420 * h / w}" style="background:#111;margin:6px"><g transform="translate(0 ${2 * z0 + h}) scale(1 -1)"><polyline fill="none" stroke-width="10" points="${pts.map((q) => q.slice(0, 2).join(',')).join(' ')}" stroke="#ddd"/>${pts.filter((_, i) => i % 4 === 0).map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="hsl(${Math.min(120, (v[i * 4] - 15) * 1.6)},90%,50%)"/>`).join('')}<circle cx="0" cy="0" r="18" fill="#f00"/></g><text x="${x0 + 20}" y="${z0 + 60}" font-size="50" fill="#fff">${id} ${(n * step / 1000).toFixed(2)} km ${(lap / 60 | 0)}:${(lap % 60).toFixed(1)}</text></svg>`);
   (DEF[id] as any).out = pts.filter((_, i) => i % 2 === 0).map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]); // 10 m, 0,1 m: sem dobras falsas
   if (prof) {
     const ev = <T,>(a: T[]) => a.filter((_, i) => i % 2 === 0);
-    (DEF[id] as any).prof = { y: ev(prof.y).map((v) => Math.round(v * 10) / 10), w: ev(prof.w), wall: ev(prof.wall), tunnel: ev(prof.tunnel) };
+    (DEF[id] as any).prof = { y: ev(prof.y).map((v) => Math.round(v * 10) / 10), w: ev(prof.w), wall: ev(prof.wall), tunnel: ev(prof.tunnel), ...(prof.bridge.some(Boolean) ? { bridge: ev(prof.bridge) } : {}) };
   }
 }
 writeFileSync('/tmp/circuits.html', `<body style="background:#000">${svgs.join('')}</body>`);
 if (process.argv.includes('--write')) {
   const body = Object.entries(DEF).map(([id, d]) => `  ${id}: ${JSON.stringify((d as any).out)},`).join('\n');
   const profs = Object.entries(DEF).filter(([, d]) => (d as any).prof).map(([id, d]) => `  ${id}: ${JSON.stringify((d as any).prof)},`).join('\n');
-  writeFileSync(new URL('../src/game/layouts.gen.ts', import.meta.url), `// Gerado por tools/circuits.mts — não editar à mão.\nexport const GENERATED_LAYOUTS = {\n${body}\n} as const;\n\n/** Perfil desenhado por circuito, um valor por ponto de GENERATED_LAYOUTS (10 m): altura (m), largura (m), muro colado (m além da zebra; 0 = padrão) e túnel (0/1). */\nexport const GENERATED_PROFILES: Partial<Record<keyof typeof GENERATED_LAYOUTS, { y: number[]; w: number[]; wall: number[]; tunnel: number[] }>> = {\n${profs}\n};\n`);
+  writeFileSync(new URL('../src/game/layouts.gen.ts', import.meta.url), `// Gerado por tools/circuits.mts — não editar à mão.\nexport const GENERATED_LAYOUTS = {\n${body}\n} as const;\n\n/** Perfil desenhado por circuito, um valor por ponto de GENERATED_LAYOUTS (10 m): altura (m), largura (m), muro colado (m além da zebra; 0 = padrão) túnel (0/1) e ponte (0/1, opcional). */\nexport const GENERATED_PROFILES: Partial<Record<keyof typeof GENERATED_LAYOUTS, { y: number[]; w: number[]; wall: number[]; tunnel: number[]; bridge?: number[] }>> = {\n${profs}\n};\n`);
 }

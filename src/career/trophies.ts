@@ -4,11 +4,11 @@
  * a ficha do piloto mostra só os que ele ganhou, com quantas vezes.
  */
 import type { LayoutId } from '../game/Track';
-import { SEASON } from './calendar';
+import { ALL_CIRCUITS } from './calendar';
 
 export interface CircuitTrophy { id: LayoutId; circuit: string; gp: string }
 
-export const CIRCUIT_TROPHIES: CircuitTrophy[] = SEASON.map((e) => ({ id: e.layout, circuit: e.place, gp: e.name }));
+export const CIRCUIT_TROPHIES: CircuitTrophy[] = ALL_CIRCUITS.map((e) => ({ id: e.layout, circuit: e.place, gp: e.name }));
 
 export const trophyOf = (id: string): CircuitTrophy | undefined => CIRCUIT_TROPHIES.find((t) => t.id === id);
 export const trophyImg = (id: string) => `./media/trofeus/${id}.webp`;

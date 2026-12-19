@@ -4,17 +4,17 @@
  */
 import { GENERATED_PROFILES } from '../../game/layouts.gen';
 
-export interface ProfilePoint { y: number; width: number; wall: number; tunnel: boolean }
+export interface ProfilePoint { y: number; width: number; wall: number; tunnel: boolean; /** ponte sobre água/desfiladeiro */ bridge?: boolean }
 
 /** Sampler do perfil por fração da volta (0..1 a partir do ponto 0 do traçado), ou null se o circuito não tem. */
 export function layoutProfile(layout: string): ((frac: number) => ProfilePoint) | null {
-  const p = (GENERATED_PROFILES as Record<string, { y: number[]; w: number[]; wall: number[]; tunnel: number[] } | undefined>)[layout];
+  const p = (GENERATED_PROFILES as Record<string, { y: number[]; w: number[]; wall: number[]; tunnel: number[]; bridge?: number[] } | undefined>)[layout];
   if (!p) return null;
   const m = p.y.length;
   return (frac: number) => {
     const f = ((frac % 1) + 1) % 1 * m; const i0 = Math.floor(f) % m, i1 = (i0 + 1) % m, t = f - Math.floor(f);
     const lerp = (a: number[]) => a[i0] * (1 - t) + a[i1] * t;
-    return { y: lerp(p.y), width: lerp(p.w), wall: Math.min(p.wall[i0], p.wall[i1]) > 0 ? lerp(p.wall) : 0, tunnel: (t < 0.5 ? p.tunnel[i0] : p.tunnel[i1]) > 0 };
+    return { y: lerp(p.y), width: lerp(p.w), wall: Math.min(p.wall[i0], p.wall[i1]) > 0 ? lerp(p.wall) : 0, tunnel: (t < 0.5 ? p.tunnel[i0] : p.tunnel[i1]) > 0, bridge: !!p.bridge && (t < 0.5 ? p.bridge[i0] : p.bridge[i1]) > 0 };
   };
 }
 
