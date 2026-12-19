@@ -17,6 +17,7 @@ import LOOK from './look.json';
 import type { LayoutId, TrackSample } from './Track';
 import { normalFromNoise, windowTexture } from './textures';
 import type { Bridge } from './bridges';
+import { Stadium } from './Stadium';
 import { buildSkyline, GLASS_TINTS, TALL, type Design, type Placement } from './Skyline';
 
 export type ThemeId = 'vale' | 'costa' | 'serra' | 'dunas' | 'lago' | 'cidade' | 'baia' | 'jardim' | 'selva' | 'neon';
@@ -115,7 +116,7 @@ export class Scenery {
       case 'baia': this.waters(); this.metropolis(bb, { seed: 41, count: this.lite ? 70 : 150, near: 0.22, accent: 0x7fd8ff, designs: ['vela', 'torcida', 'gota', 'agulha', 'empilhada', 'trio'] }); this.promenade(props); break;
       case 'jardim': this.waters(); this.metropolis(bb, { seed: 53, count: this.lite ? 60 : 130, near: 0.3, accent: 0xffd48a, designs: ['floresta', 'floresta', 'trio', 'gota', 'vela', 'torcida'] }); this.forest(props, bb, 'Pine', this.lite ? 120 : 320); break;
       case 'selva': this.waters(); this.selva(props, bb); break;
-      case 'neon': this.waters(); this.metropolis(bb, { seed: 67, count: this.lite ? 80 : 180, near: 0.25, accent: 0xff4fd8, designs: ['torcida', 'agulha', 'gota', 'vela', 'empilhada', 'trio'], landmark: 'portal' }); break;
+      case 'neon': this.waters(); this.arena(); this.metropolis(bb, { seed: 67, count: this.lite ? 80 : 180, near: 0.25, accent: 0xff4fd8, designs: ['torcida', 'agulha', 'gota', 'vela', 'empilhada', 'trio'], landmark: 'portal' }); break;
       default: break;
     }
   }
@@ -392,6 +393,33 @@ export class Scenery {
     });
   }
 
+  private readonly reserved: { x: number; z: number; rad: number }[] = [];
+  private stadium: Stadium | null = null;
+
+  /**
+   * Arena com jogo ao vivo na margem do rio, ao lado da ponte pênsil (a 1ª ponte): ponta aberta virada
+   * para o meio da ponte, para quem passa lá no alto ver o gramado.
+   */
+  private arena(): void {
+    const br = this.bridges[0]; if (!br) return;
+    let best: { x: number; z: number; score: number } | null = null;
+    for (const su of [1, -1]) for (const sv of [1, -1]) for (const du of [140, 190, 250, 320]) for (const dv of [0, 100, 180, 260, 340]) {
+      const c = br.mid.clone().addScaledVector(br.tan, su * (br.half + du)).addScaledVector(br.left, sv * dv);
+      const pts: number[][] = []; for (let a = -130; a <= 130; a += 32.5) for (let b = -130; b <= 130; b += 32.5) if (a * a + b * b < 135 * 135) pts.push([a, b]);
+      const ok = pts.every(([a, b]) => !this.wet(c.x + a, c.z + b) && this.clearance(c.x + a, c.z + b) > 22);
+      if (!ok) continue;
+      const score = -c.distanceTo(br.mid) + Math.min(this.clearance(c.x, c.z), 200);
+      if (!best || score > best.score) best = { x: c.x, z: c.z, score };
+    }
+    if (!best) return;
+    this.stadium = new Stadium(this.night);
+    let top = -Infinity; for (let a = -130; a <= 130; a += 20) for (let b = -110; b <= 110; b += 20) top = Math.max(top, this.heightAt(best.x + a, best.z + b));
+    const g = this.stadium.group; g.position.set(best.x, top + 0.8, best.z); // acima do chão em todo o terreno do estádio
+    g.rotation.y = Math.atan2(br.mid.z - best.z, br.mid.x - best.x) * -1; // +x local (ponta aberta) aponta para o meio da ponte
+    this.group.add(g); this.reserved.push({ x: best.x, z: best.z, rad: 150 });
+    this.disposables.push({ dispose: () => this.stadium?.dispose() });
+  }
+
   private wet(x: number, z: number): boolean { return this.heightAt(x, z) < -0.8; }
 
   /**
@@ -399,7 +427,7 @@ export class Scenery {
    * (torcida, agulha, vela, gota, floresta, trio...) com um centro denso para dar silhueta.
    */
   private metropolis(bb: ReturnType<Scenery['bounds']>, o: { seed: number; count: number; near: number; accent: number; designs: Design[]; landmark?: Design }): void {
-    const r = rng(o.seed); const list: Placement[] = []; const taken: { x: number; z: number; rad: number }[] = [];
+    const r = rng(o.seed); const list: Placement[] = []; const taken: { x: number; z: number; rad: number }[] = [...this.reserved];
     const free = (x: number, z: number, rad: number) => taken.every((t) => (t.x - x) ** 2 + (t.z - z) ** 2 > (t.rad + rad) ** 2);
     const put = (x: number, z: number, d: Design, sc: number, sy: number, ry: number, rad: number) => {
       if (!free(x, z, rad) || this.wet(x, z) || this.wet(x + rad * 0.7, z) || this.wet(x - rad * 0.7, z) || this.wet(x, z + rad * 0.7) || this.wet(x, z - rad * 0.7) || this.nearStart(x, z)) return false;
@@ -580,7 +608,38 @@ export class Scenery {
       this.fish.setColorAt(k, new THREE.Color(big ? 0xc0442a : [0xe8b030, 0x9aa890, 0xd8d0b0][k % 3]));
     }
     this.fish.frustumCulled = false; this.group.add(this.fish);
+    // ---- barcos de rio indo e vindo sob a ponte: dois recreios (barco regional de dois andares) e uma voadeira
+    const mk = (kind: 'recreio' | 'voadeira', hullCol: number, trim: number) => {
+      const g = new THREE.Group();
+      const M = (c: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o }); this.disposables.push(m); return m; };
+      const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const geo = new THREE.BoxGeometry(w, h, d); this.disposables.push(geo); const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); b.castShadow = true; g.add(b); return b; };
+      if (kind === 'recreio') {
+        const hull = new THREE.Shape([new THREE.Vector2(-2.3, 0), new THREE.Vector2(2.3, 0), new THREE.Vector2(2.6, 1.6), new THREE.Vector2(-2.6, 1.6)]);
+        const hg = new THREE.ExtrudeGeometry(hull, { depth: 17, bevelEnabled: false }); hg.translate(0, -0.9, -8.5);
+        const hp = hg.attributes.position; for (let i = 0; i < hp.count; i++) { const z = hp.getZ(i); if (z > 6) { const t = (z - 6) / 2.5; hp.setX(i, hp.getX(i) * (1 - 0.85 * t)); hp.setY(i, hp.getY(i) + t * 0.6); } } // proa afinando
+        hg.computeVertexNormals(); this.disposables.push(hg);
+        const h = new THREE.Mesh(hg, M(hullCol)); h.castShadow = true; g.add(h);
+        const white = M(0xf2f2ee), blue = M(trim), glass = M(0x1c2630, { metalness: 0.4, roughness: 0.2 });
+        box(4.6, 2.2, 12, 0, 1.8, -1.5, white); box(4.7, 0.25, 12.2, 0, 2.95, -1.5, blue); // 1º andar
+        box(4.2, 2, 9, 0, 4.1, -2.5, white); box(4.4, 0.25, 9.6, 0, 5.2, -2.5, blue); // 2º andar com toldo
+        box(4.62, 0.9, 11, 0, 2.2, -1.5, glass); box(4.22, 0.8, 8, 0, 4.4, -2.5, glass); // janelas corridas
+        box(2.2, 1.6, 2, 0, 6, 0.8, white); box(2.4, 0.2, 2.2, 0, 6.9, 0.8, blue); // cabine do comandante
+        for (let k = 0; k < 6; k++) box(1.6, 0.05, 0.05, (k % 2 ? 1 : -1) * 1.2, 3.8, -6 + k * 1.6, M([0xd03030, 0x2a7de1, 0xf5c518][k % 3])); // redes coloridas
+      } else {
+        const hull = new THREE.Shape([new THREE.Vector2(-0.8, 0), new THREE.Vector2(0.8, 0), new THREE.Vector2(1, 0.7), new THREE.Vector2(-1, 0.7)]);
+        const hg = new THREE.ExtrudeGeometry(hull, { depth: 6.5, bevelEnabled: false }); hg.translate(0, -0.35, -3.2); this.disposables.push(hg);
+        const hp = hg.attributes.position; for (let i = 0; i < hp.count; i++) { const z = hp.getZ(i); if (z > 2) { const t = (z - 2) / 1.3; hp.setX(i, hp.getX(i) * (1 - 0.9 * t)); hp.setY(i, hp.getY(i) + t * 0.35); } } hg.computeVertexNormals();
+        const h = new THREE.Mesh(hg, M(hullCol, { metalness: 0.7, roughness: 0.35 })); h.castShadow = true; g.add(h);
+        box(0.5, 0.8, 0.6, 0, 0.5, -3.3, M(0x222222)); box(0.4, 0.9, 0.4, 0, 0.9, -2.4, M(trim)); box(0.4, 0.9, 0.4, 0.3, 0.9, 0.5, M(0xf5c518)); // motor de popa e dois ribeirinhos
+      }
+      this.group.add(g); return g;
+    };
+    const lanes = [{ kind: 'recreio' as const, hull: 0xf2f2ee, trim: 0x1f5fb8, u: -0.18, speed: 4.2, ph: 0 }, { kind: 'recreio' as const, hull: 0xe9e4d8, trim: 0xc8322a, u: 0.2, speed: 3.6, ph: 0.55 }, { kind: 'voadeira' as const, hull: 0xb8bec4, trim: 0x2a8a3a, u: 0.05, speed: 9, ph: 0.3 }];
+    const v1 = br.reachUp - 140, v2 = -Math.min(br.reach * 0.7, 900);
+    this.boats = lanes.map((l) => ({ g: mk(l.kind, l.hull, l.trim), u: l.u * br.half * 2, speed: l.speed, ph: l.ph, v1, v2, mid: br.mid.clone(), tan: br.tan.clone(), left: br.left.clone(), wl, bob: l.kind === 'voadeira' ? 0.15 : 0.05 }));
   }
+
+  private boats: { g: THREE.Group; u: number; speed: number; ph: number; v1: number; v2: number; mid: THREE.Vector3; tan: THREE.Vector3; left: THREE.Vector3; wl: number; bob: number }[] = [];
 
   private fall: THREE.Texture | null = null;
   private mist: THREE.Points | null = null;
@@ -592,6 +651,13 @@ export class Scenery {
     if (this.foam) this.foam.opacity = (this.fall ? 0.18 : 0.35) + (this.fall ? 0.14 : 0.3) * Math.sin(time * 0.9) ** 2; // ondas quebrando
     if (this.fall) this.fall.offset.y = time * 1.6; // água despencando
     if (this.mist) { this.mist.position.y = Math.sin(time * 0.4) * 1.5; (this.mist.material as THREE.PointsMaterial).opacity = 0.38 + 0.12 * Math.sin(time * 0.7); }
+    this.stadium?.update(time);
+    for (const b of this.boats) { // vai e volta pelo rio (vira no fim de cada trecho)
+      const L = b.v1 - b.v2; const T = (L * 2) / b.speed; const t = ((time / T + b.ph) % 1 + 1) % 1; const up = t < 0.5; const f = up ? t * 2 : 2 - t * 2;
+      const v = b.v2 + L * f; const u = b.u * (up ? 1 : -1);
+      b.g.position.set(b.mid.x + b.tan.x * u + b.left.x * v, b.wl + Math.sin(time * 1.3 + b.ph * 9) * b.bob, b.mid.z + b.tan.z * u + b.left.z * v);
+      b.g.rotation.set(Math.sin(time * 0.9 + b.ph * 5) * 0.015, Math.atan2(b.left.x, b.left.z) + (up ? 0 : Math.PI), 0);
+    }
     if (this.fish) {
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
       this.fishSpots.forEach((f, i) => {

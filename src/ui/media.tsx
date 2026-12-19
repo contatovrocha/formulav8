@@ -35,7 +35,7 @@ export function Flag({ code, className = '' }: { code: string; className?: strin
 }
 
 /** País de cada circuito (fictício, mas com casa). */
-export const CIRCUIT_COUNTRY: Record<LayoutId, string> = { vale: 'br', costa: 'it', serra: 'at', planicie: 'ae', lago: 'ca', porto: 'sg', baia: 'pt', jardim: 'dk', selva: 'us', neon: 'jp' } as Record<LayoutId, string>;
+export const CIRCUIT_COUNTRY: Record<LayoutId, string> = { vale: 'br', costa: 'it', serra: 'at', planicie: 'ae', lago: 'ca', porto: 'sg', baia: 'pt', jardim: 'dk', selva: 'br', neon: 'jp' } as Record<LayoutId, string>;
 
 /** Cor da equipe que funciona como fundo de cartão (a cor do carro; muito escura → acento). */
 export function teamTone(t: Team): [string, string] {
